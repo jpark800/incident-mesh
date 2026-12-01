@@ -47,7 +47,7 @@ A repository where the core cannot depend on adapters and every interface has a 
 
 **Success criteria:**
 
-- [ ] On a fresh clone, `uv sync` and `npm install` install everything, including the pre-commit hook.
+- [x] On a fresh clone, `uv sync` and `npm install` install everything, including the pre-commit hook.
 - [x] `npm run check` passes.
 - [x] `git check-ignore .env` shows that `.env` is ignored.
 - [x] Adding an import of an adapter to the core makes `npm run check` fail.
