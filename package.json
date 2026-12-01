@@ -1,0 +1,31 @@
+{
+  "name": "incident-mesh",
+  "private": true,
+  "type": "module",
+  "workspaces": [
+    "dashboard"
+  ],
+  "scripts": {
+    "prepare": "git config core.hooksPath .githooks",
+    "postinstall": "playwright install chromium",
+    "dev": "concurrently -k -n api,web \"uv run uvicorn --factory incimesh.app.main:app --reload --port 8000\" \"npm run dev -w dashboard\"",
+    "check": "npm run check:fast && npm run test:e2e",
+    "check:fast": "npm run check:py && npm run check:ts",
+    "check:py": "uv run ruff format --check . && uv run ruff check . && uv run pyright && uv run lint-imports && uv run pytest",
+    "check:ts": "prettier --check . && eslint . && tsc -p tsconfig.json && tsc -p dashboard && npm run test -w dashboard",
+    "test:e2e": "playwright test"
+  },
+  "devDependencies": {
+    "@eslint/js": "^10.0.1",
+    "@playwright/test": "^1.65.2",
+    "@types/node": "^26.6.11",
+    "concurrently": "^10.0.7",
+    "eslint": "^10.16.0",
+    "eslint-plugin-react-hooks": "^7.1.1",
+    "eslint-plugin-react-refresh": "^0.5.8",
+    "globals": "^17.15.0",
+    "prettier": "^3.10.1",
+    "typescript": "^6.0.3",
+    "typescript-eslint": "^8.74.0"
+  }
+}

@@ -1,0 +1,111 @@
+# Stack
+
+The technologies IncidentMesh uses. For how they fit together, see [ARCHITECTURE.md](ARCHITECTURE.md); for why each was chosen, the decision numbers refer to [DECISIONS.md](DECISIONS.md).
+
+Library versions are pinned in `uv.lock` and `package-lock.json`, not here. Model names and IDs were checked in November 2026.
+
+## Core
+
+Used by both reference implementations.
+
+| Purpose | Technology | Notes |
+| :--- | :--- | :--- |
+| Language | Python 3.12 | Package and CLI: `incimesh` (#64) |
+| Python version, virtual environment, dependencies and lockfile | uv | `pyproject.toml` and `uv.lock`; tools and tests run with `uv run` (#64) |
+| Domain models | Pydantic | |
+| Investigation graph | LangGraph | Interrupts for pausing; its checkpointer interface is a port (#25) |
+| Model interface | LangChain chat models | Used as the model port (#25) |
+| Tool seam | MCP | Tools namespaced by source (#26) |
+| API and local server | FastAPI | Decision endpoint, dashboard API, and serving the built frontend locally |
+| Approval policy language | Cedar (candidate) | Same language as AgentCore Policy, so rules could be shared |
+| Configuration | YAML | `config/<profile>/sources.yaml` (sources and service catalog) and scenario files (#77) |
+| Notifications | Slack | Optional destination; the dashboard inbox always works (#35) |
+| Tracing interface | OpenTelemetry | Langfuse and AgentCore Observability receive the traces |
+
+## By implementation
+
+| Purpose | Local | AWS |
+| :--- | :--- | :--- |
+| Alert sources | Two simulated sources (Alertmanager-style, legacy monitor) | CloudWatch alarms → SNS → Lambda; simulated legacy monitor on Lambda (#47) |
+| Telemetry and action tools | Local MCP servers reading scenario fixtures | AgentCore Gateway → Lambda tools |
+| Agent hosting | One Python process | AgentCore Runtime (#12) |
+| Other compute | Same process | Lambda for intake, API, decisions, action adapters and tools |
+| Model | Scripted fake model (default); Ollama (optional) | A Bedrock model chosen after the model comparison (#59); OpenRouter or other endpoints where policy allows (#20, #31) |
+| Retrieval | BM25 (default); local embedding model (selectable) (#40) | Bedrock embeddings + S3 Vectors (#21) |
+| Workflow checkpoints | SQLite | DynamoDB via `DynamoDBSaver` (`langgraph-checkpoint-aws`), S3 offload for large checkpoints (#17) |
+| Event log, approvals, outbox, settings | SQLite | DynamoDB |
+| Large tool outputs | Local filesystem | S3 |
+| Escalation timers | In-process timer | EventBridge Scheduler |
+| `AlertAction` delivery | In-process worker reading the outbox | DynamoDB Streams → EventBridge Pipe → event bus → per-source rules, with dead-letter queues |
+| Slack connection | Socket Mode | HTTP interactivity through API Gateway |
+| Secrets | `.env` file, kept out of git; `.env.example` lists the keys | SSM Parameter Store |
+| Auth | Off (single local user) | Cognito through a generic OIDC check (#27) |
+| Dashboard hosting | Served by FastAPI | S3 + CloudFront; API on API Gateway + Lambda |
+| Tracing | Off by default; Langfuse optional | Langfuse Cloud; AgentCore Observability (traces to CloudWatch) |
+| Second guardrail layer | — | AgentCore Policy (#16) |
+
+## Dashboard
+
+| Purpose | Technology |
+| :--- | :--- |
+| Build and language | Vite, React, TypeScript in strict mode (#39) |
+| Data fetching and polling | TanStack Query |
+| Styling and components | Tailwind CSS, shadcn/ui, themed per [BRAND.md](BRAND.md) in light and dark mode |
+| Fonts | Instrument Sans, Instrument Serif and JetBrains Mono, from Google Fonts |
+| Charts | Recharts |
+| Login | `react-oidc-context` (provider-agnostic OIDC client) |
+
+## AWS demo environment
+
+| Purpose | Technology |
+| :--- | :--- |
+| Toy service | Lambda with a `live` alias for rollback (#41) |
+| Faults and feature flags | SSM Parameter Store |
+| Metrics | CloudWatch embedded metric format, high resolution |
+| Traffic generator | Lambda, started and stopped by EventBridge Scheduler |
+| Cost alarm | AWS Budgets |
+
+## Infrastructure and delivery
+
+| Purpose | Technology |
+| :--- | :--- |
+| Infrastructure as code | Terraform, split into `bootstrap`, `data`, `agent`, `web` and `demo-env` stacks (#38) |
+| Terraform state | S3 with native state locking |
+| AgentCore Policy, if Terraform lacks a resource | AgentCore CLI, run from Terraform |
+| Agent image | ECR |
+| Local setup and development | `uv sync` and `npm install`; `npm run dev` starts the backend and the dashboard. macOS or Linux; Windows isn't supported for local dev (#69) |
+| Deploy and teardown | Make targets (`make up`, `make pause`, `make down`, `make nuke`) |
+| CI | GitHub Actions runs `npm run check` on every push and pull request (#76) |
+
+## Testing and evals
+
+| Purpose | Technology |
+| :--- | :--- |
+| Every check | `npm run check` at the repo root; a git pre-commit hook, which `npm install` sets up, runs the format, lint, type and unit test checks ([PROCESS.md](PROCESS.md), #67) |
+| Python lint and format | ruff |
+| Python type checks | pyright |
+| Python tests (contracts, lifecycle, approval gate, adversarial cases) | pytest, 80% coverage |
+| Architecture rule: the core imports no adapter | import-linter |
+| TypeScript lint and format | ESLint, Prettier |
+| TypeScript type checks | tsc, strict mode |
+| TypeScript unit tests | vitest, 80% coverage |
+| End-to-end tests | Playwright; agents also check pages with the Playwright MCP server, configured in `.mcp.json` |
+| Traces, eval datasets, experiments, model comparison | Langfuse (#32) |
+| Explanation judge | jev-1.13 (`typesafe/jev-1.13`, pinned to a dated snapshot) through OpenRouter; scores recorded in Langfuse (#61) |
+| Models compared | GPT-6 Luna (`openai/gpt-6-luna`), DeepSeek V4.1 Flash (`deepseek/deepseek-v4.1-flash`) and Claude Haiku 5.5, all through OpenRouter and pinned to dated snapshots where offered (#59) |
+
+## To decide
+
+- The model the AWS reference runs on Bedrock, chosen from the model comparison (PLAN.md phase 3).
+- The BM25 library and the local embedding model.
+
+## Considered and not used
+
+| Technology | Instead | Decision |
+| :--- | :--- | :--- |
+| Supabase | DynamoDB | #17 |
+| Aurora with pgvector | S3 Vectors | #21 |
+| AgentCore Memory | Retrieval under our own control | #14 |
+| promptfoo | Langfuse, plus pytest | #32 |
+| Clerk | Cognito; Clerk remains a configuration swap | #27 |
+| ECS for the toy service | Lambda | #41 |

@@ -1,0 +1,3 @@
+#!/bin/sh
+# Format, lint, type and unit test checks. npm run check also runs the Playwright tests.
+exec npm run check:fast

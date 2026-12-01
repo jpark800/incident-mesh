@@ -1,0 +1,16 @@
+# Prettier checks the TypeScript side only; ruff formats Python, and docs and data are written by hand.
+.venv
+data
+docs
+evals
+scenarios
+config
+uv.lock
+package-lock.json
+**/dist
+**/coverage
+playwright-report
+test-results
+*.md
+*.yaml
+*.yml

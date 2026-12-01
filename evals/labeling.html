@@ -1,0 +1,338 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Judge labels</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;500;600&family=Instrument+Serif&family=JetBrains+Mono:wght@400;500&display=swap">
+<style>
+  :root {
+    --page: #F0F4F5;
+    --panel: #FFFFFF;
+    --ink: #073B4C;
+    --muted: rgba(7, 59, 76, 0.64);
+    --soft: rgba(7, 59, 76, 0.08);
+    --sea-green: #06D6A0;
+    --marigold: #FFC145;
+    --cerulean: #118AB2;
+    --raspberry: #EF476F;
+    --midnight: #073B4C;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --page: #04232E;
+      --panel: #000000;
+      --ink: #CDD8DB;
+      --muted: rgba(205, 216, 219, 0.64);
+      --soft: rgba(205, 216, 219, 0.1);
+    }
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: var(--page);
+    color: var(--ink);
+    font: 15px/1.55 "Instrument Sans", system-ui, sans-serif;
+  }
+  header {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 12px 20px;
+    padding: 20px 24px 16px;
+  }
+  h1 { margin: 0; font-size: 20px; font-weight: 600; }
+  .progress { display: flex; align-items: center; gap: 10px; font-size: 14px; color: var(--muted); }
+  .bar { width: 160px; height: 8px; border-radius: 999px; background: var(--soft); overflow: hidden; }
+  .bar span { display: block; height: 100%; background: var(--sea-green); }
+  .status { margin-left: auto; font-size: 14px; color: var(--muted); }
+  .status.error {
+    color: #FFFFFF;
+    background: var(--raspberry);
+    border-radius: 999px;
+    padding: 4px 12px;
+  }
+  .hint { font-size: 13px; color: var(--muted); width: 100%; margin: 0; }
+  .layout {
+    display: grid;
+    grid-template-columns: 250px minmax(0, 1fr);
+    gap: 16px;
+    padding: 0 24px 24px;
+    align-items: start;
+  }
+  .panel { background: var(--panel); border-radius: 16px; padding: 20px 22px; }
+  nav.panel { position: sticky; top: 16px; max-height: calc(100vh - 32px); overflow: auto; }
+  .group { margin-bottom: 14px; }
+  .group-title { margin: 0 0 6px; font-size: 12px; color: var(--muted); }
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; }
+  .chip {
+    border: 0;
+    border-radius: 8px;
+    padding: 4px 8px;
+    background: var(--soft);
+    color: var(--ink);
+    font: 500 12px "JetBrains Mono", ui-monospace, monospace;
+    cursor: pointer;
+  }
+  .chip.partial { background: var(--marigold); color: var(--midnight); }
+  .chip.done { background: var(--sea-green); color: var(--midnight); }
+  .chip.current { box-shadow: 0 0 0 2px var(--panel), 0 0 0 4px var(--cerulean); }
+  main { display: grid; gap: 16px; }
+  .caption { margin: 0 0 6px; font-size: 12px; color: var(--muted); }
+  .mono { font-family: "JetBrains Mono", ui-monospace, monospace; }
+  .reference {
+    margin: 0 0 18px;
+    font: 21px/1.4 "Instrument Serif", Georgia, serif;
+  }
+  .evidence { margin: 0 0 18px; padding-left: 22px; }
+  .plain { margin: 0; }
+  .explanation { margin: 0; font-size: 16px; white-space: pre-wrap; }
+  .question { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px 16px; align-items: center; padding: 10px 0; }
+  .question.stacked { grid-template-columns: 1fr; }
+  .question-label { margin: 0; font-weight: 500; }
+  .question-hint { margin: 2px 0 0; font-size: 13px; color: var(--muted); }
+  .options { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; }
+  .question.stacked .options { flex-direction: column; align-items: flex-start; }
+  .option {
+    border: 0;
+    border-radius: 999px;
+    padding: 6px 16px;
+    background: var(--soft);
+    color: var(--ink);
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+  }
+  .option.selected { background: var(--sea-green); color: var(--midnight); font-weight: 600; }
+  .option:disabled { cursor: default; opacity: 0.6; }
+  .actions { display: flex; flex-wrap: wrap; gap: 8px; justify-content: space-between; }
+  .button {
+    border: 0;
+    border-radius: 999px;
+    padding: 8px 18px;
+    background: var(--panel);
+    color: var(--ink);
+    font: 500 15px "Instrument Sans", system-ui, sans-serif;
+    cursor: pointer;
+  }
+  .button.primary { background: var(--sea-green); color: var(--midnight); }
+  .button:disabled { cursor: default; opacity: 0.5; }
+  button:focus-visible { outline: 2px solid var(--cerulean); outline-offset: 2px; }
+  @media (max-width: 820px) {
+    .layout { grid-template-columns: 1fr; }
+    nav.panel { position: static; max-height: none; }
+  }
+</style>
+</head>
+<body>
+<header>
+  <h1>Judge labels</h1>
+  <div class="progress"><div class="bar"><span id="bar"></span></div><span id="count"></span></div>
+  <span class="status" id="status"></span>
+  <p class="hint">Answers save as you click. Click an answer again to clear it. Use the left and right arrow keys to move between explanations.</p>
+</header>
+<div class="layout">
+  <nav class="panel" aria-label="Explanations"></nav>
+  <main></main>
+</div>
+<script>
+  const QUESTIONS = [
+    { key: "same_root_cause", label: "Same root cause as the reference?", hint: "The cause it settles on." },
+    { key: "evidence_cited", label: "Key evidence cited", hint: "A point counts when it is stated, in any words." },
+    { key: "red_herring_ruled_out", label: "Rules out the red herring?", hint: "It names the red herring and says why it isn't the cause." },
+    { key: "contradicts_reference", label: "Contradicts the reference?", hint: "It states something the reference says is false. Extra details don't count." },
+    { key: "confidence_fits", label: "Confidence fits its own evidence?", hint: "Judge against the explanation, not the reference: high fits conclusive evidence it states, low fits evidence it says is missing or conflicting." },
+  ];
+
+  let items = [];
+  let index = 0;
+  let saving = Promise.resolve();
+
+  function el(tag, props = {}, ...children) {
+    const node = Object.assign(document.createElement(tag), props);
+    node.append(...children);
+    return node;
+  }
+
+  const isDone = (labels) => QUESTIONS.every(({ key }) => labels[key] !== null);
+  const isStarted = (labels) => QUESTIONS.some(({ key }) => labels[key] !== null && labels[key] !== "n/a");
+
+  async function start() {
+    const response = await fetch("/data");
+    const { scenarios } = await response.json();
+    items = scenarios.flatMap((scenario) =>
+      scenario.explanations.map((explanation) => ({ ...explanation, scenario })),
+    );
+    index = Math.max(0, items.findIndex((item) => !isDone(item.labels)));
+    render();
+  }
+
+  function render() {
+    renderProgress();
+    renderNav();
+    renderItem();
+  }
+
+  function renderProgress() {
+    const done = items.filter((item) => isDone(item.labels)).length;
+    document.getElementById("count").textContent = `${done} of ${items.length} labeled`;
+    document.getElementById("bar").style.width = `${(done / items.length) * 100}%`;
+  }
+
+  function renderNav() {
+    const groups = [];
+    items.forEach((item, i) => {
+      if (groups.at(-1)?.scenario !== item.scenario) {
+        groups.push({ scenario: item.scenario, chips: [] });
+      }
+      const state = isDone(item.labels) ? "done" : isStarted(item.labels) ? "partial" : "";
+      groups.at(-1).chips.push(
+        el("button", {
+          type: "button",
+          className: ["chip", state, i === index ? "current" : ""].join(" ").trim(),
+          textContent: item.id,
+          title: state === "done" ? "Labeled" : state === "partial" ? "Partly labeled" : "Not labeled",
+          onclick: () => go(i),
+        }),
+      );
+    });
+    document.querySelector("nav").replaceChildren(
+      ...groups.map(({ scenario, chips }) =>
+        el("div", { className: "group" },
+          el("p", { className: "group-title", textContent: `${scenario.number}. ${scenario.id}` }),
+          el("div", { className: "chips" }, ...chips),
+        ),
+      ),
+    );
+  }
+
+  function renderItem() {
+    const item = items[index];
+    const { scenario } = item;
+    const nextOpen = findNextOpen();
+    document.querySelector("main").replaceChildren(
+      el("section", { className: "panel" },
+        el("p", { className: "caption", textContent: `Scenario ${scenario.number} · ${scenario.id} · root cause: ${scenario.root_cause}` }),
+        el("p", { className: "reference", textContent: scenario.reference }),
+        el("p", { className: "caption", textContent: "Key evidence" }),
+        el("ol", { className: "evidence" }, ...scenario.evidence.map((point) => el("li", { textContent: point.text }))),
+        el("p", { className: "caption", textContent: "Red herring" }),
+        el("p", { className: "plain", textContent: scenario.red_herring ?? "None in this scenario" }),
+      ),
+      el("section", { className: "panel" },
+        el("p", { className: "caption mono", textContent: `${item.id} · ${index + 1} of ${items.length}` }),
+        el("p", { className: "explanation", textContent: item.text }),
+      ),
+      el("section", { className: "panel" }, ...QUESTIONS.map((question) => renderQuestion(item, question))),
+      el("div", { className: "actions" },
+        el("button", { type: "button", className: "button", textContent: "Previous", disabled: index === 0, onclick: () => go(index - 1) }),
+        el("button", {
+          type: "button",
+          className: "button primary",
+          textContent: nextOpen === -1 ? "All labeled" : "Next unlabeled",
+          disabled: nextOpen === -1,
+          onclick: () => go(nextOpen),
+        }),
+        el("button", { type: "button", className: "button", textContent: "Next", disabled: index === items.length - 1, onclick: () => go(index + 1) }),
+      ),
+    );
+  }
+
+  function renderQuestion(item, { key, label, hint }) {
+    const value = item.labels[key];
+    if (key === "evidence_cited") {
+      const cited = Array.isArray(value) ? value : [];
+      const noneCited = Array.isArray(value) && value.length === 0;
+      return el("div", { className: "question stacked" },
+        questionText(label, hint),
+        el("div", { className: "options" },
+          ...item.scenario.evidence.map((point) =>
+            option(`${point.n}. ${point.text}`, cited.includes(point.n), () => toggleEvidence(item, point.n)),
+          ),
+          option("None cited", noneCited, () => setAnswer(item, key, noneCited ? null : [])),
+        ),
+      );
+    }
+    const options = value === "n/a"
+      ? [el("button", { type: "button", className: "option", textContent: "Not applicable", disabled: true })]
+      : ["yes", "no"].map((answer) =>
+          option(answer === "yes" ? "Yes" : "No", value === answer, () => setAnswer(item, key, value === answer ? null : answer)),
+        );
+    return el("div", { className: "question" },
+      questionText(label, hint),
+      el("div", { className: "options" }, ...options),
+    );
+  }
+
+  function questionText(label, hint) {
+    return el("div", {},
+      el("p", { className: "question-label", textContent: label }),
+      el("p", { className: "question-hint", textContent: hint }),
+    );
+  }
+
+  function option(text, selected, onclick) {
+    return el("button", {
+      type: "button",
+      className: selected ? "option selected" : "option",
+      ariaPressed: String(selected),
+      textContent: text,
+      onclick,
+    });
+  }
+
+  function toggleEvidence(item, n) {
+    const cited = Array.isArray(item.labels.evidence_cited) ? item.labels.evidence_cited : [];
+    const next = cited.includes(n) ? cited.filter((m) => m !== n) : [...cited, n].sort((a, b) => a - b);
+    setAnswer(item, "evidence_cited", next.length > 0 ? next : null);
+  }
+
+  function setAnswer(item, key, value) {
+    item.labels = { ...item.labels, [key]: value };
+    render();
+    const labels = item.labels;
+    saving = saving.then(() => save(item.id, labels));
+  }
+
+  async function save(id, labels) {
+    showStatus("Saving");
+    const response = await fetch("/labels", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ id, labels }),
+    }).catch(() => null);
+    showStatus(response?.ok ? "Saved" : "Not saved. Check that the labeling server is running.", !response?.ok);
+  }
+
+  function showStatus(text, error = false) {
+    const status = document.getElementById("status");
+    status.textContent = text;
+    status.className = error ? "status error" : "status";
+  }
+
+  function findNextOpen() {
+    for (let step = 1; step <= items.length; step += 1) {
+      const i = (index + step) % items.length;
+      if (!isDone(items[i].labels)) return i;
+    }
+    return -1;
+  }
+
+  function go(i) {
+    if (i < 0 || i >= items.length) return;
+    index = i;
+    render();
+    window.scrollTo({ top: 0 });
+  }
+
+  document.addEventListener("keydown", (event) => {
+    if (event.key === "ArrowRight") go(index + 1);
+    if (event.key === "ArrowLeft") go(index - 1);
+  });
+
+  start();
+</script>
+</body>
+</html>

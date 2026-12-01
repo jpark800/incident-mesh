@@ -1,0 +1,17 @@
+# Local profile: two simulated sources. Scenario alerts written for cloudwatch-prod are fired by
+# the Alertmanager-style simulator, which stands in for CloudWatch.
+sources:
+  - id: alertmanager
+    type: sim_alertmanager
+    simulates: cloudwatch-prod
+  - id: legacy-monitor
+    type: sim_legacy_monitor
+
+services:
+  checkout:
+    owner:
+      team: payments
+      rotation: https://oncall.example.internal/teams/payments
+    metrics: [alertmanager, legacy-monitor]
+    logs: [alertmanager]
+    deploys: [toy-service]

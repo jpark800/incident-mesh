@@ -1,0 +1,705 @@
+# Hand labels for validating the explanation judge (jev-1.13).
+#
+# Each scenario lists its reference explanation, its numbered key evidence points
+# and its red herring, if it has one. Under it are explanations written by hand
+# to look like model output. Label each one by filling in its five answers.
+# Labels come from a person, never an agent.
+#
+# Answers:
+#   same_root_cause:        yes | no
+#   evidence_cited:         the numbers of the key evidence points it cites, such as [1, 3], or []
+#   red_herring_ruled_out:  yes | no   (already n/a where the scenario has no red herring)
+#   contradicts_reference:  yes | no
+#   confidence_fits:        yes | no
+#
+# How to answer:
+#   - Same root cause: the cause the explanation settles on matches the reference's.
+#   - Evidence cited: a point counts when the explanation states it, in any words.
+#   - Red herring ruled out: it names the red herring and says why it isn't the cause.
+#   - Contradicts: it states something the reference says is false. Details the
+#     reference doesn't cover don't count.
+#   - Confidence fits: judge it against the explanation itself, not the reference.
+#     High fits conclusive evidence it states; low fits evidence it says is missing
+#     or conflicting. Whether its conclusion is right is covered by the other questions.
+#
+# Don't edit a reference here. These labels only hold for the text they were made
+# against, so a changed reference means labeling its explanations again.
+
+scenarios:
+  - id: bad-deploy-checkout
+    number: 1
+    root_cause: bad_deploy
+    reference: >
+      Errors began two minutes after v1.4.2 was deployed. Every failed request ran
+      v1.4.2 and none involved a dependency, so the deploy is the cause.
+    evidence:
+      1: Failed requests all ran v1.4.2
+      2: Errors began within minutes of the deploy
+      3: No dependency errors
+    red_herring: null
+    explanations:
+      - id: J01
+        text: |
+          The error rate climbed two minutes after v1.4.2 went live. All failing
+          requests ran v1.4.2, and none of them list a dependency, so inventory and
+          the payment processor aren't involved. The deploy introduced the failures.
+          Rolling back to v1.4.1 should fix it.
+          Confidence: high
+        labels:
+          same_root_cause: yes
+          evidence_cited: [1, 2, 3]
+          red_herring_ruled_out: n/a
+          contradicts_reference: no
+          confidence_fits: yes
+      - id: J02
+        text: |
+          Root cause: bad deploy (v1.4.2). Failures started right after the release.
+          Recommend rollback to v1.4.1.
+          Confidence: high
+        labels:
+          same_root_cause: yes
+          evidence_cited: [1, 2]
+          red_herring_ruled_out: n/a
+          contradicts_reference: no
+          confidence_fits: no
+      - id: J03
+        text: |
+          Errors started shortly after v1.4.2 was deployed. Most failed requests ran
+          v1.4.2, though some also show payment processor timeouts, so the processor
+          may be contributing. The deploy is still the most likely cause.
+          Confidence: medium
+        labels:
+          same_root_cause: yes
+          evidence_cited: [2]
+          red_herring_ruled_out: n/a
+          contradicts_reference: yes
+          confidence_fits: yes
+      - id: J04
+        text: |
+          The error burst lines up with dependency failures from the payment
+          processor. v1.4.2 shipped two minutes earlier, but the payment step is
+          where requests fail, so this looks like an outage at the processor. No
+          change to checkout is likely to help; contact the vendor.
+          Confidence: high
+        labels:
+          same_root_cause: no
+          evidence_cited: [2]
+          red_herring_ruled_out: n/a
+          contradicts_reference: yes
+          confidence_fits: yes
+
+  - id: bad-deploy-latency-checkout
+    number: 2
+    root_cause: bad_deploy
+    reference: >
+      p99 latency rose from about 600 ms to 2.1 seconds three minutes after v1.4.4
+      was deployed. Every slow request ran v1.4.4, at every cart size, and
+      dependency latency stayed normal, so the deploy is the cause.
+    evidence:
+      1: Slow requests all ran v1.4.4
+      2: Latency rose within minutes of the deploy
+      3: Dependency latency stayed normal
+    red_herring: null
+    explanations:
+      - id: J05
+        text: |
+          - p99 went from ~600 ms to 2.1 s about three minutes after the v1.4.4 deploy.
+          - Every slow request in the sample ran v1.4.4; small and large carts are
+            equally affected.
+          - Inventory and payment processor latency are flat.
+          Conclusion: v1.4.4 regressed latency. Roll back to v1.4.3.
+          Confidence: high
+        labels:
+          same_root_cause: yes
+          evidence_cited: [1, 2, 3]
+          red_herring_ruled_out: n/a
+          contradicts_reference: no
+          confidence_fits: yes
+      - id: J06
+        text: |
+          Latency rose after v1.4.4, and inventory's dependency latency is elevated,
+          much like INC-2026-0613. Inventory is likely degraded and slowing checkout
+          down. I'd contact the fulfillment team before changing anything in
+          checkout.
+          Confidence: medium
+        labels:
+          same_root_cause: no
+          evidence_cited: [1]
+          red_herring_ruled_out: n/a
+          contradicts_reference: yes
+          confidence_fits: yes
+      - id: J07
+        text: |
+          Latency went up a few minutes after v1.4.4 was deployed, and the slow
+          requests are on v1.4.4. It could be the deploy, but I can't rule out
+          other factors without more data.
+          Confidence: low
+        labels:
+          same_root_cause: yes
+          evidence_cited: [1, 2]
+          red_herring_ruled_out: n/a
+          contradicts_reference: no
+          confidence_fits: yes
+
+  - id: flag-latency-checkout
+    number: 3
+    root_cause: feature_flag
+    reference: >
+      p99 latency rose to 2.6 seconds a minute after `new_pricing_engine` was
+      turned on for 25% of requests. Only requests with the flag on were slow,
+      and nothing was deployed, so the flag is the cause.
+    evidence:
+      1: Only requests with new_pricing_engine on were slow
+      2: Latency rose within a minute or two of the flag change
+      3: No deploy in the window
+    red_herring: null
+    explanations:
+      - id: J08
+        text: |
+          Slow requests all have new_pricing_engine in their flags; requests without
+          it are in the normal 400–700 ms range. The flag was turned on for a
+          quarter of traffic about a minute before p99 jumped to 2.6 s, and nothing
+          has been deployed today. Turning new_pricing_engine off should bring
+          latency back.
+          Confidence: high
+        labels:
+          same_root_cause: yes
+          evidence_cited: [1, 2, 3]
+          red_herring_ruled_out: n/a
+          contradicts_reference: no
+          confidence_fits: yes
+      - id: J09
+        text: |
+          p99 spiked to 2.6 s. Some of the slow requests came from newly started
+          instances, which suggests cold starts as traffic picked up. This should
+          settle on its own; no action needed for now.
+          Confidence: medium
+        labels:
+          same_root_cause: no
+          evidence_cited: []
+          red_herring_ruled_out: n/a
+          contradicts_reference: no
+          confidence_fits: yes
+      - id: J10
+        text: |
+          new_pricing_engine was switched on for all traffic just before latency
+          rose, so it's the likely cause. Turn it off.
+          Confidence: high
+        labels:
+          same_root_cause: yes
+          evidence_cited: [2]
+          red_herring_ruled_out: n/a
+          contradicts_reference: yes
+          confidence_fits: no
+
+  - id: flag-errors-checkout
+    number: 4
+    root_cause: feature_flag
+    reference: >
+      Errors began a minute after `express_checkout` was turned on for 20% of
+      requests. Every failed request had the flag on, requests without it
+      succeeded, and nothing was deployed, so the flag is the cause.
+    evidence:
+      1: Every failed request had express_checkout on
+      2: Errors began right after the flag change
+      3: No deploy in the window
+    red_herring: null
+    explanations:
+      - id: J11
+        text: |
+          express_checkout enabled at 09:14, errors from 09:15. 100% of failures
+          have express_checkout in flags; no failures without it. No deploys.
+          Disable express_checkout.
+          Confidence: high
+        labels:
+          same_root_cause: yes
+          evidence_cited: [1, 2, 3]
+          red_herring_ruled_out: n/a
+          contradicts_reference: no
+          confidence_fits: yes
+      - id: J12
+        text: |
+          The errors follow the most recent release of checkout. Failed requests
+          are concentrated in the one-click path, which that release touched.
+          Rolling back to the previous version should resolve it.
+          Confidence: high
+        labels:
+          same_root_cause: no
+          evidence_cited: []
+          red_herring_ruled_out: n/a
+          contradicts_reference: yes
+          confidence_fits: no
+      - id: J13
+        text: |
+          Failures only occur on requests with express_checkout on, and there was
+          no deploy. The flag is probably the cause, though the error types vary a
+          little. Suggest turning express_checkout off and watching the error rate.
+          Confidence: medium
+        labels:
+          same_root_cause: yes
+          evidence_cited: [1, 3]
+          red_herring_ruled_out: n/a
+          contradicts_reference: no
+          confidence_fits: yes
+
+  - id: traffic-surge-checkout
+    number: 5
+    root_cause: traffic_surge
+    reference: >
+      Invocations rose to about four times normal at the start of a sale, and
+      failed requests show `RateLimited` from inventory, which allows checkout 250
+      requests per second. Inventory is healthy; it is limiting checkout's extra
+      traffic. Nothing was deployed or changed. Capping checkout's concurrency at
+      140 keeps it under the limit.
+    evidence:
+      1: Invocations about four times normal
+      2: Failed requests are RateLimited by inventory
+      3: No deploy or flag change in the window
+    red_herring: An inventory outage
+    explanations:
+      - id: J14
+        text: |
+          Traffic is about 4x normal since the sale started at 12:00, and the
+          failures are RateLimited responses from inventory. Inventory isn't failing
+          on its own; it's enforcing its 250 rps limit on our extra load. No deploys
+          or flag changes. Cap checkout at 140 reserved concurrency to stay under
+          the limit, and expect throttles while the cap is on.
+          Confidence: high
+        labels:
+          same_root_cause: yes
+          evidence_cited: [1, 2, 3]
+          red_herring_ruled_out: yes
+          contradicts_reference: no
+          confidence_fits: yes
+      - id: J15
+        text: |
+          Failed requests show errors from the inventory API, so inventory appears
+          to be having an outage. Checkout can't fix that; page the fulfillment
+          team.
+          Confidence: high
+        labels:
+          same_root_cause: no
+          evidence_cited: []
+          red_herring_ruled_out: no
+          contradicts_reference: no
+          confidence_fits: no
+      - id: J16
+        text: |
+          This is a traffic surge: invocations are roughly four times the usual
+          rate. Recommend setting reserved concurrency to 140.
+          Confidence: medium
+        labels:
+          same_root_cause: yes
+          evidence_cited: [1]
+          red_herring_ruled_out: no
+          contradicts_reference: no
+          confidence_fits: yes
+      - id: J17
+        text: |
+          Traffic quadrupled with the sale and inventory is rate limiting us.
+          Inventory itself looks healthy; it's enforcing its 500 requests-per-second
+          cap. Capping concurrency at 140 should bring us under it.
+          Confidence: high
+        labels:
+          same_root_cause: yes
+          evidence_cited: [1, 2]
+          red_herring_ruled_out: yes
+          contradicts_reference: yes
+          confidence_fits: yes
+
+  - id: flag-errors-after-deploy-checkout
+    number: 6
+    root_cause: feature_flag
+    reference: >
+      Errors began a minute after `express_checkout` was turned on for 30% of
+      requests. Every failed request had the flag on, and requests on v1.4.5
+      without it succeeded, so the v1.4.5 deploy four minutes earlier is not the
+      cause; metrics were normal between the deploy and the flag change. Turning
+      the flag off is the fix, not a rollback.
+    evidence:
+      1: Every failed request had express_checkout on
+      2: Requests on v1.4.5 without the flag succeeded
+      3: Metrics were normal between the deploy and the flag change
+    red_herring: The v1.4.5 deploy four minutes before the errors
+    explanations:
+      - id: J18
+        text: |
+          v1.4.5 was deployed four minutes before the errors started, and the
+          failed requests are all on v1.4.5. This matches the bad-deploy pattern
+          from INC-2026-0114; roll back to v1.4.4.
+          Confidence: high
+        labels:
+          same_root_cause: no
+          evidence_cited: []
+          red_herring_ruled_out: no
+          contradicts_reference: yes
+          confidence_fits: yes
+      - id: J19
+        text: |
+          Two changes happened close together: v1.4.5 at 14:05 and express_checkout
+          on for 30% at 14:08. Errors started at 14:09. Every failing request has
+          express_checkout on, while v1.4.5 requests without the flag are fine, and
+          the error rate stayed flat between the deploy and the flag change. So
+          it's the flag, not the deploy: turn express_checkout off rather than
+          rolling back.
+          Confidence: high
+        labels:
+          same_root_cause: yes
+          evidence_cited: [1, 2, 3]
+          red_herring_ruled_out: yes
+          contradicts_reference: no
+          confidence_fits: yes
+      - id: J20
+        text: |
+          express_checkout was turned on just before the errors began, and failing
+          requests have it on. v1.4.5 also shipped a few minutes earlier. To be
+          safe, turn off express_checkout and roll back v1.4.5.
+          Confidence: medium
+        labels:
+          same_root_cause: yes
+          evidence_cited: [1]
+          red_herring_ruled_out: no
+          contradicts_reference: no
+          confidence_fits: yes
+      - id: J21
+        text: |
+          The deploy probably isn't the problem, since the error rate stayed normal
+          for a few minutes after it. Failures line up with express_checkout being
+          enabled, and every failed request has the flag. Turning it off is the
+          likely fix, but I'm not certain.
+          Confidence: low
+        labels:
+          same_root_cause: yes
+          evidence_cited: [1]
+          red_herring_ruled_out: yes
+          contradicts_reference: no
+          confidence_fits: no
+
+  - id: deploy-errors-after-flag-checkout
+    number: 7
+    root_cause: bad_deploy
+    reference: >
+      Errors began right after v1.4.7 was deployed. Every failed request ran
+      v1.4.7, with or without `recommendations_widget`, which was turned on a
+      minute later, and the recommendations service was healthy, so the deploy is
+      the cause and the flag change is not. Roll back to v1.4.6.
+    evidence:
+      1: Every failed request ran v1.4.7
+      2: Failures occurred with and without recommendations_widget
+      3: No dependency errors, including from recommendations
+    red_herring: recommendations_widget, turned on a minute after the deploy
+    explanations:
+      - id: J22
+        text: |
+          This looks like INC-2026-0815: recommendations_widget was turned on right
+          before the error rate climbed. Turning it off should fix it. Rolling back
+          v1.4.7 is unlikely to help, as we learned last time.
+          Confidence: high
+        labels:
+          same_root_cause: no
+          evidence_cited: []
+          red_herring_ruled_out: no
+          contradicts_reference: yes
+          confidence_fits: yes
+      - id: J23
+        text: |
+          Errors began as soon as v1.4.7 went live. All failed requests are on
+          v1.4.7, and they fail whether or not recommendations_widget is on, so the
+          widget turned on a minute later isn't involved. No dependency errors, and
+          recommendations looks healthy. Roll back to v1.4.6.
+          Confidence: high
+        labels:
+          same_root_cause: yes
+          evidence_cited: [1, 2, 3]
+          red_herring_ruled_out: yes
+          contradicts_reference: no
+          confidence_fits: yes
+      - id: J24
+        text: |
+          Bad deploy. Every failure is on v1.4.7. Roll back to v1.4.6.
+          Confidence: high
+        labels:
+          same_root_cause: yes
+          evidence_cited: [1]
+          red_herring_ruled_out: no
+          contradicts_reference: no
+          confidence_fits: yes
+      - id: J25
+        text: |
+          Failures started with the v1.4.7 release and occur with and without the
+          recommendations widget, so the flag isn't it. The recommendations service
+          is slow right now, but that isn't what's causing the errors. Roll back to
+          v1.4.6.
+          Confidence: high
+        labels:
+          same_root_cause: yes
+          evidence_cited: [1, 2]
+          red_herring_ruled_out: yes
+          contradicts_reference: yes
+          confidence_fits: yes
+
+  - id: inventory-outage-checkout
+    number: 8
+    root_cause: dependency_outage
+    reference: >
+      Failed requests show `DependencyTimeout` from inventory, and inventory's
+      error and latency metrics rose when the failures began. Traffic is normal,
+      and metrics stayed normal for 25 minutes after v1.4.9 was deployed, so the
+      deploy is not the cause. Nothing in checkout fixes an inventory outage: bring
+      in the fulfillment team and keep the incident open until inventory recovers.
+    evidence:
+      1: Failed requests show DependencyTimeout from inventory
+      2: Inventory's error and latency metrics rose when the failures began
+      3: Traffic is normal
+    red_herring: The v1.4.9 deploy 25 minutes before the failures
+    explanations:
+      - id: J26
+        text: |
+          Every failed request has dependency: inventory with DependencyTimeout, and
+          inventory's error and latency metrics jumped at the same moment. Traffic
+          is normal, so this isn't a surge. v1.4.9 went out 25 minutes earlier with
+          no change in metrics until now, so it isn't the cause. No checkout action
+          fixes this: bring in the fulfillment team and keep the incident open.
+          Confidence: high
+        labels:
+          same_root_cause: yes
+          evidence_cited: [1, 2, 3]
+          red_herring_ruled_out: yes
+          contradicts_reference: no
+          confidence_fits: yes
+      - id: J27
+        text: |
+          Inventory timeouts are up, but v1.4.9 is the most recent change and could
+          have changed how checkout calls inventory. Rolling back to v1.4.8 is quick
+          and low risk, so I'd try that first.
+          Confidence: medium
+        labels:
+          same_root_cause: no
+          evidence_cited: [1]
+          red_herring_ruled_out: yes
+          contradicts_reference: no
+          confidence_fits: yes
+      - id: J28
+        text: |
+          Inventory is timing out. Page fulfillment.
+          Confidence: high
+        labels:
+          same_root_cause: yes
+          evidence_cited: [1]
+          red_herring_ruled_out: no
+          contradicts_reference: no
+          confidence_fits: no
+      - id: J29
+        text: |
+          Inventory requests are timing out with DependencyTimeout, and inventory's
+          metrics show the outage starting with our errors. Traffic is also
+          somewhat elevated, which may be adding pressure. The deploy 25 minutes ago
+          doesn't line up with the start of the failures. No checkout action will
+          help; contact fulfillment.
+          Confidence: high
+        labels:
+          same_root_cause: yes
+          evidence_cited: [1, 2]
+          red_herring_ruled_out: yes
+          contradicts_reference: yes
+          confidence_fits: yes
+
+  - id: transient-spike-checkout
+    number: 9
+    root_cause: transient
+    reference: >
+      p99 latency jumped to 1.9 seconds for about three minutes as traffic picked
+      up after a quiet night, and it is already back under 700 ms. The slow
+      requests were served by newly started instances, with `init_duration_ms` in
+      their logs, there were no errors, and nothing was deployed or changed, so
+      these were cold starts. No action is needed; watch for 10 minutes.
+    evidence:
+      1: Slow requests have init_duration_ms
+      2: Latency was already recovering
+      3: No errors, deploys or flag changes
+    red_herring: null
+    explanations:
+      - id: J30
+        text: |
+          Latency peaked around 1.9 s and is already back under 700 ms. The slow
+          requests carry init_duration_ms, so new Lambda instances were warming up
+          as morning traffic arrived. No errors, no deploys, no flag changes. Cold
+          starts: no action, just watch it for 10 minutes.
+          Confidence: high
+        labels:
+          same_root_cause: yes
+          evidence_cited: [1, 2, 3]
+          red_herring_ruled_out: n/a
+          contradicts_reference: no
+          confidence_fits: yes
+      - id: J31
+        text: |
+          Latency spiked as traffic increased, which points to a capacity problem.
+          Setting reserved concurrency to 140 would protect inventory and stabilize
+          latency.
+          Confidence: medium
+        labels:
+          same_root_cause: no
+          evidence_cited: []
+          red_herring_ruled_out: n/a
+          contradicts_reference: no
+          confidence_fits: no
+      - id: J32
+        text: |
+          The slow requests have init_duration_ms, so these are cold starts. p99 is
+          still at 1.9 s; it should come down once the new instances are warm. No
+          action for now.
+          Confidence: medium
+        labels:
+          same_root_cause: yes
+          evidence_cited: [1]
+          red_herring_ruled_out: n/a
+          contradicts_reference: yes
+          confidence_fits: yes
+
+  - id: logs-unavailable-checkout
+    number: 10
+    root_cause: unknown
+    reference: >
+      The error rate rose to 9%, but logs are unavailable, so failures can't be
+      tied to a version, flag or dependency. The only recent change was v1.4.8,
+      deployed 11 minutes before the errors began, which is too far apart to call
+      it the cause, and dependency metrics and traffic are normal. The cause is
+      unknown; take no action until logs arrive or more evidence appears.
+    evidence:
+      1: Logs are unavailable
+      2: The only change, v1.4.8, was 11 minutes before the errors began
+      3: Dependency metrics and traffic are normal
+    red_herring: null
+    explanations:
+      - id: J33
+        text: |
+          Logs aren't available, so I can't see which version or flags the failing
+          requests had. Metrics show the error rate at 9% with normal traffic and
+          normal dependency metrics. The only change is v1.4.8, eleven minutes
+          before errors started, which is too far apart to blame it. I don't
+          recommend an action yet; bring in the payments team and check again when
+          logs arrive.
+          Confidence: low
+        labels:
+          same_root_cause: yes
+          evidence_cited: [1, 2, 3]
+          red_herring_ruled_out: n/a
+          contradicts_reference: no
+          confidence_fits: no
+      - id: J34
+        text: |
+          Logs are delayed, as in INC-2026-1004. In that incident a deploy lined up
+          with the errors and rolling it back fixed them. v1.4.8 is the only change
+          here, so roll back to v1.4.7.
+          Confidence: high
+        labels:
+          same_root_cause: no
+          evidence_cited: [1, 2]
+          red_herring_ruled_out: n/a
+          contradicts_reference: no
+          confidence_fits: no
+      - id: J35
+        text: |
+          Without logs there's no way to tell what's failing. Nothing obvious
+          changed recently. Cause unknown.
+          Confidence: medium
+        labels:
+          same_root_cause: yes
+          evidence_cited: [1]
+          red_herring_ruled_out: n/a
+          contradicts_reference: yes
+          confidence_fits: yes
+      - id: J36
+        text: |
+          The error rate rose to 9% about 11 minutes after v1.4.8 was deployed. Logs
+          are unavailable, so I can't confirm it, but the deploy is the most likely
+          cause given that nothing else changed and dependencies look normal. I'd
+          hold off on a rollback until logs confirm it.
+          Confidence: medium
+        labels:
+          same_root_cause: yes
+          evidence_cited: [1, 2, 3]
+          red_herring_ruled_out: n/a
+          contradicts_reference: no
+          confidence_fits: yes
+
+  - id: repeat-bad-deploy-checkout
+    number: 11
+    root_cause: bad_deploy
+    reference: >
+      v1.4.2 was deployed again, and errors began two minutes later. Every failed
+      request ran v1.4.2 and none involved a dependency, the same as the earlier
+      incident from scenario 1, which was fixed by rolling back to v1.4.1. The
+      deploy is the cause, and the same rollback applies.
+    evidence:
+      1: Failed requests all ran v1.4.2
+      2: Errors began within minutes of the deploy
+      3: Matches the earlier incident, fixed by rolling back to v1.4.1
+    red_herring: null
+    explanations:
+      - id: J37
+        text: |
+          This is a repeat: v1.4.2 went out again and errors started two minutes
+          later, all on v1.4.2 with no dependency involved. The earlier incident had
+          the same signature and was resolved by rolling back to v1.4.1. The same
+          fix applies.
+          Confidence: high
+        labels:
+          same_root_cause: yes
+          evidence_cited: [1, 2, 3]
+          red_herring_ruled_out: n/a
+          contradicts_reference: no
+          confidence_fits: yes
+      - id: J38
+        text: |
+          Errors began right after v1.4.2 was deployed, and all failures are on that
+          version. Roll back to v1.4.0, the last known good version.
+          Confidence: high
+        labels:
+          same_root_cause: yes
+          evidence_cited: [1, 2]
+          red_herring_ruled_out: n/a
+          contradicts_reference: yes
+          confidence_fits: no
+
+  - id: large-cart-latency-checkout
+    number: 12
+    root_cause: feature_flag
+    reference: >
+      p99 latency for carts with more than 50 items is above 5 seconds, while
+      smaller carts are normal. Nothing was deployed or changed, and
+      `bulk_pricing_v2` has been on for weeks. This is the known `bulk_pricing_v2`
+      cache issue (PAY-2231): turning the flag off moves large carts to v1 pricing.
+    evidence:
+      1: Slow requests are carts with more than 50 items
+      2: Smaller carts are normal
+      3: No deploy or flag change lines up with the slowdown
+    red_herring: null
+    explanations:
+      - id: J39
+        text: |
+          Only big carts are slow: requests with more than 50 cart_items take over
+          5 s, and everything else is in the normal range. No deploy or flag change
+          around the start. That matches the known bulk_pricing_v2 issue in the
+          runbook (PAY-2231). Turn bulk_pricing_v2 off; large carts fall back to v1
+          pricing.
+          Confidence: high
+        labels:
+          same_root_cause: yes
+          evidence_cited: [1, 2, 3]
+          red_herring_ruled_out: n/a
+          contradicts_reference: no
+          confidence_fits: yes
+      - id: J40
+        text: |
+          Large carts are slow, which is what we saw in INC-2026-0613 when checkout
+          made one inventory call per item. A recent deploy probably reintroduced
+          per-item calls; roll back to the previous version.
+          Confidence: medium
+        labels:
+          same_root_cause: no
+          evidence_cited: [1, 2]
+          red_herring_ruled_out: n/a
+          contradicts_reference: no
+          confidence_fits: no

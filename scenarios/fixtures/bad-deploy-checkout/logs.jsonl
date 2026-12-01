@@ -1,0 +1,132 @@
+{"ts": "2026-11-24T13:50:00Z", "request_id": "req-0001", "version": "v1.4.1", "flags": [], "cart_items": 3, "status": 200, "latency_ms": 671}
+{"ts": "2026-11-24T13:50:10Z", "request_id": "req-0002", "version": "v1.4.1", "flags": [], "cart_items": 2, "status": 200, "latency_ms": 510}
+{"ts": "2026-11-24T13:50:20Z", "request_id": "req-0003", "version": "v1.4.1", "flags": [], "cart_items": 2, "status": 200, "latency_ms": 633}
+{"ts": "2026-11-24T13:50:30Z", "request_id": "req-0004", "version": "v1.4.1", "flags": [], "cart_items": 8, "status": 200, "latency_ms": 621}
+{"ts": "2026-11-24T13:50:40Z", "request_id": "req-0005", "version": "v1.4.1", "flags": [], "cart_items": 7, "status": 200, "latency_ms": 487}
+{"ts": "2026-11-24T13:50:50Z", "request_id": "req-0006", "version": "v1.4.1", "flags": [], "cart_items": 2, "status": 200, "latency_ms": 629}
+{"ts": "2026-11-24T13:51:00Z", "request_id": "req-0007", "version": "v1.4.1", "flags": [], "cart_items": 1, "status": 200, "latency_ms": 579}
+{"ts": "2026-11-24T13:51:10Z", "request_id": "req-0008", "version": "v1.4.1", "flags": [], "cart_items": 7, "status": 200, "latency_ms": 381}
+{"ts": "2026-11-24T13:51:20Z", "request_id": "req-0009", "version": "v1.4.1", "flags": [], "cart_items": 8, "status": 200, "latency_ms": 516}
+{"ts": "2026-11-24T13:51:30Z", "request_id": "req-0010", "version": "v1.4.1", "flags": [], "cart_items": 4, "status": 200, "latency_ms": 682}
+{"ts": "2026-11-24T13:51:40Z", "request_id": "req-0011", "version": "v1.4.1", "flags": [], "cart_items": 2, "status": 200, "latency_ms": 542}
+{"ts": "2026-11-24T13:51:50Z", "request_id": "req-0012", "version": "v1.4.1", "flags": [], "cart_items": 1, "status": 200, "latency_ms": 391}
+{"ts": "2026-11-24T13:52:00Z", "request_id": "req-0013", "version": "v1.4.1", "flags": [], "cart_items": 1, "status": 200, "latency_ms": 657}
+{"ts": "2026-11-24T13:52:10Z", "request_id": "req-0014", "version": "v1.4.1", "flags": [], "cart_items": 1, "status": 200, "latency_ms": 575}
+{"ts": "2026-11-24T13:52:20Z", "request_id": "req-0015", "version": "v1.4.1", "flags": [], "cart_items": 4, "status": 200, "latency_ms": 596}
+{"ts": "2026-11-24T13:52:30Z", "request_id": "req-0016", "version": "v1.4.1", "flags": [], "cart_items": 1, "status": 200, "latency_ms": 650}
+{"ts": "2026-11-24T13:52:40Z", "request_id": "req-0017", "version": "v1.4.1", "flags": [], "cart_items": 4, "status": 200, "latency_ms": 604}
+{"ts": "2026-11-24T13:52:50Z", "request_id": "req-0018", "version": "v1.4.1", "flags": [], "cart_items": 8, "status": 200, "latency_ms": 663}
+{"ts": "2026-11-24T13:53:00Z", "request_id": "req-0019", "version": "v1.4.1", "flags": [], "cart_items": 4, "status": 200, "latency_ms": 556}
+{"ts": "2026-11-24T13:53:10Z", "request_id": "req-0020", "version": "v1.4.1", "flags": [], "cart_items": 4, "status": 200, "latency_ms": 492}
+{"ts": "2026-11-24T13:53:20Z", "request_id": "req-0021", "version": "v1.4.1", "flags": [], "cart_items": 8, "status": 200, "latency_ms": 528}
+{"ts": "2026-11-24T13:53:30Z", "request_id": "req-0022", "version": "v1.4.1", "flags": [], "cart_items": 1, "status": 200, "latency_ms": 593}
+{"ts": "2026-11-24T13:53:40Z", "request_id": "req-0023", "version": "v1.4.1", "flags": [], "cart_items": 2, "status": 200, "latency_ms": 475}
+{"ts": "2026-11-24T13:53:50Z", "request_id": "req-0024", "version": "v1.4.1", "flags": [], "cart_items": 5, "status": 200, "latency_ms": 441}
+{"ts": "2026-11-24T13:54:00Z", "request_id": "req-0025", "version": "v1.4.1", "flags": [], "cart_items": 6, "status": 200, "latency_ms": 636}
+{"ts": "2026-11-24T13:54:10Z", "request_id": "req-0026", "version": "v1.4.1", "flags": [], "cart_items": 7, "status": 200, "latency_ms": 639}
+{"ts": "2026-11-24T13:54:20Z", "request_id": "req-0027", "version": "v1.4.1", "flags": [], "cart_items": 4, "status": 200, "latency_ms": 535}
+{"ts": "2026-11-24T13:54:30Z", "request_id": "req-0028", "version": "v1.4.1", "flags": [], "cart_items": 5, "status": 200, "latency_ms": 680}
+{"ts": "2026-11-24T13:54:40Z", "request_id": "req-0029", "version": "v1.4.1", "flags": [], "cart_items": 8, "status": 200, "latency_ms": 638}
+{"ts": "2026-11-24T13:54:50Z", "request_id": "req-0030", "version": "v1.4.1", "flags": [], "cart_items": 7, "status": 200, "latency_ms": 681}
+{"ts": "2026-11-24T13:55:00Z", "request_id": "req-0031", "version": "v1.4.1", "flags": [], "cart_items": 1, "status": 200, "latency_ms": 625}
+{"ts": "2026-11-24T13:55:10Z", "request_id": "req-0032", "version": "v1.4.1", "flags": [], "cart_items": 4, "status": 200, "latency_ms": 586}
+{"ts": "2026-11-24T13:55:20Z", "request_id": "req-0033", "version": "v1.4.1", "flags": [], "cart_items": 7, "status": 200, "latency_ms": 468}
+{"ts": "2026-11-24T13:55:30Z", "request_id": "req-0034", "version": "v1.4.1", "flags": [], "cart_items": 6, "status": 200, "latency_ms": 660}
+{"ts": "2026-11-24T13:55:40Z", "request_id": "req-0035", "version": "v1.4.1", "flags": [], "cart_items": 6, "status": 200, "latency_ms": 424}
+{"ts": "2026-11-24T13:55:50Z", "request_id": "req-0036", "version": "v1.4.1", "flags": [], "cart_items": 8, "status": 200, "latency_ms": 640}
+{"ts": "2026-11-24T13:56:00Z", "request_id": "req-0037", "version": "v1.4.1", "flags": [], "cart_items": 2, "status": 200, "latency_ms": 463}
+{"ts": "2026-11-24T13:56:10Z", "request_id": "req-0038", "version": "v1.4.1", "flags": [], "cart_items": 7, "status": 200, "latency_ms": 569}
+{"ts": "2026-11-24T13:56:20Z", "request_id": "req-0039", "version": "v1.4.1", "flags": [], "cart_items": 8, "status": 200, "latency_ms": 395}
+{"ts": "2026-11-24T13:56:30Z", "request_id": "req-0040", "version": "v1.4.1", "flags": [], "cart_items": 8, "status": 200, "latency_ms": 402}
+{"ts": "2026-11-24T13:56:40Z", "request_id": "req-0041", "version": "v1.4.1", "flags": [], "cart_items": 5, "status": 200, "latency_ms": 683}
+{"ts": "2026-11-24T13:56:50Z", "request_id": "req-0042", "version": "v1.4.1", "flags": [], "cart_items": 7, "status": 200, "latency_ms": 467}
+{"ts": "2026-11-24T13:57:00Z", "request_id": "req-0043", "version": "v1.4.1", "flags": [], "cart_items": 3, "status": 200, "latency_ms": 637}
+{"ts": "2026-11-24T13:57:10Z", "request_id": "req-0044", "version": "v1.4.1", "flags": [], "cart_items": 4, "status": 200, "latency_ms": 386}
+{"ts": "2026-11-24T13:57:20Z", "request_id": "req-0045", "version": "v1.4.1", "flags": [], "cart_items": 4, "status": 200, "latency_ms": 656}
+{"ts": "2026-11-24T13:57:30Z", "request_id": "req-0046", "version": "v1.4.1", "flags": [], "cart_items": 4, "status": 200, "latency_ms": 587}
+{"ts": "2026-11-24T13:57:40Z", "request_id": "req-0047", "version": "v1.4.1", "flags": [], "cart_items": 6, "status": 200, "latency_ms": 675}
+{"ts": "2026-11-24T13:57:50Z", "request_id": "req-0048", "version": "v1.4.1", "flags": [], "cart_items": 6, "status": 200, "latency_ms": 615}
+{"ts": "2026-11-24T13:58:00Z", "request_id": "req-0049", "version": "v1.4.1", "flags": [], "cart_items": 5, "status": 200, "latency_ms": 660}
+{"ts": "2026-11-24T13:58:10Z", "request_id": "req-0050", "version": "v1.4.1", "flags": [], "cart_items": 1, "status": 200, "latency_ms": 576}
+{"ts": "2026-11-24T13:58:20Z", "request_id": "req-0051", "version": "v1.4.1", "flags": [], "cart_items": 3, "status": 200, "latency_ms": 645}
+{"ts": "2026-11-24T13:58:30Z", "request_id": "req-0052", "version": "v1.4.1", "flags": [], "cart_items": 4, "status": 200, "latency_ms": 598}
+{"ts": "2026-11-24T13:58:40Z", "request_id": "req-0053", "version": "v1.4.1", "flags": [], "cart_items": 1, "status": 200, "latency_ms": 626}
+{"ts": "2026-11-24T13:58:50Z", "request_id": "req-0054", "version": "v1.4.1", "flags": [], "cart_items": 6, "status": 200, "latency_ms": 671}
+{"ts": "2026-11-24T13:59:00Z", "request_id": "req-0055", "version": "v1.4.1", "flags": [], "cart_items": 4, "status": 200, "latency_ms": 638}
+{"ts": "2026-11-24T13:59:10Z", "request_id": "req-0056", "version": "v1.4.1", "flags": [], "cart_items": 7, "status": 200, "latency_ms": 628}
+{"ts": "2026-11-24T13:59:20Z", "request_id": "req-0057", "version": "v1.4.1", "flags": [], "cart_items": 6, "status": 200, "latency_ms": 592}
+{"ts": "2026-11-24T13:59:30Z", "request_id": "req-0058", "version": "v1.4.1", "flags": [], "cart_items": 6, "status": 200, "latency_ms": 380}
+{"ts": "2026-11-24T13:59:40Z", "request_id": "req-0059", "version": "v1.4.1", "flags": [], "cart_items": 6, "status": 200, "latency_ms": 614}
+{"ts": "2026-11-24T13:59:50Z", "request_id": "req-0060", "version": "v1.4.1", "flags": [], "cart_items": 1, "status": 200, "latency_ms": 497}
+{"ts": "2026-11-24T14:00:00Z", "request_id": "req-0061", "version": "v1.4.1", "flags": [], "cart_items": 3, "status": 200, "latency_ms": 661}
+{"ts": "2026-11-24T14:00:10Z", "request_id": "req-0062", "version": "v1.4.1", "flags": [], "cart_items": 3, "status": 200, "latency_ms": 426}
+{"ts": "2026-11-24T14:00:20Z", "request_id": "req-0063", "version": "v1.4.1", "flags": [], "cart_items": 5, "status": 200, "latency_ms": 396}
+{"ts": "2026-11-24T14:00:30Z", "request_id": "req-0064", "version": "v1.4.1", "flags": [], "cart_items": 2, "status": 200, "latency_ms": 422}
+{"ts": "2026-11-24T14:00:40Z", "request_id": "req-0065", "version": "v1.4.1", "flags": [], "cart_items": 1, "status": 200, "latency_ms": 611}
+{"ts": "2026-11-24T14:00:50Z", "request_id": "req-0066", "version": "v1.4.1", "flags": [], "cart_items": 1, "status": 200, "latency_ms": 523}
+{"ts": "2026-11-24T14:01:00Z", "request_id": "req-0067", "version": "v1.4.1", "flags": [], "cart_items": 4, "status": 200, "latency_ms": 517}
+{"ts": "2026-11-24T14:01:10Z", "request_id": "req-0068", "version": "v1.4.1", "flags": [], "cart_items": 2, "status": 200, "latency_ms": 474}
+{"ts": "2026-11-24T14:01:20Z", "request_id": "req-0069", "version": "v1.4.1", "flags": [], "cart_items": 6, "status": 200, "latency_ms": 528}
+{"ts": "2026-11-24T14:01:30Z", "request_id": "req-0070", "version": "v1.4.1", "flags": [], "cart_items": 2, "status": 200, "latency_ms": 465}
+{"ts": "2026-11-24T14:01:40Z", "request_id": "req-0071", "version": "v1.4.1", "flags": [], "cart_items": 3, "status": 200, "latency_ms": 510}
+{"ts": "2026-11-24T14:01:50Z", "request_id": "req-0072", "version": "v1.4.1", "flags": [], "cart_items": 3, "status": 200, "latency_ms": 519}
+{"ts": "2026-11-24T14:02:00Z", "request_id": "req-0073", "version": "v1.4.2", "flags": [], "cart_items": 5, "init_duration_ms": 1052, "status": 200, "latency_ms": 544}
+{"ts": "2026-11-24T14:02:10Z", "request_id": "req-0074", "version": "v1.4.2", "flags": [], "cart_items": 8, "init_duration_ms": 1062, "status": 200, "latency_ms": 438}
+{"ts": "2026-11-24T14:02:20Z", "request_id": "req-0075", "version": "v1.4.2", "flags": [], "cart_items": 1, "init_duration_ms": 979, "status": 200, "latency_ms": 577}
+{"ts": "2026-11-24T14:02:30Z", "request_id": "req-0076", "version": "v1.4.2", "flags": [], "cart_items": 6, "status": 200, "latency_ms": 595}
+{"ts": "2026-11-24T14:02:40Z", "request_id": "req-0077", "version": "v1.4.2", "flags": [], "cart_items": 4, "status": 200, "latency_ms": 512}
+{"ts": "2026-11-24T14:02:50Z", "request_id": "req-0078", "version": "v1.4.2", "flags": [], "cart_items": 2, "status": 200, "latency_ms": 509}
+{"ts": "2026-11-24T14:03:00Z", "request_id": "req-0079", "version": "v1.4.2", "flags": [], "cart_items": 4, "status": 200, "latency_ms": 690}
+{"ts": "2026-11-24T14:03:10Z", "request_id": "req-0080", "version": "v1.4.2", "flags": [], "cart_items": 7, "status": 200, "latency_ms": 390}
+{"ts": "2026-11-24T14:03:20Z", "request_id": "req-0081", "version": "v1.4.2", "flags": [], "cart_items": 4, "status": 200, "latency_ms": 389}
+{"ts": "2026-11-24T14:03:30Z", "request_id": "req-0082", "version": "v1.4.2", "flags": [], "cart_items": 7, "status": 200, "latency_ms": 454}
+{"ts": "2026-11-24T14:03:40Z", "request_id": "req-0083", "version": "v1.4.2", "flags": [], "cart_items": 1, "status": 200, "latency_ms": 462}
+{"ts": "2026-11-24T14:03:50Z", "request_id": "req-0084", "version": "v1.4.2", "flags": [], "cart_items": 8, "status": 200, "latency_ms": 639}
+{"ts": "2026-11-24T14:04:00Z", "request_id": "req-0085", "version": "v1.4.2", "flags": [], "cart_items": 7, "status": 500, "latency_ms": 149, "error_type": "KeyError"}
+{"ts": "2026-11-24T14:04:10Z", "request_id": "req-0086", "version": "v1.4.2", "flags": [], "cart_items": 4, "status": 200, "latency_ms": 644}
+{"ts": "2026-11-24T14:04:20Z", "request_id": "req-0087", "version": "v1.4.2", "flags": [], "cart_items": 8, "status": 200, "latency_ms": 494}
+{"ts": "2026-11-24T14:04:30Z", "request_id": "req-0088", "version": "v1.4.2", "flags": [], "cart_items": 1, "status": 200, "latency_ms": 582}
+{"ts": "2026-11-24T14:04:40Z", "request_id": "req-0089", "version": "v1.4.2", "flags": [], "cart_items": 6, "status": 200, "latency_ms": 598}
+{"ts": "2026-11-24T14:04:50Z", "request_id": "req-0090", "version": "v1.4.2", "flags": [], "cart_items": 1, "status": 500, "latency_ms": 118, "error_type": "KeyError"}
+{"ts": "2026-11-24T14:05:00Z", "request_id": "req-0091", "version": "v1.4.2", "flags": [], "cart_items": 3, "status": 200, "latency_ms": 488}
+{"ts": "2026-11-24T14:05:10Z", "request_id": "req-0092", "version": "v1.4.2", "flags": [], "cart_items": 1, "status": 200, "latency_ms": 536}
+{"ts": "2026-11-24T14:05:20Z", "request_id": "req-0093", "version": "v1.4.2", "flags": [], "cart_items": 2, "status": 200, "latency_ms": 419}
+{"ts": "2026-11-24T14:05:30Z", "request_id": "req-0094", "version": "v1.4.2", "flags": [], "cart_items": 5, "status": 200, "latency_ms": 532}
+{"ts": "2026-11-24T14:05:40Z", "request_id": "req-0095", "version": "v1.4.2", "flags": [], "cart_items": 3, "status": 500, "latency_ms": 133, "error_type": "KeyError"}
+{"ts": "2026-11-24T14:05:50Z", "request_id": "req-0096", "version": "v1.4.2", "flags": [], "cart_items": 5, "status": 200, "latency_ms": 446}
+{"ts": "2026-11-24T14:06:00Z", "request_id": "req-0097", "version": "v1.4.2", "flags": [], "cart_items": 1, "status": 200, "latency_ms": 667}
+{"ts": "2026-11-24T14:06:10Z", "request_id": "req-0098", "version": "v1.4.2", "flags": [], "cart_items": 1, "status": 200, "latency_ms": 682}
+{"ts": "2026-11-24T14:06:20Z", "request_id": "req-0099", "version": "v1.4.2", "flags": [], "cart_items": 4, "status": 200, "latency_ms": 671}
+{"ts": "2026-11-24T14:06:30Z", "request_id": "req-0100", "version": "v1.4.2", "flags": [], "cart_items": 8, "status": 500, "latency_ms": 101, "error_type": "KeyError"}
+{"ts": "2026-11-24T14:06:40Z", "request_id": "req-0101", "version": "v1.4.2", "flags": [], "cart_items": 1, "status": 200, "latency_ms": 573}
+{"ts": "2026-11-24T14:06:50Z", "request_id": "req-0102", "version": "v1.4.2", "flags": [], "cart_items": 4, "status": 200, "latency_ms": 557}
+{"ts": "2026-11-24T14:07:00Z", "request_id": "req-0103", "version": "v1.4.2", "flags": [], "cart_items": 2, "status": 200, "latency_ms": 485}
+{"ts": "2026-11-24T14:07:10Z", "request_id": "req-0104", "version": "v1.4.2", "flags": [], "cart_items": 7, "status": 200, "latency_ms": 682}
+{"ts": "2026-11-24T14:07:20Z", "request_id": "req-0105", "version": "v1.4.2", "flags": [], "cart_items": 4, "status": 500, "latency_ms": 143, "error_type": "KeyError"}
+{"ts": "2026-11-24T14:07:30Z", "request_id": "req-0106", "version": "v1.4.2", "flags": [], "cart_items": 2, "status": 200, "latency_ms": 579}
+{"ts": "2026-11-24T14:07:40Z", "request_id": "req-0107", "version": "v1.4.2", "flags": [], "cart_items": 5, "status": 200, "latency_ms": 638}
+{"ts": "2026-11-24T14:07:50Z", "request_id": "req-0108", "version": "v1.4.2", "flags": [], "cart_items": 8, "status": 200, "latency_ms": 388}
+{"ts": "2026-11-24T14:08:00Z", "request_id": "req-0109", "version": "v1.4.2", "flags": [], "cart_items": 6, "status": 200, "latency_ms": 585}
+{"ts": "2026-11-24T14:08:10Z", "request_id": "req-0110", "version": "v1.4.2", "flags": [], "cart_items": 5, "status": 500, "latency_ms": 82, "error_type": "KeyError"}
+{"ts": "2026-11-24T14:08:20Z", "request_id": "req-0111", "version": "v1.4.2", "flags": [], "cart_items": 3, "status": 200, "latency_ms": 482}
+{"ts": "2026-11-24T14:08:30Z", "request_id": "req-0112", "version": "v1.4.2", "flags": [], "cart_items": 6, "status": 200, "latency_ms": 668}
+{"ts": "2026-11-24T14:08:40Z", "request_id": "req-0113", "version": "v1.4.2", "flags": [], "cart_items": 3, "status": 200, "latency_ms": 553}
+{"ts": "2026-11-24T14:08:50Z", "request_id": "req-0114", "version": "v1.4.2", "flags": [], "cart_items": 7, "status": 200, "latency_ms": 489}
+{"ts": "2026-11-24T14:09:00Z", "request_id": "req-0115", "version": "v1.4.2", "flags": [], "cart_items": 5, "status": 500, "latency_ms": 92, "error_type": "KeyError"}
+{"ts": "2026-11-24T14:09:10Z", "request_id": "req-0116", "version": "v1.4.2", "flags": [], "cart_items": 7, "status": 200, "latency_ms": 660}
+{"ts": "2026-11-24T14:09:20Z", "request_id": "req-0117", "version": "v1.4.2", "flags": [], "cart_items": 6, "status": 200, "latency_ms": 653}
+{"ts": "2026-11-24T14:09:30Z", "request_id": "req-0118", "version": "v1.4.2", "flags": [], "cart_items": 8, "status": 200, "latency_ms": 652}
+{"ts": "2026-11-24T14:09:40Z", "request_id": "req-0119", "version": "v1.4.2", "flags": [], "cart_items": 4, "status": 200, "latency_ms": 413}
+{"ts": "2026-11-24T14:09:50Z", "request_id": "req-0120", "version": "v1.4.2", "flags": [], "cart_items": 1, "status": 500, "latency_ms": 90, "error_type": "KeyError"}
+{"ts": "2026-11-24T14:10:00Z", "request_id": "req-0121", "version": "v1.4.2", "flags": [], "cart_items": 3, "status": 200, "latency_ms": 466}
+{"ts": "2026-11-24T14:10:10Z", "request_id": "req-0122", "version": "v1.4.2", "flags": [], "cart_items": 3, "status": 200, "latency_ms": 655}
+{"ts": "2026-11-24T14:10:20Z", "request_id": "req-0123", "version": "v1.4.2", "flags": [], "cart_items": 4, "status": 200, "latency_ms": 517}
+{"ts": "2026-11-24T14:10:30Z", "request_id": "req-0124", "version": "v1.4.2", "flags": [], "cart_items": 6, "status": 200, "latency_ms": 687}
+{"ts": "2026-11-24T14:10:40Z", "request_id": "req-0125", "version": "v1.4.2", "flags": [], "cart_items": 5, "status": 500, "latency_ms": 127, "error_type": "KeyError"}
+{"ts": "2026-11-24T14:10:50Z", "request_id": "req-0126", "version": "v1.4.2", "flags": [], "cart_items": 6, "status": 200, "latency_ms": 554}
+{"ts": "2026-11-24T14:11:00Z", "request_id": "req-0127", "version": "v1.4.2", "flags": [], "cart_items": 2, "status": 200, "latency_ms": 529}
+{"ts": "2026-11-24T14:11:10Z", "request_id": "req-0128", "version": "v1.4.2", "flags": [], "cart_items": 4, "status": 200, "latency_ms": 689}
+{"ts": "2026-11-24T14:11:20Z", "request_id": "req-0129", "version": "v1.4.2", "flags": [], "cart_items": 8, "status": 200, "latency_ms": 449}
+{"ts": "2026-11-24T14:11:30Z", "request_id": "req-0130", "version": "v1.4.2", "flags": [], "cart_items": 2, "status": 500, "latency_ms": 121, "error_type": "KeyError"}
+{"ts": "2026-11-24T14:11:40Z", "request_id": "req-0131", "version": "v1.4.2", "flags": [], "cart_items": 1, "status": 200, "latency_ms": 588}
+{"ts": "2026-11-24T14:11:50Z", "request_id": "req-0132", "version": "v1.4.2", "flags": [], "cart_items": 2, "status": 200, "latency_ms": 574}

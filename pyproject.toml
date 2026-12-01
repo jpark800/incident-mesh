@@ -1,0 +1,60 @@
+[project]
+name = "incimesh"
+version = "0.1.0"
+description = "AI incident-response agent that works across several monitoring systems at once."
+readme = "docs/README.md"
+requires-python = ">=3.12,<3.13"
+dependencies = [
+    "fastapi>=0.165.0",
+    "pydantic>=2.14.4",
+    "pyyaml>=6.0.4",
+    "uvicorn>=0.55.0",
+]
+
+[build-system]
+requires = ["uv_build>=0.13.7,<0.14"]
+build-backend = "uv_build"
+
+[tool.uv.build-backend]
+module-root = ""
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "SIM"]
+
+[tool.pyright]
+pythonVersion = "3.12"
+include = ["incimesh", "tests", "evals"]
+strict = ["incimesh"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests", "evals"]
+addopts = "--cov=incimesh --cov=evals --cov-report=term-missing:skip-covered --cov-fail-under=80"
+
+[tool.importlinter]
+root_package = "incimesh"
+
+[[tool.importlinter.contracts]]
+name = "The core imports no adapter, source, app or MCP server"
+type = "forbidden"
+source_modules = ["incimesh.core"]
+forbidden_modules = [
+    "incimesh.adapters",
+    "incimesh.sources",
+    "incimesh.mcp_servers",
+    "incimesh.app",
+]
+
+[dependency-groups]
+dev = [
+    "httpx2>=2.17.0",
+    "import-linter>=2.17",
+    "pyright>=1.1.414",
+    "pytest>=9.2.0",
+    "pytest-cov>=7.1.0",
+    "ruff>=0.17.6",
+    "types-pyyaml>=6.0.12.20261122",
+]

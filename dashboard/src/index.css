@@ -1,0 +1,21 @@
+@import "tailwindcss";
+
+@theme {
+  --font-sans: "Instrument Sans", ui-sans-serif, system-ui, sans-serif;
+  --font-serif: "Instrument Serif", ui-serif, Georgia, serif;
+  --font-mono: "JetBrains Mono", ui-monospace, monospace;
+
+  --color-sea-green: #06d6a0;
+  --color-marigold: #ffc145;
+  --color-coral: #f78c6b;
+  --color-cerulean: #118ab2;
+  --color-raspberry: #ef476f;
+  --color-midnight: #073b4c;
+  --color-sea-mist: #cdd8db;
+  --color-page: #f0f4f5;
+  --color-page-dark: #04232e;
+}
+
+body {
+  @apply bg-page font-sans text-midnight antialiased dark:bg-page-dark dark:text-sea-mist;
+}
