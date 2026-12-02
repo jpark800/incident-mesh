@@ -303,6 +303,13 @@ class MemoryDocument(Model):
     text: str
 
 
+class MemoryHit(Model):
+    """A search result. The score is on the retriever's own scale, higher being closer."""
+
+    document: MemoryDocument
+    score: float
+
+
 class Resolution(Model):
     """A closed incident as stored in memory: frontmatter fields plus the Markdown body."""
 

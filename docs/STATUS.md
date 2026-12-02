@@ -13,10 +13,10 @@ Updated 2026-12-02.
     - **BM25 against embeddings,** on GPT-6 Luna: the same root-cause accuracy, with retrieval hits down from 0.90 to 0.78.
     - **Hardest scenarios:** 6 (blaming the deploy that came just before the flag change) and 10 (missing logs). GPT-6 Luna and Claude Haiku 5.5 passed each at most 2 times in 5 on embeddings; DeepSeek V4.1 Flash missed them only in rate-limited runs.
     - **Bedrock model:** GPT-6 Luna, by the rule in PLAN.md (#103).
-    - **Caveats:** 8 DeepSeek runs failed on its provider's rate limit and count as wrong (#95). Langfuse also holds runs discarded here: a GPT-6 Luna batch run on the real clock (#99), partial runs stopped for the same reason, and DeepSeek's rate-limited batch.
+    - **Caveats:** the baseline predates #104, which shows search scores to the model; the next comparison measures its effect. 8 DeepSeek runs failed on its provider's rate limit and count as wrong (#95). Langfuse also holds runs discarded here: a GPT-6 Luna batch run on the real clock (#99), partial runs stopped for the same reason, and DeepSeek's rate-limited batch.
 - **Next:**
   - Phase 4: the dashboard and Slack, locally.
-- **Open decisions:** whether embedding search should find nothing for an unrelated query, as the retriever contract says; how the local server keeps a scenario's time with a real model (by phase 4). Both are under Open decisions in [ARCHITECTURE.md](ARCHITECTURE.md).
+- **Open decisions:** how the local server keeps a scenario's time with a real model (by phase 4), under Open decisions in [ARCHITECTURE.md](ARCHITECTURE.md).
 
 ## HTTP API
 
@@ -63,6 +63,6 @@ The agent reaches telemetry and actions only through MCP tools, namespaced by so
 | Logs | `query_logs(service, errors_only, version, contains, min_latency_ms, limit)`: matching lines with counts by version, error type, dependency, event and flags; `min_latency_ms` added in phase 3 (#102) | Read-only | Built (phase 2); phase 6 |
 | Deploys | `list_recent_deploys(service, limit)` | Read-only | Built (phase 2); phase 6 |
 | Actions | `rollback_deploy`, `toggle_feature_flag`, `set_concurrency`, each taking `incident_id` and `approval_id` and checking the approval itself | Mutating: only the `execute` node calls them, after an approval | Built (phase 2); phase 6 |
-| Not MCP: memory | `search_runbooks(query)`, `search_incidents(query)`, through the `Retriever` port, filtered to the incident's service and alert type | Read-only | Built (phase 2) |
+| Not MCP: memory | `search_runbooks(query)`, `search_incidents(query)`, through the `Retriever` port, filtered to the incident's service and alert type; each result has its score, and weak matches aren't cut off (phase 3, #104) | Read-only | Built (phase 2) |
 | Not MCP: lifecycle | `close_incident` is classified as mutating, so the model is never given it. Closing is plain code: the lifecycle's resolve, called by people and by the `verify` node. | Mutating | Built (phase 2) |
 | Playwright (development only, in `.mcp.json`) | Browser navigation and page snapshots, for checking dashboard pages | Not part of the product | Used to check the dashboard (phase 0); its snapshots go to `.playwright-mcp/`, which git ignores |

@@ -455,13 +455,25 @@ class Investigator:
                     collection, query, incident.service, incident.alert_type, limit=3
                 )
                 return json.dumps(
-                    [{"id": document_id(h.id), "title": h.title, "text": h.text} for h in hits]
+                    [
+                        {
+                            "id": document_id(hit.document.id),
+                            "title": hit.document.title,
+                            "score": round(hit.score, 3),
+                            "text": hit.document.text,
+                        }
+                        for hit in hits
+                    ]
                 )
 
             return StructuredTool.from_function(
                 run,
                 name=f"search_{collection}",
-                description=f"Search the {collection} for {incident.service}. Best matches first.",
+                description=(
+                    f"Search the {collection} for {incident.service}. Returns the closest matches "
+                    "first, each with a score, higher being closer. The closest may still be "
+                    "unrelated: judge each by its score and text."
+                ),
             )
 
         return [search("runbooks"), search("incidents")]

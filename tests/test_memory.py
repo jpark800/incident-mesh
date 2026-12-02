@@ -57,8 +57,8 @@ def test_retrieval_for_scenario_1_returns_its_ground_truth_and_only_checkout(tmp
     for collection, expected in GROUND_TRUTH.items():
         query = calls[f"search_{collection}"]
         hits = retriever.search(collection, query, "checkout", "error_rate", limit=3)
-        assert expected <= {document_id(hit.id) for hit in hits}
-        assert {hit.service for hit in hits} <= {"checkout", "*"}
+        assert expected <= {document_id(hit.document.id) for hit in hits}
+        assert {hit.document.service for hit in hits} <= {"checkout", "*"}
 
 
 def test_other_services_documents_never_match_checkout(tmp_path: Path):
@@ -67,9 +67,9 @@ def test_other_services_documents_never_match_checkout(tmp_path: Path):
     for collection in GROUND_TRUTH:
         for query in ("inventory database failover", "search index latency", "checkout errors"):
             hits = retriever.search(collection, query, "checkout", limit=20)
-            assert {hit.service for hit in hits} <= {"checkout", "*"}
+            assert {hit.document.service for hit in hits} <= {"checkout", "*"}
     [inventory] = retriever.search("runbooks", "inventory database failover", "inventory")
-    assert document_id(inventory.id) == "inventory-db-failover"
+    assert document_id(inventory.document.id) == "inventory-db-failover"
 
 
 def test_added_documents_persist_but_loaded_ones_do_not(tmp_path: Path):

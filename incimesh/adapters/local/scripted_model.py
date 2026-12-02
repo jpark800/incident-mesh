@@ -25,6 +25,7 @@ from incimesh.core.scenario import Scenario, ScriptCall
 from incimesh.core.tools import model_name
 
 TOP = re.compile(r"\{top:(\w+)\}")
+FIRST_ID = re.compile(r'"id": "([^"]+)"')
 
 
 def usage(messages: Sequence[BaseMessage], output: str) -> UsageMetadata:
@@ -35,11 +36,12 @@ def usage(messages: Sequence[BaseMessage], output: str) -> UsageMetadata:
 
 
 def top_result(messages: Sequence[BaseMessage], tool: str) -> str:
-    """The ID of the first document in the tool's latest result."""
+    """The ID of the first document in the tool's latest result, which a long result's
+    truncation leaves intact."""
     for message in reversed(messages):
         if isinstance(message, ToolMessage) and (message.name or "").endswith(tool):
-            results = json.loads(str(message.content))
-            return results[0]["id"] if results else "none"
+            found = FIRST_ID.search(str(message.content))
+            return found.group(1) if found else "none"
     return "none"
 
 

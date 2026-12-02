@@ -202,5 +202,4 @@ The same core on AWS, passing the same contract tests.
 
 ## Open decisions
 
-- Whether embedding search should find nothing for an unrelated query, as the retriever contract says (see Open decisions in ARCHITECTURE.md).
 - How the local server and `incimesh run` keep a scenario's time with a real model (by phase 4; see Open decisions in ARCHITECTURE.md).

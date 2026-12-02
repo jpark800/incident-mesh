@@ -19,6 +19,7 @@ from incimesh.core.models import (
     Incident,
     IncidentEvent,
     MemoryDocument,
+    MemoryHit,
     RosterEntry,
     Settings,
     SourceAction,
@@ -114,8 +115,9 @@ class Retriever(Protocol):
         service: str,
         alert_type: AlertType | None = None,
         limit: int = 5,
-    ) -> list[MemoryDocument]:
-        """Best matches first, from documents for the service or for every service ("*")."""
+    ) -> list[MemoryHit]:
+        """Best matches first, from documents for the service or for every service ("*"). Weak
+        matches aren't cut off: each hit's score lets the caller judge them (#104)."""
         ...
 
 

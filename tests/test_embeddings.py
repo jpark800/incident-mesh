@@ -17,7 +17,7 @@ def test_added_documents_are_embedded_again_after_a_restart(tmp_path: Path):
     reopened = embedding_retriever(tmp_path)
 
     hits = reopened.search("runbooks", "roll back the deploy", service="checkout")
-    assert [hit.id for hit in hits] == ["rollback"]
+    assert [hit.document.id for hit in hits] == ["rollback"]
 
 
 def test_cosine():

@@ -13,7 +13,7 @@ from langchain_core.embeddings import Embeddings
 
 from incimesh.adapters.local.bm25 import StoredMemory, best_per_document, text
 from incimesh.adapters.local.sqlite import Database
-from incimesh.core.models import AlertType, MemoryDocument
+from incimesh.core.models import AlertType, MemoryDocument, MemoryHit
 
 
 class FastEmbedEmbeddings(Embeddings):
@@ -40,8 +40,8 @@ def cosine(a: Sequence[float], b: Sequence[float]) -> float:
 
 
 class EmbeddingRetriever(StoredMemory):
-    """Documents are embedded once, when added. With a real model nearly every document has some
-    similarity to a query, so a search returns the `limit` closest that pass the filters."""
+    """Documents are embedded once, when added. A search returns the `limit` closest documents
+    that pass the filters, however weak the match; each hit's score is its cosine similarity."""
 
     def __init__(self, database: Database, embeddings: Embeddings):
         self.embeddings = embeddings
@@ -63,9 +63,9 @@ class EmbeddingRetriever(StoredMemory):
         service: str,
         alert_type: AlertType | None = None,
         limit: int = 5,
-    ) -> list[MemoryDocument]:
-        """The closest chunk of each matching document, closest first."""
+    ) -> list[MemoryHit]:
+        """The closest chunk of each document, closest first."""
         candidates = self.candidates(collection, service, alert_type)
         vector = self.embeddings.embed_query(query)
         scores = [cosine(vector, self.vectors[doc.id]) for doc in candidates]
-        return best_per_document(scores, candidates, limit)
+        return best_per_document(zip(scores, candidates, strict=True), limit)

@@ -8,7 +8,7 @@ from typing import Literal
 
 from incimesh.adapters.local.sqlite import Database
 from incimesh.core.memory import document_id
-from incimesh.core.models import AlertType, MemoryDocument
+from incimesh.core.models import AlertType, MemoryDocument, MemoryHit
 
 MEMORY_SCHEMA = "CREATE TABLE IF NOT EXISTS documents (id TEXT PRIMARY KEY, data TEXT NOT NULL);"
 WORD = re.compile(r"[a-z0-9]+(?:[._-][a-z0-9]+)*")
@@ -79,13 +79,12 @@ class StoredMemory:
 
 
 def best_per_document(
-    scores: Sequence[float], candidates: Sequence[MemoryDocument], limit: int
-) -> list[MemoryDocument]:
-    """The best-scoring chunk of each document with a score above zero, best first."""
-    best: dict[str, MemoryDocument] = {}
-    for score, doc in sorted(zip(scores, candidates, strict=True), key=lambda p: -p[0]):
-        if score > 0:
-            best.setdefault(document_id(doc.id), doc)
+    scored: Iterable[tuple[float, MemoryDocument]], limit: int
+) -> list[MemoryHit]:
+    """The best-scoring chunk of each document, best first."""
+    best: dict[str, MemoryHit] = {}
+    for score, doc in sorted(scored, key=lambda pair: -pair[0]):
+        best.setdefault(document_id(doc.id), MemoryHit(document=doc, score=score))
     return list(best.values())[:limit]
 
 
@@ -101,8 +100,9 @@ class Bm25Retriever(StoredMemory):
         service: str,
         alert_type: AlertType | None = None,
         limit: int = 5,
-    ) -> list[MemoryDocument]:
-        """The best chunk of each matching document, best first."""
+    ) -> list[MemoryHit]:
+        """The best chunk of each document that shares a word with the query, best first."""
         candidates = self.candidates(collection, service, alert_type)
         scores = bm25(tokens(query), [tokens(text(doc)) for doc in candidates])
-        return best_per_document(scores, candidates, limit)
+        matched = [(s, doc) for s, doc in zip(scores, candidates, strict=True) if s > 0]
+        return best_per_document(matched, limit)

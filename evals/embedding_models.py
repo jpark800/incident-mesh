@@ -57,7 +57,7 @@ def misses(retriever: Retriever, asked: Sequence[Query]) -> list[Query]:
     missed: list[Query] = []
     for query in asked:
         hits = retriever.search(query.collection, query.text, "checkout", query.alert_type, 3)
-        if not {document_id(hit.id) for hit in hits} & query.wanted:
+        if not {document_id(hit.document.id) for hit in hits} & query.wanted:
             missed.append(query)
     return missed
 
