@@ -90,6 +90,7 @@ Used by both reference implementations.
 | TypeScript lint and format | ESLint, Prettier |
 | TypeScript type checks | tsc, strict mode |
 | TypeScript unit tests | vitest, 80% coverage |
+| Phase walkthroughs | Jupyter notebooks in `docs/notebooks/`, run on the project's `.venv` kernel (`ipykernel` is a dev dependency). ruff lints and formats them; `npm run check` doesn't run them |
 | End-to-end tests | Playwright; agents also check pages with the Playwright MCP server, configured in `.mcp.json` |
 | Traces, eval datasets, experiments, model comparison | Langfuse (#32) |
 | Explanation judge | jev-1.13 (`typesafe/jev-1.13`, pinned to a dated snapshot) through OpenRouter; scores recorded in Langfuse (#61) |

@@ -1,13 +1,13 @@
 # Status
 
-Updated 2026-12-01.
+Updated 2026-12-02.
 
 - **Stage:** phase 2 of [PLAN.md](PLAN.md) is done. Phase 0 has one criterion left: checking the dashboard with the Playwright MCP server.
 - **Done:**
   - **Before phase 0:** the design docs and guidelines in `docs/`; the seed memory (12 runbooks and 13 past incidents) in `data/`; the judge's labeling set, labeled by a person, in `data/evals/judge-labels.yaml`.
   - **Phase 0:** the uv project, domain models, ports, contract suites, the scenario format with `bad-deploy-checkout`, the composition root, the dashboard scaffold and the checks. `npm run check` passes on a fresh clone. The GitHub Actions workflow hasn't run yet, since nothing is pushed.
   - **Phase 1:** SQLite stores, the two simulated sources, intake (deduplication, grouping, echoes, recovery), the lifecycle with escalation, the outbox, the inbox and the `incimesh` CLI. Escalation and updates to the sources run in the server's worker loop, so they need `npm run dev` running (#80).
-  - **Phase 2:** the local MCP servers (metrics, logs, deploys, actions) on a simulated service, the tool registry, the scripted model, the BM25 retriever, the filesystem blob store, the investigation graph with the SQLite checkpointer, budgets, the approval gate, the decision endpoint, write-back to memory, scenario 11 and adversarial cases A1–A8. `incimesh run bad-deploy-checkout` goes from alerts to write-back in one command. Investigations run in the server's worker loop, like escalation (#85).
+  - **Phase 2:** the local MCP servers (metrics, logs, deploys, actions) on a simulated service, the tool registry, the scripted model, the BM25 retriever, the filesystem blob store, the investigation graph with the SQLite checkpointer, budgets, the approval gate, the decision endpoint, write-back to memory, scenario 11 and adversarial cases A1–A8. `incimesh run bad-deploy-checkout` goes from alerts to write-back in one command. Investigations run in the server's worker loop, like escalation (#85). [notebooks/phase-2.ipynb](notebooks/phase-2.ipynb) demonstrates each task and success criterion.
 - **Next:**
   - Check the dashboard with the Playwright MCP server, which `.mcp.json` configures. Claude Code offers to enable it when a session starts in the project.
   - Phase 3: real models through OpenRouter, Langfuse tracing, the eval suite and the explanation judge.
