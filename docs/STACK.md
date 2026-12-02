@@ -76,6 +76,7 @@ Used by both reference implementations.
 | Local setup and development | `uv sync` and `npm install`; `npm run dev` starts the backend and the dashboard. macOS or Linux; Windows isn't supported for local dev (#69) |
 | Deploy and teardown | Make targets (`make up`, `make pause`, `make down`, `make nuke`) |
 | CI | GitHub Actions runs `npm run check` on every push and pull request (#76) |
+| Editor (VS Code or Cursor) | Workspace settings in `.vscode/`: the Ruff extension formats on save and lints, and Pylance or Cursor's pyright checks types, all from `pyproject.toml`. Pylint, mypy and Black are off for this project (#79) |
 
 ## Testing and evals
 
@@ -109,3 +110,6 @@ Used by both reference implementations.
 | promptfoo | Langfuse, plus pytest | #32 |
 | Clerk | Cognito; Clerk remains a configuration swap | #27 |
 | ECS for the toy service | Lambda | #41 |
+| mypy | pyright | #79 |
+| Pylint | ruff | #79 |
+| Black | ruff format | #79 |

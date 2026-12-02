@@ -1,0 +1,10 @@
+{
+  "recommendations": ["ms-python.python", "charliermarsh.ruff"],
+  "unwantedRecommendations": [
+    "ms-python.pylint",
+    "ms-python.mypy-type-checker",
+    "ms-python.black-formatter",
+    "ms-python.flake8",
+    "ms-python.isort"
+  ]
+}
