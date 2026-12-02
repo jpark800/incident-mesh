@@ -1,0 +1,14 @@
+[
+  {
+    "version": "v1.4.3",
+    "deployed_at": "2026-11-18T11:40:00Z",
+    "deployed_by": "payments-ci",
+    "note": "Clearer error messages for declined cards"
+  },
+  {
+    "version": "v1.4.8",
+    "deployed_at": "2026-12-02T13:03:00Z",
+    "deployed_by": "payments-ci",
+    "note": "Address autocomplete"
+  }
+]

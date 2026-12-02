@@ -13,7 +13,7 @@ class MetricsBackend(Protocol):
 def server(backend: MetricsBackend) -> MCPServer:
     def query_metrics(service: str, metric: str) -> str:
         """A service's metric as points, oldest first: error_rate (a fraction), latency_p99 (ms),
-        invocations (per second), and others the service reports."""
+        invocations (per second), and others the service reports. An unknown name lists them."""
         points = reported(backend.metrics, service, metric)
         return json.dumps({"service": service, "metric": metric, "points": points})
 

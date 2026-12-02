@@ -16,6 +16,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Annotated, Any, Literal, Protocol, TypedDict
 
+from langchain_core.callbacks import BaseCallbackHandler
 from langchain_core.language_models import BaseChatModel
 from langchain_core.messages import (
     AIMessage,
@@ -112,6 +113,8 @@ class Investigator:
     clock: Callable[[], datetime] = utc_now
     verify_delay: float = 0.0
     """Seconds to wait after an action before checking the alerting metric."""
+    callbacks: Sequence[BaseCallbackHandler] = ()
+    """LangChain callbacks for every run of the graph, such as a tracer."""
 
     def __post_init__(self) -> None:
         self.graph = self._build()
@@ -206,6 +209,9 @@ class Investigator:
         return {
             "configurable": {"thread_id": incident_id},
             "recursion_limit": 2 * self.budget.steps + 20,
+            "callbacks": list(self.callbacks),
+            "run_name": "investigation",
+            "metadata": {"incident_id": incident_id},
         }
 
     def _build(self):
@@ -264,7 +270,8 @@ class Investigator:
 
     def _diagnose(self, state: State) -> dict[str, Any]:
         incident = self._incident(state)
-        model = self.model(incident).with_structured_output(Diagnosis)
+        # JSON-schema output works with reasoning on, where a forced tool call doesn't everywhere.
+        model = self.model(incident).with_structured_output(Diagnosis, method="json_schema")
         diagnosis = Diagnosis.model_validate(
             model.invoke([*state["messages"], HumanMessage(DIAGNOSE)])
         )

@@ -57,8 +57,8 @@ flowchart LR
 | Source status updates | own: per-source `AlertAction` adapter | adapters for the two simulated sources | CloudWatch adapter; simulated legacy source adapter |
 | Telemetry tools (metrics, logs, deploys) | MCP, namespaced by source | local MCP servers reading scenario data files | AgentCore Gateway → Lambdas calling CloudWatch and the toy service's deploy history |
 | Remediation actions | MCP | simulated actions that change the simulated service's state | AgentCore Gateway → Lambdas acting on the toy service |
-| Model | LangChain chat model | scripted fake model (default); Ollama (optional) | a Bedrock model chosen after the model comparison; OpenRouter or other endpoints where policy allows |
-| Retrieval | own: `Retriever` | BM25 (default); embeddings with fastembed, selectable in config (#92) | Bedrock embeddings + S3 Vectors |
+| Model | LangChain chat model | scripted fake model (default); OpenRouter for development and the model comparison (#93); Ollama (optional) | GPT-6 Luna on Bedrock, chosen by the model comparison (#103); OpenRouter or other endpoints where policy allows |
+| Retrieval | own: `Retriever` | BM25 (default); embeddings with fastembed, selectable in config (#92, #97) | Bedrock embeddings + S3 Vectors |
 | Workflow state | LangGraph checkpointer | SQLite | DynamoDB, with S3 offload for large checkpoints |
 | Event log, approvals and outbox | own: `EventStore` | SQLite | DynamoDB |
 | Settings (roster, escalation timeout) | own: `SettingsStore` | SQLite | DynamoDB |
@@ -270,7 +270,8 @@ Levels are set per action type and service. A low-risk action, such as switching
 - **Two collections:**
   - `runbooks`: chunked documents with metadata for service and alert type.
   - `incidents`: resolution summaries with metadata for service, alert type, sources involved, root cause and action taken.
-- **Retrieval:** search pre-filtered by service and alert type; documents with `service: "*"` match every service. Locally the default is BM25, which needs no model download; embeddings with fastembed can be selected in config, and phase 3's model comparison uses them (#92). On AWS, Bedrock embeddings with S3 Vectors.
+- **Retrieval:** search pre-filtered by service and alert type; documents with `service: "*"` match every service. Locally the default is BM25, which needs no model download; embeddings with fastembed can be selected in config (`INCIMESH_RETRIEVER=embeddings`), and the model comparison uses them (#92). On AWS, Bedrock embeddings with S3 Vectors.
+- **Local embeddings:** fastembed runs `jinaai/jina-embeddings-v2-small-en` on the CPU (#97). A search embeds the query and returns each document's best chunk by cosine similarity. Each process loads the model once and keeps the vectors of the documents it has embedded. Unlike BM25, embedding search returns the nearest documents even when nothing in them matches the query (see Open decisions).
 - **Local BM25:** written in-house (#83). Runbooks are chunked at `##` headings and a search returns each document's best chunk. Tokens keep compound words whole as well as split, so a query for `error_rate` also matches `error` and `rate`, and a document naming `v1.4.2` scores higher than one naming `v1.4.1`.
 - **BM25's known limitation:** it only matches words, so different wording for the same fact can hide a relevant document. Write-back records "Ran `rollback_deploy`", while people write "rolled back". After scenario 1 has run once, searching past incidents for "checkout errors after a deploy" returns the written-back resolution first. Adding ", rolled back" to the query drops it from the top three. The scripted queries avoid that wording, so criterion 6 in phase 2 holds for them only. Embedding search, which the AWS profile uses and which can be selected locally, is the standard fix for wording differences, so the model comparison runs on local embeddings (#92). Write-back isn't reworded to suit BM25. A BM25 run in the evals shows how often this happens with model-written queries.
 - **Write-back:** when an incident closes, its resolution is stored in `incidents`. Locally, written-back resolutions are kept in `.incimesh/memory.db`.
@@ -284,7 +285,7 @@ Levels are set per action type and service. A low-risk action, such as switching
   - `alert_types`: `error_rate`, `latency`, `saturation`
   - `root_cause`: `bad_deploy`, `feature_flag`, `traffic_surge`, `dependency_outage`, `transient`, `monitoring_issue`, `infrastructure`, `unknown`
   - `action_taken`: `rollback_deploy`, `toggle_feature_flag`, `set_concurrency`, `none`
-- **Telemetry conventions.** The documents assume that checkout's request logs carry `version`, `flags`, `cart_items`, `error_type`, `dependency` and `init_duration_ms`, and that flag changes are logged as `flag_changed` events (see `data/runbooks/checkout-overview.md`). Scenario fixtures follow the same conventions.
+- **Telemetry conventions.** The documents assume that checkout's request logs carry `version`, `flags`, `cart_items`, `error_type`, `dependency` and `init_duration_ms`, and that flag changes are logged as `flag_changed` events (see `data/runbooks/checkout-overview.md`). Metrics are `error_rate`, `latency_p99`, `invocations`, `throttles`, `concurrent_executions`, and `dependency_latency_p99.<dependency>` and `dependency_errors.<dependency>` for `inventory`, `payment_processor` and `recommendations` (#102). Scenario fixtures follow the same conventions.
 - **Built to be measured:**
   - Some incidents record mistakes, such as a rollback during a dependency outage or blaming the latest deploy, so retrieval brings back the warning as well as the fix.
   - Scenario 12's fix exists only in a runbook; no past incident covers it.
@@ -315,9 +316,11 @@ A scenario's retrieval counts as a hit when one of its documents appears in the 
 - Configuration selects the model:
   - **Scripted:** local default. Returns predetermined tool calls and answers per scenario, so the whole flow is deterministic. Every test uses it. Its script comes from the scenario running on the incident's simulated service, and it counts its earlier replies to know its step, so it resumes correctly from a checkpoint (#88).
   - **Ollama:** local option with real reasoning and no account. Small models are weaker at multi-step tool calling.
-  - **Bedrock:** AWS reference. Which model it runs is chosen from the results of the model comparison.
+  - **Bedrock:** AWS reference. It runs GPT-6 Luna, chosen by the model comparison (#103).
   - **OpenRouter or other hosted endpoints:** used for development and model comparisons, and usable in any deployment where the customer's policy allows sending data to that provider.
-- The eval suite runs across models and produces a comparison of accuracy, cost per incident and latency. The first comparison covers three low-cost models from three providers, all through OpenRouter: GPT-6 Luna (OpenAI), DeepSeek V4.1 Flash (DeepSeek) and Claude Haiku 5.5 (Anthropic). Each run pins a dated model snapshot where the provider offers one and records the reasoning-effort setting. (Models checked in November 2026.)
+- **Settings:** `INCIMESH_MODEL` is `scripted`, `openrouter:<model ID>` or `ollama:<model>`; `INCIMESH_REASONING_EFFORT` sets the reasoning effort, and `INCIMESH_MODEL_PROVIDER` names the one OpenRouter provider to serve the model. OpenRouter requests require every parameter they send (#93, #95).
+- **Structured output:** the diagnosis uses JSON-schema output, not a forced tool call. Every object in the schema is closed and lists every field as required, with optional fields nullable, which OpenAI's, Anthropic's and Bedrock's structured output all accept (#94).
+- The eval suite runs across models and produces a comparison of accuracy, cost per incident and latency. The first comparison covers three low-cost models from three providers, all through OpenRouter: GPT-6 Luna (OpenAI), DeepSeek V4.1 Flash (DeepSeek) and Claude Haiku 5.5 (Anthropic), at dated snapshots (`openai/gpt-6-luna-20260922`, `deepseek/deepseek-v4.1-flash-20260910`, `anthropic/claude-haiku-5.5-20261007`), reasoning effort `low`, each served by one provider (#95, #96). Each run records the model, reasoning effort, provider, retriever and embedding model. (Checked 2026-12-02.)
 
 ## Notifications
 
@@ -376,8 +379,14 @@ Managed in the dashboard and stored through `SettingsStore`.
   - Each question is checked against hand labels before its scores are reported. `data/evals/judge-labels.yaml` holds 40 explanations written by hand before implementation, so every answer to every question appears, and a person labels them. They show whether the judge reads the questions correctly, not how often models make each mistake.
   - Agreement with the labels is measured for each question as Cohen's kappa, which corrects for agreement by chance. Plain percent agreement would credit a judge that always answers "yes" whenever most labels are "yes". Evidence is compared per key evidence point, and the red-herring question only on explanations whose scenario has one. Each kappa is reported with the number of labels it rests on.
   - A question with a kappa of 0.6 or below is reported as unvalidated and left out of scores. The questions aren't reworded to raise agreement with the labels.
-- **Deterministic tests (pytest)** cover what must pass or fail exactly: contract tests, the approval gate, and adversarial cases.
-- **Local:** tracing is off by default so the one-command run needs no account. Langfuse can be enabled against Langfuse Cloud or a self-hosted instance.
+- **Eval runs** (#98–#100):
+  - `evals/compare.py` runs the suite on one model configuration, 5 times by default, as a Langfuse experiment on the `incimesh-scenarios` dataset. Each run fires a scenario into a fresh data directory and stops at the diagnosis. The judge reads the diagnosis scenarios' explanations, and the scores are attached to each run's trace. Without Langfuse keys, the same experiment runs offline.
+  - Each run's result, judge answers and scores are added to `data/evals/runs/<model>-<effort>-<retriever>.jsonl`, stamped with the batch it belongs to.
+  - `evals/report.py` writes `data/evals/comparison.json` and `comparison.md` from each configuration's latest batch, with changes from `data/evals/baseline.json`. `--baseline` records the comparison as the new baseline.
+  - `evals/validate_judge.py` writes the judge's agreement with the hand labels to `data/evals/judge-validation.json`, which decides the questions explanation quality uses.
+  - `evals/embedding_models.py` compares embedding models and BM25 on the retrieval ground truth (#97).
+- **Deterministic tests (pytest)** cover what must pass or fail exactly: contract tests, the approval gate, and adversarial cases. The eval code's own tests use the scripted model and a stub judge.
+- **Local:** tracing is off by default so the one-command run needs no account. `INCIMESH_TRACING=langfuse` enables it against Langfuse Cloud or a self-hosted instance, with the keys and `LANGFUSE_BASE_URL` in `.env` (#98).
 - **AWS:** Langfuse Cloud for the demo. Self-hosting Langfuse (Postgres, ClickHouse, Redis and S3) is the option for customers who need traces kept in their environment, and is out of scope here. AgentCore Observability also sends traces to CloudWatch.
 
 ## Demo environment (AWS)
@@ -576,7 +585,8 @@ incimesh/        Python package (CLI: incimesh)
     sim_alertmanager/
     sim_legacy_monitor/
   adapters/
-    local/         SQLite, filesystem, simulator, BM25, scripted model, Socket Mode Slack
+    local/         SQLite, filesystem, simulator, BM25, fastembed embeddings, scripted model,
+                   Socket Mode Slack
     aws/           DynamoDB, S3, S3 Vectors, Bedrock, EventBridge
     slack/         Slack message building and click handling
     openrouter/    model adapter
@@ -590,8 +600,10 @@ config/            per-profile configuration: config/local/sources.yaml
 data/
   runbooks/        seed runbooks
   incidents/       seed past incidents
-  evals/           eval datasets, judge hand labels, baselines and results
-evals/             eval runner, Langfuse experiments, model comparison and the judge labeling page
+  evals/           judge hand labels and validation, eval runs (runs/), the comparison
+                   and the baseline
+evals/             eval runner, scores, judge, Langfuse experiments, comparison report,
+                   embedding model comparison and the judge labeling page
 infra/terraform/   bootstrap, data, agent, web and demo-env stacks
 tests/             unit tests
 tests/contract/    contract tests per interface
@@ -610,3 +622,5 @@ Makefile           deploy and teardown targets
 ## Open decisions
 
 - Revisit if the demo exposes problems with Lambda as the toy service or with polling in the dashboard.
+- **Embedding search and unrelated queries.** The retriever contract says a search with no matching words finds nothing. BM25 and the stub embedding model meet it; real embedding models return the nearest documents instead (checked 2026-12-02 with three fastembed models). The options are a minimum similarity per embedding model, or narrowing the contract to the filters. Not decided.
+- **Scenario time in the local run.** Eval runs set the runtime's clock to the scenario's time (#99). The local server and `incimesh run` use the real clock, so a real model there sees telemetry dated days before the incident. Shifting fixture times to the moment a scenario is fired would fix both; to decide by phase 4, when the dashboard runs scenarios.

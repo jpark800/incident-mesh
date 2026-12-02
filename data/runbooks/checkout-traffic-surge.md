@@ -16,7 +16,7 @@ alert_types: [error_rate, saturation]
 
 ## Steps
 
-1. **Cap checkout's concurrency** so inventory stays under its limit: action `set_concurrency` with `service: checkout` and `reserved: 140`. At about 0.6 seconds per request, 140 concurrent executions keep checkout near 230 requests per second.
+1. **Cap checkout's concurrency** so inventory stays under its limit: action `set_concurrency` with `service: checkout` and `limit: 140`. At about 0.6 seconds per request, 140 concurrent executions keep checkout near 230 requests per second.
 2. **Expect throttling.** Requests above the cap are throttled immediately and retried by the app, instead of failing partway through an order. `checkout-throttles` will fire; that is the cap working.
 3. **Verify** that `RateLimited` errors stop and the error rate drops below 1% within a few minutes.
-4. **Remove the cap** when traffic is back to normal: action `set_concurrency` with `service: checkout` and `reserved: null`.
+4. **Remove the cap** when traffic is back to normal, in the Lambda console. `set_concurrency` only sets a cap.

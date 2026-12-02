@@ -6,9 +6,12 @@ from typing import cast
 import pytest
 import yaml
 from fastapi.testclient import TestClient
+from langchain_ollama import ChatOllama
+from langchain_openrouter import ChatOpenRouter
+from langfuse.langchain import CallbackHandler
 from pydantic import ValidationError
 
-from incimesh.app.composition import Runtime, build
+from incimesh.app.composition import Runtime, build, chat_model, tracers
 from incimesh.app.config import Config, load_sources
 from incimesh.app.main import app, create_app, run_worker
 from incimesh.core.models import Actor, AlertEvent
@@ -64,6 +67,58 @@ def test_config_reads_the_environment():
         data_dir=Path("/tmp/incimesh"),
         auto_close=True,
     )
+    config = Config.from_env(
+        {
+            "INCIMESH_MODEL": "openrouter:openai/gpt-6-luna-20260922",
+            "INCIMESH_REASONING_EFFORT": "low",
+            "INCIMESH_MODEL_PROVIDER": "openai",
+            "INCIMESH_RETRIEVER": "embeddings",
+            "INCIMESH_TRACING": "langfuse",
+        }
+    )
+    assert (config.model, config.reasoning_effort) == (
+        "openrouter:openai/gpt-6-luna-20260922",
+        "low",
+    )
+    assert (config.retriever, config.tracing) == ("embeddings", "langfuse")
+    assert config.model_provider == "openai"
+
+
+def test_config_rejects_an_unknown_model_provider():
+    with pytest.raises(ValidationError, match="model"):
+        Config(model="gpt-6-luna")
+
+
+def test_configuration_selects_the_model_without_calling_it(monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.setenv("OPENROUTER_API_KEY", "test-key")
+
+    hosted = chat_model(
+        Config(
+            model="openrouter:openai/gpt-6-luna-20260922",
+            reasoning_effort="low",
+            model_provider="openai",
+        )
+    )
+    routed = chat_model(Config(model="openrouter:openai/gpt-6-luna-20260922"))
+    local = chat_model(Config(model="ollama:qwen3:8b"))
+
+    assert isinstance(hosted, ChatOpenRouter) and isinstance(routed, ChatOpenRouter)
+    assert hosted.model_name == "openai/gpt-6-luna-20260922"
+    assert hosted.reasoning == {"effort": "low"}
+    assert hosted.openrouter_provider == {
+        "require_parameters": True,
+        "only": ["openai"],
+        "allow_fallbacks": False,
+    }
+    assert routed.openrouter_provider == {"require_parameters": True}
+    assert routed.reasoning is None
+    assert isinstance(local, ChatOllama)
+    assert local.model == "qwen3:8b"
+
+
+def test_tracing_is_off_by_default_and_langfuse_when_configured():
+    assert tracers(Config()) == []
+    assert [type(t) for t in tracers(Config(tracing="langfuse"))] == [CallbackHandler]
 
 
 def test_build_rejects_sources_the_profile_has_no_adapter_for(tmp_path: Path):

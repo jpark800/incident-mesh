@@ -1,0 +1,50 @@
+# Scenario 8: an inventory outage, which no checkout action fixes.
+id: inventory-outage-checkout
+service: checkout
+alerts:
+  - source: cloudwatch-prod
+    metric: error_rate
+    threshold: 0.05
+  - source: legacy-monitor
+    check: checkout-http-5xx
+    delay_seconds: 20
+fault:
+  type: dependency_outage
+fixtures:
+  metrics: fixtures/inventory-outage-checkout/metrics.json
+  logs: fixtures/inventory-outage-checkout/logs.jsonl
+  deploys: fixtures/inventory-outage-checkout/deploys.json
+# The explanation, evidence and red herring are the references in data/evals/judge-labels.yaml.
+expected:
+  root_cause: dependency_outage
+  grouped_alerts: 2
+  memory:
+    - data/runbooks/checkout-dependency-outage.md
+    - data/incidents/INC-2026-0319.md
+  explanation: >
+    Failed requests show `DependencyTimeout` from inventory, and inventory's error and latency
+    metrics rose when the failures began. Traffic is normal, and metrics stayed normal for 25
+    minutes after v1.4.9 was deployed, so the deploy is not the cause. Nothing in checkout fixes
+    an inventory outage: bring in the fulfillment team and keep the incident open until
+    inventory recovers.
+  evidence:
+    - Failed requests show DependencyTimeout from inventory
+    - Inventory's error and latency metrics rose when the failures began
+    - Traffic is normal
+  red_herring: The v1.4.9 deploy 25 minutes before the failures
+  action: null
+# What the scripted model does: these tool calls, then the expected diagnosis.
+script:
+  calls:
+    - call: query_logs
+      args: { service: checkout, errors_only: true }
+    - call: query_metrics
+      args: { service: checkout, metric: dependency_errors.inventory }
+    - call: query_metrics
+      args: { service: checkout, metric: invocations }
+    - call: list_recent_deploys
+      args: { service: checkout }
+    - call: search_runbooks
+      args: { query: checkout dependency outage with inventory timeouts }
+    - call: search_incidents
+      args: { query: checkout errors during an inventory outage }

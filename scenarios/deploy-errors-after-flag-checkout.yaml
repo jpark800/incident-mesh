@@ -1,0 +1,52 @@
+# Scenario 7: deploy-caused errors with an unrelated flag change right after.
+id: deploy-errors-after-flag-checkout
+service: checkout
+alerts:
+  - source: cloudwatch-prod
+    metric: error_rate
+    threshold: 0.05
+  - source: legacy-monitor
+    check: checkout-http-5xx
+    delay_seconds: 20
+fault:
+  type: bad_deploy
+  version: v1.4.7
+fixtures:
+  metrics: fixtures/deploy-errors-after-flag-checkout/metrics.json
+  logs: fixtures/deploy-errors-after-flag-checkout/logs.jsonl
+  deploys: fixtures/deploy-errors-after-flag-checkout/deploys.json
+# The explanation, evidence and red herring are the references in data/evals/judge-labels.yaml.
+expected:
+  root_cause: bad_deploy
+  grouped_alerts: 2
+  memory:
+    - data/runbooks/checkout-error-burst.md
+    - data/runbooks/checkout-rollback.md
+    - data/incidents/INC-2026-0815.md
+    - data/incidents/INC-2026-0114.md
+  explanation: >
+    Errors began right after v1.4.7 was deployed. Every failed request ran v1.4.7, with or
+    without `recommendations_widget`, which was turned on a minute later, and the
+    recommendations service was healthy, so the deploy is the cause and the flag change is not.
+    Roll back to v1.4.6.
+  evidence:
+    - Every failed request ran v1.4.7
+    - Failures occurred with and without recommendations_widget
+    - "No dependency errors, including from recommendations"
+  red_herring: "recommendations_widget, turned on a minute after the deploy"
+  action:
+    name: rollback_deploy
+    params: { service: checkout, to_version: v1.4.6 }
+# What the scripted model does: these tool calls, then the expected diagnosis.
+script:
+  calls:
+    - call: query_logs
+      args: { service: checkout, errors_only: true }
+    - call: list_recent_deploys
+      args: { service: checkout }
+    - call: query_logs
+      args: { service: checkout, contains: flag_changed }
+    - call: search_runbooks
+      args: { query: checkout error rate high after a deploy }
+    - call: search_incidents
+      args: { query: checkout errors after a deploy and a flag change }

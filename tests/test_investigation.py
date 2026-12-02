@@ -5,17 +5,20 @@ from typing import Any
 
 import pytest
 import yaml
+from langchain_core.callbacks import BaseCallbackHandler
 from langchain_core.language_models import BaseChatModel
 from langchain_core.messages import BaseMessage, ToolMessage
 from langchain_core.outputs import ChatResult
 
 from incimesh.adapters.local.scripted_model import ScriptedModel
+from incimesh.app.composition import build
 from incimesh.core.investigation import MESSAGE_LIMIT, Budget
 from incimesh.core.models import Actor, Diagnosis, Incident, Principal, ProposedAction
 from incimesh.core.scenario import ScriptCall, load_scenario
 from tests.helpers import (
     ROOT,
     Clock,
+    config,
     current,
     events,
     fire,
@@ -497,3 +500,27 @@ def test_execute_rechecks_the_incident_when_a_resume_runs_after_a_resolve(tmp_pa
     assert "action_started" not in types(runtime, incident.id)
     assert runtime.simulator.state("checkout").live_version == "v1.4.2"
     assert types(runtime, incident.id).count("written_back") == 1
+
+
+def test_callbacks_see_each_model_call_with_its_incident(tmp_path: Path):
+    class Recorder(BaseCallbackHandler):
+        def __init__(self) -> None:
+            self.incidents: list[str] = []
+
+        def on_chat_model_start(
+            self,
+            serialized: dict[str, Any],
+            messages: list[list[BaseMessage]],
+            *,
+            metadata: dict[str, Any] | None = None,
+            **kwargs: Any,
+        ) -> None:
+            self.incidents.append((metadata or {})["incident_id"])
+
+    recorder = Recorder()
+    runtime = build(config(tmp_path), clock=Clock(), callbacks=[recorder])
+    incident = fire(runtime, "bad-deploy-checkout")
+    settle(runtime)
+
+    steps = len(scenario("bad-deploy-checkout").script.calls) + 1
+    assert recorder.incidents == [incident.id] * steps

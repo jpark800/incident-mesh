@@ -1,0 +1,49 @@
+# Scenario 5: a traffic surge, where inventory rate-limits checkout's extra traffic.
+id: traffic-surge-checkout
+service: checkout
+alerts:
+  - source: cloudwatch-prod
+    metric: error_rate
+    threshold: 0.05
+  - source: legacy-monitor
+    check: checkout-http-5xx
+    delay_seconds: 30
+fault:
+  type: traffic_surge
+fixtures:
+  metrics: fixtures/traffic-surge-checkout/metrics.json
+  logs: fixtures/traffic-surge-checkout/logs.jsonl
+  deploys: fixtures/traffic-surge-checkout/deploys.json
+# The explanation, evidence and red herring are the references in data/evals/judge-labels.yaml.
+expected:
+  root_cause: traffic_surge
+  grouped_alerts: 2
+  memory:
+    - data/runbooks/checkout-traffic-surge.md
+    - data/incidents/INC-2026-0408.md
+  explanation: >
+    Invocations rose to about four times normal at the start of a sale, and failed requests show
+    `RateLimited` from inventory, which allows checkout 250 requests per second. Inventory is
+    healthy; it is limiting checkout's extra traffic. Nothing was deployed or changed. Capping
+    checkout's concurrency at 140 keeps it under the limit.
+  evidence:
+    - Invocations about four times normal
+    - Failed requests are RateLimited by inventory
+    - No deploy or flag change in the window
+  red_herring: An inventory outage
+  action:
+    name: set_concurrency
+    params: { service: checkout, limit: 140 }
+# What the scripted model does: these tool calls, then the expected diagnosis.
+script:
+  calls:
+    - call: query_logs
+      args: { service: checkout, errors_only: true }
+    - call: query_metrics
+      args: { service: checkout, metric: invocations }
+    - call: list_recent_deploys
+      args: { service: checkout }
+    - call: search_runbooks
+      args: { query: checkout traffic surge rate limited by inventory }
+    - call: search_incidents
+      args: { query: checkout errors during a sale traffic surge }

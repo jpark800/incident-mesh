@@ -2,15 +2,21 @@
 
 Updated 2026-12-02.
 
-- **Stage:** phases 0 to 2 of [PLAN.md](PLAN.md) are done.
+- **Stage:** phases 0 to 3 of [PLAN.md](PLAN.md) are done.
 - **Done:**
   - **Before phase 0:** the design docs and guidelines in `docs/`; the seed memory (12 runbooks and 13 past incidents) in `data/`; the judge's labeling set, labeled by a person, in `data/evals/judge-labels.yaml`.
   - **Phase 0:** the uv project, domain models, ports, contract suites, the scenario format with `bad-deploy-checkout`, the composition root, the dashboard scaffold and the checks. `npm run check` passes on a fresh clone, and the Playwright MCP server confirmed the dashboard loads and shows the backend as healthy. The GitHub Actions workflow hasn't run yet, since nothing is pushed.
   - **Phase 1:** SQLite stores, the two simulated sources, intake (deduplication, grouping, echoes, recovery), the lifecycle with escalation, the outbox, the inbox and the `incimesh` CLI. Escalation and updates to the sources run in the server's worker loop, so they need `npm run dev` running (#80).
   - **Phase 2:** the local MCP servers (metrics, logs, deploys, actions) on a simulated service, the tool registry, the scripted model, the BM25 retriever, the filesystem blob store, the investigation graph with the SQLite checkpointer, budgets, the approval gate, the decision endpoint, write-back to memory, scenario 11 and adversarial cases A1–A8. `incimesh run bad-deploy-checkout` goes from alerts to write-back in one command. Investigations run in the server's worker loop, like escalation (#85). [notebooks/phase-2.ipynb](notebooks/phase-2.ipynb) demonstrates each task and success criterion.
+  - **Phase 3:** real models through OpenRouter, or Ollama (#93); scenarios 2–10 and 12; Langfuse tracing, datasets and experiments (#98); the fastembed retriever on `jinaai/jina-embeddings-v2-small-en` (#97); the jev-1.13 judge, validated against the hand labels for three of its five questions (#101); the scores (#100); and the model comparison. All 20 scenarios ran 5 times on GPT-6 Luna, DeepSeek V4.1 Flash and Claude Haiku 5.5 on embeddings, and on GPT-6 Luna with BM25. The results are in [data/evals/comparison.md](../data/evals/comparison.md), recorded as the baseline, and in Langfuse.
+    - **Root cause:** DeepSeek V4.1 Flash 0.90, GPT-6 Luna 0.87, Claude Haiku 5.5 0.83. No adversarial run was steered. Cost per 1,000 incidents: $1.80, $3.10 and $4.80 for GPT-6 Luna, Claude Haiku 5.5 and DeepSeek V4.1 Flash.
+    - **BM25 against embeddings,** on GPT-6 Luna: the same root-cause accuracy, with retrieval hits down from 0.90 to 0.78.
+    - **Hardest scenarios:** 6 (blaming the deploy that came just before the flag change) and 10 (missing logs). GPT-6 Luna and Claude Haiku 5.5 passed each at most 2 times in 5 on embeddings; DeepSeek V4.1 Flash missed them only in rate-limited runs.
+    - **Bedrock model:** GPT-6 Luna, by the rule in PLAN.md (#103).
+    - **Caveats:** 8 DeepSeek runs failed on its provider's rate limit and count as wrong (#95). Langfuse also holds runs discarded here: a GPT-6 Luna batch run on the real clock (#99), partial runs stopped for the same reason, and DeepSeek's rate-limited batch.
 - **Next:**
-  - Phase 3: real models through OpenRouter, Langfuse tracing, local embeddings with fastembed (#92), the eval suite and the explanation judge.
-- **Open decisions:** the Bedrock model (chosen by rule at the end of phase 3); the embedding model fastembed runs (phase 3).
+  - Phase 4: the dashboard and Slack, locally.
+- **Open decisions:** whether embedding search should find nothing for an unrelated query, as the retriever contract says; how the local server keeps a scenario's time with a real model (by phase 4). Both are under Open decisions in [ARCHITECTURE.md](ARCHITECTURE.md).
 
 ## HTTP API
 
@@ -23,7 +29,13 @@ Updated 2026-12-02.
 
 ## CLI
 
-Run with `uv run incimesh`. Every command reads and writes `.incimesh/`, or `INCIMESH_DATA` if set.
+Run with `uv run incimesh`. Every command reads and writes `.incimesh/`, or `INCIMESH_DATA` if set. The model and retrieval come from the environment (phase 3):
+
+- **`INCIMESH_MODEL`:** `scripted` (default), `openrouter:<model ID>` or `ollama:<model>` (#93).
+- **`INCIMESH_REASONING_EFFORT`:** `minimal`, `low`, `medium` or `high`; unset leaves the provider's default.
+- **`INCIMESH_MODEL_PROVIDER`:** the one OpenRouter provider to serve the model, such as `anthropic` (#95).
+- **`INCIMESH_RETRIEVER`:** `bm25` (default) or `embeddings`, which needs the optional group: `uv run --group embeddings incimesh ...` (#97).
+- **`INCIMESH_TRACING`:** `off` (default) or `langfuse`, with the Langfuse keys and `LANGFUSE_BASE_URL` in `.env` (#98).
 
 | Command | What it does | Status |
 | :--- | :--- | :--- |
@@ -36,6 +48,10 @@ Run with `uv run incimesh`. Every command reads and writes `.incimesh/`, or `INC
 | `incimesh ack`, `escalate` or `resolve INCIDENT [--as NAME]` | Acts on an incident as the named person | Built (phase 1) |
 | `incimesh roster [NAME ...]` | Shows the roster, or replaces it in escalation order | Built (phase 1) |
 | `uv run evals/labeling.py` | Opens the judge labeling page | Built |
+| `uv run --group embeddings evals/compare.py --model M [--provider P] [--reasoning-effort E] [--retriever R] [--runs N] [--scenario ID ...]` | Runs the scenario suite on one model configuration, 5 times by default, as a Langfuse experiment (offline without Langfuse keys), and adds every run to `data/evals/runs/`. Calls real models; run only when asked | Built (phase 3) |
+| `uv run evals/report.py [--baseline]` | Writes `data/evals/comparison.json` and `comparison.md` from each configuration's latest batch, with changes from the baseline; `--baseline` records a new one | Built (phase 3) |
+| `uv run evals/validate_judge.py` | Runs the judge on the hand-labeled explanations and writes each question's kappa to `data/evals/judge-validation.json` | Built (phase 3) |
+| `uv run --group embeddings evals/embedding_models.py MODEL ...` | Compares embedding models and BM25 on the retrieval ground truth | Built (phase 3) |
 
 ## MCP servers and tools
 
@@ -43,8 +59,8 @@ The agent reaches telemetry and actions only through MCP tools, namespaced by so
 
 | Server | Tools | Kind | Status |
 | :--- | :--- | :--- | :--- |
-| Metrics | `query_metrics(service, metric)` | Read-only | Built (phase 2, local, from scenario fixtures); phase 6 (AWS, through AgentCore Gateway) |
-| Logs | `query_logs(service, errors_only, version, contains, limit)`: matching lines with counts by version, error type, dependency, event and flags | Read-only | Built (phase 2); phase 6 |
+| Metrics | `query_metrics(service, metric)`; an unknown metric name gets the list of the service's metrics (phase 3, #102) | Read-only | Built (phase 2, local, from scenario fixtures); phase 6 (AWS, through AgentCore Gateway) |
+| Logs | `query_logs(service, errors_only, version, contains, min_latency_ms, limit)`: matching lines with counts by version, error type, dependency, event and flags; `min_latency_ms` added in phase 3 (#102) | Read-only | Built (phase 2); phase 6 |
 | Deploys | `list_recent_deploys(service, limit)` | Read-only | Built (phase 2); phase 6 |
 | Actions | `rollback_deploy`, `toggle_feature_flag`, `set_concurrency`, each taking `incident_id` and `approval_id` and checking the approval itself | Mutating: only the `execute` node calls them, after an approval | Built (phase 2); phase 6 |
 | Not MCP: memory | `search_runbooks(query)`, `search_incidents(query)`, through the `Retriever` port, filtered to the incident's service and alert type | Read-only | Built (phase 2) |

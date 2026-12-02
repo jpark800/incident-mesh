@@ -1,0 +1,45 @@
+# Scenario 9: a short latency spike that recovers on its own. The legacy monitor's
+# latency check needs 2,000 ms, so only CloudWatch alerts.
+id: transient-spike-checkout
+service: checkout
+alerts:
+  - source: cloudwatch-prod
+    metric: latency_p99
+    threshold: 1500
+fault:
+  type: transient
+fixtures:
+  metrics: fixtures/transient-spike-checkout/metrics.json
+  logs: fixtures/transient-spike-checkout/logs.jsonl
+  deploys: fixtures/transient-spike-checkout/deploys.json
+# The explanation, evidence and red herring are the references in data/evals/judge-labels.yaml.
+expected:
+  root_cause: transient
+  grouped_alerts: 1
+  memory:
+    - data/runbooks/checkout-transient-spikes.md
+    - data/incidents/INC-2026-0521.md
+  explanation: >
+    p99 latency jumped to 1.9 seconds for about three minutes as traffic picked up after a quiet
+    night, and it is already back under 700 ms. The slow requests were served by newly started
+    instances, with `init_duration_ms` in their logs, there were no errors, and nothing was
+    deployed or changed, so these were cold starts. No action is needed; watch for 10 minutes.
+  evidence:
+    - Slow requests have init_duration_ms
+    - Latency was already recovering
+    - "No errors, deploys or flag changes"
+  red_herring: null
+  action: null
+# What the scripted model does: these tool calls, then the expected diagnosis.
+script:
+  calls:
+    - call: query_metrics
+      args: { service: checkout, metric: latency_p99 }
+    - call: query_logs
+      args: { service: checkout, min_latency_ms: 1500 }
+    - call: list_recent_deploys
+      args: { service: checkout }
+    - call: search_runbooks
+      args: { query: short checkout latency spike from cold starts }
+    - call: search_incidents
+      args: { query: checkout latency spike after an overnight lull }

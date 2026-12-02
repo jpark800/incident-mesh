@@ -1,16 +1,22 @@
 """The composition root: the one place that reads configuration and picks implementations."""
 
 import sqlite3
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime
+from functools import cache
 from typing import Any
 
+from langchain_core.callbacks import BaseCallbackHandler
 from langchain_core.language_models import BaseChatModel
 from langchain_core.tools import BaseTool
+from langchain_ollama import ChatOllama
+from langfuse.langchain import CallbackHandler
 from langgraph.checkpoint.sqlite import SqliteSaver
 
+from incimesh.adapters import openrouter
 from incimesh.adapters.local.bm25 import MEMORY_SCHEMA, Bm25Retriever
+from incimesh.adapters.local.embeddings import EmbeddingRetriever, FastEmbedEmbeddings
 from incimesh.adapters.local.files import FileBlobStore
 from incimesh.adapters.local.inbox import InboxNotifier
 from incimesh.adapters.local.scripted_model import ScriptedModel
@@ -66,7 +72,7 @@ class Runtime:
     lifecycle: Lifecycle
     sims: dict[str, SimAlertmanager | SimLegacyMonitor]
     simulator: Simulator
-    retriever: Bm25Retriever
+    retriever: Bm25Retriever | EmbeddingRetriever
     blobs: FileBlobStore
     investigator: Investigator
     runner: Runner
@@ -108,7 +114,13 @@ class Runtime:
                 self.runner.submit({"job": "investigate", "incident_id": incident.id})
 
 
-def build(config: Config, clock: Callable[[], datetime] = utc_now) -> Runtime:
+def build(
+    config: Config,
+    clock: Callable[[], datetime] = utc_now,
+    callbacks: Sequence[BaseCallbackHandler] = (),
+) -> Runtime:
+    """The runtime for the configuration. `callbacks` are LangChain callbacks for every
+    investigation, added to the tracer that `config.tracing` selects."""
     catalog = load_sources(config.sources_file)
     unavailable = {s.type for s in catalog.sources} - SIMULATED_SOURCES.keys()
     if unavailable:
@@ -152,7 +164,7 @@ def build(config: Config, clock: Callable[[], datetime] = utc_now) -> Runtime:
 
     simulator = Simulator(sim_database)
     tools = service_tools(catalog, simulator, approve_action)
-    retriever = Bm25Retriever(Database(config.data_dir / "memory.db", MEMORY_SCHEMA))
+    retriever = memory(config)
     retriever.load(seed_documents(config.memory_dir))
     blobs = FileBlobStore(config.data_dir / "blobs")
 
@@ -162,6 +174,8 @@ def build(config: Config, clock: Callable[[], datetime] = utc_now) -> Runtime:
             ScriptedModel.for_scenario(scenario) if scenario else ScriptedModel(diagnosis=NO_SCRIPT)
         )
 
+    model = scripted if config.model == "scripted" else constant(chat_model(config))
+
     checkpoints = sqlite3.connect(config.data_dir / "checkpoints.db", check_same_thread=False)
     investigator = Investigator(
         store=store,
@@ -169,9 +183,10 @@ def build(config: Config, clock: Callable[[], datetime] = utc_now) -> Runtime:
         retriever=retriever,
         blobs=blobs,
         tools=lambda service: tools.get(service, []),
-        model=scripted,
+        model=model,
         checkpointer=SqliteSaver(checkpoints),
         clock=clock,
+        callbacks=[*tracers(config), *callbacks],
     )
     return Runtime(
         config=config,
@@ -189,6 +204,37 @@ def build(config: Config, clock: Callable[[], datetime] = utc_now) -> Runtime:
         runner=Runner(investigator.handle, config.investigation_workers),
         clock=clock,
     )
+
+
+def memory(config: Config) -> Bm25Retriever | EmbeddingRetriever:
+    database = Database(config.data_dir / "memory.db", MEMORY_SCHEMA)
+    if config.retriever == "embeddings":
+        return EmbeddingRetriever(database, embedding_model(config.embedding_model))
+    return Bm25Retriever(database)
+
+
+@cache
+def embedding_model(name: str) -> FastEmbedEmbeddings:
+    """One per process: loading the model takes seconds."""
+    return FastEmbedEmbeddings(name)
+
+
+def chat_model(config: Config) -> BaseChatModel:
+    """A real model: `openrouter:<model ID>` or `ollama:<model>`."""
+    provider, name = config.model.split(":", 1)
+    if provider == "openrouter":
+        return openrouter.chat_model(name, config.reasoning_effort, config.model_provider)
+    return ChatOllama(model=name, reasoning=config.reasoning_effort)
+
+
+def constant(chat: BaseChatModel) -> Callable[[Incident], BaseChatModel]:
+    return lambda _: chat
+
+
+def tracers(config: Config) -> list[BaseCallbackHandler]:
+    if config.tracing == "langfuse":
+        return [CallbackHandler()]
+    return []
 
 
 def service_tools(

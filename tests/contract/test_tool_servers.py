@@ -59,6 +59,11 @@ def test_telemetry_tools_answer_with_json(tool_servers: ToolServerHarness):
 
     assert metrics["points"][0].keys() == {"at", "value"}
     assert logs["counts"]["version"] == {"v1.4.2": logs["matched"]}
+    slow = json.loads(
+        tool(tool_servers, "query_logs").invoke({"service": "checkout", "min_latency_ms": 650})
+    )
+    assert 0 < slow["matched"] < slow["of"]
+    assert all(line["latency_ms"] >= 650 for line in slow["lines"])
     assert deploys[-1]["version"] == "v1.4.2"
     with pytest.raises(ToolException, match="no metric"):
         tool(tool_servers, "query_metrics").invoke({"service": "checkout", "metric": "nope"})

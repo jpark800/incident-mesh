@@ -6,7 +6,7 @@ from pathlib import Path
 from typing import Literal, Self
 
 import yaml
-from pydantic import ConfigDict, model_validator
+from pydantic import ConfigDict, Field, model_validator
 
 from incimesh.core.models import Model, Owner
 
@@ -59,7 +59,18 @@ class Config(Model):
     scenarios_dir: Path = Path("scenarios")
     memory_dir: Path = Path("data")
     """The seed memory: `runbooks/` and `incidents/`."""
-    model: Literal["scripted"] = "scripted"
+    model: str = Field(default="scripted", pattern=r"^(scripted|openrouter:.+|ollama:.+)$")
+    """`scripted`, `openrouter:<model ID>` or `ollama:<model>`."""
+    reasoning_effort: Literal["minimal", "low", "medium", "high"] | None = None
+    """For a real model; None leaves the provider's default."""
+    model_provider: str | None = None
+    """For an OpenRouter model: the one provider to serve it, such as `anthropic`."""
+    retriever: Literal["bm25", "embeddings"] = "bm25"
+    """`embeddings` needs the optional `embeddings` dependency group."""
+    embedding_model: str = "jinaai/jina-embeddings-v2-small-en"
+    """The fastembed model the `embeddings` retriever runs (#97)."""
+    tracing: Literal["off", "langfuse"] = "off"
+    """`langfuse` reads its keys and address from the `LANGFUSE_*` environment variables."""
     investigation_workers: int = 4
     """Threads running investigations in the server; 0 runs each job as it is submitted."""
     grouping_window: timedelta = timedelta(minutes=15)
@@ -74,5 +85,9 @@ class Config(Model):
             "data_dir": env.get("INCIMESH_DATA"),
             "auto_close": env.get("INCIMESH_AUTO_CLOSE"),
             "model": env.get("INCIMESH_MODEL"),
+            "reasoning_effort": env.get("INCIMESH_REASONING_EFFORT"),
+            "model_provider": env.get("INCIMESH_MODEL_PROVIDER"),
+            "retriever": env.get("INCIMESH_RETRIEVER"),
+            "tracing": env.get("INCIMESH_TRACING"),
         }
         return cls.model_validate({k: v for k, v in values.items() if v is not None})

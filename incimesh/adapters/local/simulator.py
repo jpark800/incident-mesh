@@ -80,7 +80,7 @@ class Simulator:
             raise LookupError(f"{service} has no version {to_version}")
         rollback = {
             "version": to_version,
-            "deployed_at": iso(self._now(state)),
+            "deployed_at": iso(scenario_time(state.scenario)),
             "deployed_by": "incimesh",
             "note": f"Rollback from {state.live_version}",
         }
@@ -114,14 +114,9 @@ class Simulator:
             case _:
                 return False
 
-    def _now(self, state: ServiceState) -> datetime:
-        """Time in the scenario's world: just after its last metric point."""
-        points = [p for series in self._read(state.scenario, "metrics").values() for p in series]
-        return max(datetime.fromisoformat(p["at"]) for p in points) + timedelta(minutes=1)
-
     @staticmethod
     def _read(scenario: Scenario, kind: FixtureKind) -> Any:
-        return json.loads(scenario.fixtures[kind].read_text())
+        return read_fixture(scenario, kind)
 
     def _load(self, service: str) -> ServiceState | None:
         with self.db.transaction() as db:
@@ -136,6 +131,17 @@ class Simulator:
                 "INSERT OR REPLACE INTO sim_services VALUES (?, ?)",
                 (state.scenario.service, state.model_dump_json()),
             )
+
+
+def scenario_time(scenario: Scenario) -> datetime:
+    """Time in the scenario's world: just after its last metric point."""
+    metrics: dict[str, list[dict[str, Any]]] = read_fixture(scenario, "metrics")
+    points = [p for series in metrics.values() for p in series]
+    return max(datetime.fromisoformat(p["at"]) for p in points) + timedelta(minutes=1)
+
+
+def read_fixture(scenario: Scenario, kind: FixtureKind) -> Any:
+    return json.loads(scenario.fixtures[kind].read_text())
 
 
 def iso(at: datetime) -> str:

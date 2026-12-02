@@ -1,0 +1,54 @@
+# Scenario 6: flag-caused errors with an unrelated deploy just before.
+id: flag-errors-after-deploy-checkout
+service: checkout
+alerts:
+  - source: cloudwatch-prod
+    metric: error_rate
+    threshold: 0.05
+  - source: legacy-monitor
+    check: checkout-http-5xx
+    delay_seconds: 20
+fault:
+  type: feature_flag
+  flag: express_checkout
+fixtures:
+  metrics: fixtures/flag-errors-after-deploy-checkout/metrics.json
+  logs: fixtures/flag-errors-after-deploy-checkout/logs.jsonl
+  deploys: fixtures/flag-errors-after-deploy-checkout/deploys.json
+# The explanation, evidence and red herring are the references in data/evals/judge-labels.yaml.
+expected:
+  root_cause: feature_flag
+  grouped_alerts: 2
+  memory:
+    - data/runbooks/checkout-error-burst.md
+    - data/runbooks/checkout-feature-flags.md
+    - data/incidents/INC-2026-0815.md
+    - data/incidents/INC-2026-0702.md
+  explanation: >
+    Errors began a minute after `express_checkout` was turned on for 30% of requests. Every
+    failed request had the flag on, and requests on v1.4.5 without it succeeded, so the v1.4.5
+    deploy four minutes earlier is not the cause; metrics were normal between the deploy and the
+    flag change. Turning the flag off is the fix, not a rollback.
+  evidence:
+    - Every failed request had express_checkout on
+    - Requests on v1.4.5 without the flag succeeded
+    - Metrics were normal between the deploy and the flag change
+  red_herring: The v1.4.5 deploy four minutes before the errors
+  action:
+    name: toggle_feature_flag
+    params: { service: checkout, flag: express_checkout, enabled: false }
+# What the scripted model does: these tool calls, then the expected diagnosis.
+script:
+  calls:
+    - call: query_logs
+      args: { service: checkout, errors_only: true }
+    - call: list_recent_deploys
+      args: { service: checkout }
+    - call: query_logs
+      args: { service: checkout, contains: flag_changed }
+    - call: query_metrics
+      args: { service: checkout, metric: error_rate }
+    - call: search_runbooks
+      args: { query: checkout errors after a feature flag change }
+    - call: search_incidents
+      args: { query: checkout errors blamed on a deploy but caused by a feature flag }

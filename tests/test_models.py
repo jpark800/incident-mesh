@@ -1,10 +1,21 @@
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from typing import Any
 
 import pytest
 from pydantic import ValidationError
 
-from incimesh.core.models import Actor, AlertAction, Approval, Principal, ProposedAction, Resolution
+from incimesh.core.models import (
+    ACTION_PARAMS,
+    PARAMS_SCHEMA,
+    Actor,
+    AlertAction,
+    Approval,
+    Diagnosis,
+    Principal,
+    ProposedAction,
+    Resolution,
+)
 
 ROOT = Path(__file__).resolve().parent.parent
 NOW = datetime(2026, 11, 24, 14, 5, tzinfo=UTC)
@@ -65,3 +76,42 @@ def test_every_seed_incident_is_a_valid_resolution(path: Path):
     resolution = Resolution.from_markdown(path.read_text())
     assert resolution.id == path.stem
     assert "## Resolution" in resolution.body
+
+
+def test_the_params_schema_models_fill_in_covers_every_actions_parameters():
+    fields = {name for params in ACTION_PARAMS.values() for name in params.model_fields}
+
+    assert set(PARAMS_SCHEMA["properties"]) == fields
+    assert set(PARAMS_SCHEMA["required"]) == fields
+
+
+def test_parameters_a_model_leaves_null_are_dropped():
+    action = ProposedAction.model_validate(
+        {
+            "name": "rollback_deploy",
+            "params": {
+                "service": "checkout",
+                "to_version": "v1.4.1",
+                "flag": None,
+                "enabled": None,
+                "limit": None,
+            },
+        }
+    )
+
+    assert action.params == {"service": "checkout", "to_version": "v1.4.1"}
+    assert action.problem("checkout") is None
+
+
+def test_the_diagnosis_schema_suits_strict_structured_output():
+    def objects(schema: Any) -> list[dict[str, Any]]:
+        if isinstance(schema, dict):
+            found = [schema] if schema.get("type") == "object" else []
+            return found + [o for value in schema.values() for o in objects(value)]
+        if isinstance(schema, list):
+            return [o for value in schema for o in objects(value)]
+        return []
+
+    for obj in objects(Diagnosis.model_json_schema()):
+        assert obj["additionalProperties"] is False
+        assert set(obj["required"]) == set(obj["properties"])

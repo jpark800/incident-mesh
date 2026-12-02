@@ -30,8 +30,8 @@ Used by both reference implementations.
 | Telemetry and action tools | Local MCP servers reading scenario fixtures | AgentCore Gateway → Lambda tools |
 | Agent hosting | One Python process | AgentCore Runtime (#12) |
 | Other compute | Same process | Lambda for intake, API, decisions, action adapters and tools |
-| Model | Scripted fake model (default), scripted in the scenario file (#88); Ollama (optional) | A Bedrock model chosen after the model comparison (#59); OpenRouter or other endpoints where policy allows (#20, #31) |
-| Retrieval | BM25, written in-house (default) (#40, #83); embeddings with fastembed, selectable and used by the phase 3 model comparison, in an optional dependency group (#92) | Bedrock embeddings + S3 Vectors (#21) |
+| Model | Scripted fake model (default), scripted in the scenario file (#88); OpenRouter through `langchain-openrouter` (#93); Ollama through `langchain-ollama` (optional) | GPT-6 Luna on Bedrock, chosen by the model comparison (#59, #103); OpenRouter or other endpoints where policy allows (#20, #31) |
+| Retrieval | BM25, written in-house (default) (#40, #83); embeddings with fastembed running `jinaai/jina-embeddings-v2-small-en`, selectable and used by the model comparison, in an optional dependency group (#92, #97) | Bedrock embeddings + S3 Vectors (#21) |
 | Workflow checkpoints | SQLite (`langgraph-checkpoint-sqlite`) | DynamoDB via `DynamoDBSaver` (`langgraph-checkpoint-aws`), S3 offload for large checkpoints (#17) |
 | Event log, approvals, outbox, settings | SQLite | DynamoDB |
 | Large tool outputs | Local filesystem | S3 |
@@ -85,21 +85,20 @@ Used by both reference implementations.
 | Every check | `npm run check` at the repo root; a git pre-commit hook, which `npm install` sets up, runs the format, lint, type and unit test checks ([PROCESS.md](PROCESS.md), #67) |
 | Python lint and format | ruff |
 | Python type checks | pyright |
-| Python tests (contracts, lifecycle, approval gate, adversarial cases, restart) | pytest, 80% coverage |
+| Python tests (contracts, lifecycle, approval gate, adversarial cases, restart, eval code) | pytest, 80% coverage |
 | Architecture rule: the core imports no adapter | import-linter |
 | TypeScript lint and format | ESLint, Prettier |
 | TypeScript type checks | tsc, strict mode |
 | TypeScript unit tests | vitest, 80% coverage |
 | Phase walkthroughs | Jupyter notebooks in `docs/notebooks/`, run on the project's `.venv` kernel (`ipykernel` is a dev dependency). ruff lints and formats them; `npm run check` doesn't run them |
 | End-to-end tests | Playwright; agents also check pages with the Playwright MCP server, configured in `.mcp.json` |
-| Traces, eval datasets, experiments, model comparison | Langfuse (#32) |
-| Explanation judge | jev-1.13 (`typesafe/jev-1.13`, pinned to a dated snapshot) through OpenRouter; scores recorded in Langfuse (#61) |
-| Models compared | GPT-6 Luna (`openai/gpt-6-luna`), DeepSeek V4.1 Flash (`deepseek/deepseek-v4.1-flash`) and Claude Haiku 5.5, all through OpenRouter and pinned to dated snapshots where offered (#59) |
+| Traces, eval datasets, experiments, model comparison | Langfuse, through its Python SDK and LangChain callback handler (#32, #98) |
+| Explanation judge | jev-1.13 (`typesafe/jev-1.13-20260917`) through OpenRouter's Decisions API; scores recorded in Langfuse; validated against the hand labels per question (#61, #101) |
+| Models compared | GPT-6 Luna (`openai/gpt-6-luna-20260922`, served by OpenAI), DeepSeek V4.1 Flash (`deepseek/deepseek-v4.1-flash-20260910`, served by Fireworks) and Claude Haiku 5.5 (`anthropic/claude-haiku-5.5-20261007`, served by Anthropic), all through OpenRouter at reasoning effort `low` (#59, #95, #96) |
 
 ## To decide
 
-- The model the AWS reference runs on Bedrock, chosen from the model comparison (PLAN.md phase 3).
-- Which embedding model fastembed runs, chosen in phase 3 (#92).
+- Nothing open.
 
 ## Considered and not used
 

@@ -19,16 +19,19 @@ def server(backend: LogsBackend) -> MCPServer:
         errors_only: bool = False,
         version: str | None = None,
         contains: str | None = None,
+        min_latency_ms: int | None = None,
         limit: int = 20,
     ) -> str:
         """A service's request logs. Counts every matching line by version, flag, error type,
         dependency and event, gives the first and last times, and returns up to `limit` of the
-        earliest matching lines. `errors_only` keeps lines with status 500 or above."""
+        earliest matching lines. `errors_only` keeps lines with status 500 or above, and
+        `min_latency_ms` keeps requests at least that slow."""
         lines = reported(backend.logs, service)
         matched = [
             line
             for line in lines
             if (not errors_only or line.get("status", 0) >= 500)
+            and (min_latency_ms is None or line.get("latency_ms", 0) >= min_latency_ms)
             and (version is None or line.get("version") == version)
             and (contains is None or contains.lower() in json.dumps(line).lower())
         ]

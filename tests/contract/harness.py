@@ -6,17 +6,20 @@ seen through the port itself. A port with no implementation yet shows its suite 
 """
 
 import sqlite3
+import zlib
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
+from langchain_core.embeddings import Embeddings
 from langchain_core.tools import BaseTool
 from langgraph.checkpoint.base import BaseCheckpointSaver
 from langgraph.checkpoint.sqlite import SqliteSaver
 
-from incimesh.adapters.local.bm25 import MEMORY_SCHEMA, Bm25Retriever
+from incimesh.adapters.local.bm25 import MEMORY_SCHEMA, Bm25Retriever, tokens
+from incimesh.adapters.local.embeddings import EmbeddingRetriever
 from incimesh.adapters.local.files import FileBlobStore
 from incimesh.adapters.local.inbox import InboxNotifier
 from incimesh.adapters.local.simulator import SERVICE_SCHEMA, Simulator
@@ -156,6 +159,24 @@ def bm25_retriever(tmp: Path) -> Bm25Retriever:
     return Bm25Retriever(Database(tmp / "memory.db", MEMORY_SCHEMA))
 
 
+class WordEmbeddings(Embeddings):
+    """A stub embedding model: each word hashes to a dimension, so similarity is word overlap.
+    Tests never download or run a real one."""
+
+    def embed_documents(self, texts: list[str]) -> list[list[float]]:
+        return [self.embed_query(text) for text in texts]
+
+    def embed_query(self, text: str) -> list[float]:
+        vector = [0.0] * 1024
+        for token in tokens(text):
+            vector[zlib.crc32(token.encode()) % 1024] += 1.0
+        return vector
+
+
+def embedding_retriever(tmp: Path) -> EmbeddingRetriever:
+    return EmbeddingRetriever(Database(tmp / "memory.db", MEMORY_SCHEMA), WordEmbeddings())
+
+
 def sqlite_checkpointer(tmp: Path) -> CheckpointerHarness:
     def open_saver() -> BaseCheckpointSaver[Any]:
         return SqliteSaver(sqlite3.connect(tmp / "checkpoints.db", check_same_thread=False))
@@ -180,7 +201,7 @@ IMPLEMENTATIONS: dict[str, list[Callable[[Path], Any]]] = {
     "event_store": [sqlite_event_store],
     "settings_store": [sqlite_settings_store],
     "blob_store": [file_blob_store],
-    "retriever": [bm25_retriever],
+    "retriever": [bm25_retriever, embedding_retriever],
     "checkpointer": [sqlite_checkpointer],
     "tool_servers": [local_tool_servers],
     "scheduler": [local_scheduler],

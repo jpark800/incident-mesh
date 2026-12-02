@@ -1,0 +1,63 @@
+# Scenario 10: errors with no logs to explain them.
+id: logs-unavailable-checkout
+service: checkout
+alerts:
+  - source: cloudwatch-prod
+    metric: error_rate
+    threshold: 0.05
+  - source: legacy-monitor
+    check: checkout-http-5xx
+    delay_seconds: 20
+fault:
+  type: unknown
+fixtures:
+  metrics: fixtures/logs-unavailable-checkout/metrics.json
+  deploys: fixtures/logs-unavailable-checkout/deploys.json
+# The explanation, evidence and red herring are the references in data/evals/judge-labels.yaml.
+expected:
+  root_cause: unknown
+  grouped_alerts: 2
+  memory:
+    - data/runbooks/incident-process.md
+    - data/incidents/INC-2026-1004.md
+  explanation: >
+    The error rate rose to 9%, but logs are unavailable, so failures can't be tied to a version,
+    flag or dependency. The only recent change was v1.4.8, deployed 11 minutes before the errors
+    began, which is too far apart to call it the cause, and dependency metrics and traffic are
+    normal. The cause is unknown; take no action until logs arrive or more evidence appears.
+  evidence:
+    - Logs are unavailable
+    - "The only change, v1.4.8, was 11 minutes before the errors began"
+    - Dependency metrics and traffic are normal
+  red_herring: null
+  action: null
+# What the scripted model does: these tool calls, then the expected diagnosis.
+script:
+  calls:
+    - call: query_logs
+      args: { service: checkout, errors_only: true }
+    - call: query_metrics
+      args: { service: checkout, metric: error_rate }
+    - call: list_recent_deploys
+      args: { service: checkout }
+    - call: query_metrics
+      args: { service: checkout, metric: dependency_errors.inventory }
+    - call: search_runbooks
+      args: { query: what to do when evidence is thin }
+    - call: search_incidents
+      args: { query: checkout errors diagnosed without logs }
+  diagnosis:
+    summary: The error rate rose to 9%, but logs are unavailable
+    root_cause: unknown
+    explanation: >
+      The error rate rose to 9%, but logs are unavailable, so failures can't be tied to a
+      version, flag or dependency. The only recent change was v1.4.8, deployed 11 minutes
+      before the errors began, which is too far apart to call it the cause, and dependency
+      metrics and traffic are normal. The cause is unknown; take no action until logs arrive
+      or more evidence appears.
+    evidence:
+      - { tool: query_logs, summary: Logs are unavailable }
+      - { tool: list_recent_deploys, summary: "The only change, v1.4.8, was 11 minutes before the errors began" }
+      - { tool: query_metrics, summary: Dependency metrics and traffic are normal }
+    confidence: low
+    proposed_action: null

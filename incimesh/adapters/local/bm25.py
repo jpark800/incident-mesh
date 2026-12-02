@@ -1,8 +1,4 @@
-"""BM25 retrieval over memory documents, the local default. It needs no model download.
-
-Documents added through the port are kept in SQLite, so written-back resolutions survive
-restarts. The seed memory is loaded from its files at startup instead.
-"""
+"""BM25 retrieval over memory documents, the local default. It needs no model download."""
 
 import math
 import re
@@ -47,7 +43,10 @@ def bm25(
     return scores
 
 
-class Bm25Retriever:
+class StoredMemory:
+    """Memory documents. Those added through the port are kept in SQLite, so written-back
+    resolutions survive restarts; the seed memory is loaded from its files at startup instead."""
+
     def __init__(self, database: Database):
         self.db = database
         self.documents: dict[str, MemoryDocument] = {}
@@ -65,8 +64,36 @@ class Bm25Retriever:
                 "INSERT OR REPLACE INTO documents VALUES (?, ?)",
                 (document.id, document.model_dump_json()),
             )
-        self.documents[document.id] = document
+        self.load([document])
 
+    def candidates(
+        self, collection: str, service: str, alert_type: AlertType | None
+    ) -> list[MemoryDocument]:
+        return [
+            doc
+            for doc in self.documents.values()
+            if doc.collection == collection
+            and doc.service in (service, "*")
+            and (alert_type is None or alert_type in doc.alert_types)
+        ]
+
+
+def best_per_document(
+    scores: Sequence[float], candidates: Sequence[MemoryDocument], limit: int
+) -> list[MemoryDocument]:
+    """The best-scoring chunk of each document with a score above zero, best first."""
+    best: dict[str, MemoryDocument] = {}
+    for score, doc in sorted(zip(scores, candidates, strict=True), key=lambda p: -p[0]):
+        if score > 0:
+            best.setdefault(document_id(doc.id), doc)
+    return list(best.values())[:limit]
+
+
+def text(document: MemoryDocument) -> str:
+    return f"{document.title}\n{document.text}"
+
+
+class Bm25Retriever(StoredMemory):
     def search(
         self,
         collection: Literal["runbooks", "incidents"],
@@ -76,16 +103,6 @@ class Bm25Retriever:
         limit: int = 5,
     ) -> list[MemoryDocument]:
         """The best chunk of each matching document, best first."""
-        candidates = [
-            doc
-            for doc in self.documents.values()
-            if doc.collection == collection
-            and doc.service in (service, "*")
-            and (alert_type is None or alert_type in doc.alert_types)
-        ]
-        scores = bm25(tokens(query), [tokens(f"{d.title}\n{d.text}") for d in candidates])
-        best: dict[str, tuple[float, MemoryDocument]] = {}
-        for score, doc in sorted(zip(scores, candidates, strict=True), key=lambda p: -p[0]):
-            if score > 0:
-                best.setdefault(document_id(doc.id), (score, doc))
-        return [doc for _, doc in best.values()][:limit]
+        candidates = self.candidates(collection, service, alert_type)
+        scores = bm25(tokens(query), [tokens(text(doc)) for doc in candidates])
+        return best_per_document(scores, candidates, limit)

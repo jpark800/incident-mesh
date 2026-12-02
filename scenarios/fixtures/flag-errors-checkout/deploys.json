@@ -1,0 +1,20 @@
+[
+  {
+    "version": "v1.4.1",
+    "deployed_at": "2026-11-12T16:20:00Z",
+    "deployed_by": "payments-ci",
+    "note": "Faster cart pricing for repeat customers"
+  },
+  {
+    "version": "v1.4.2",
+    "deployed_at": "2026-11-14T10:05:00Z",
+    "deployed_by": "payments-ci",
+    "note": "Shipping rates for split shipments"
+  },
+  {
+    "version": "v1.4.3",
+    "deployed_at": "2026-11-18T11:40:00Z",
+    "deployed_by": "payments-ci",
+    "note": "Clearer error messages for declined cards"
+  }
+]

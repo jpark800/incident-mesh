@@ -92,7 +92,7 @@ SaaS platforms are stronger as complete incident-management suites, with on-call
 ## Reference implementations
 
 - **Local:** one command, no cloud or vendor accounts. It uses two simulated alert sources with different capabilities, local MCP servers, SQLite, BM25 retrieval and a scripted model (Ollama optional), and serves the same web dashboard locally. Slack is optional. It exists to validate the framework, not for production.
-- **AWS:** CloudWatch alarms and logs plus a simulated legacy monitoring system as a second source, a toy service on Lambda, AgentCore Runtime and Gateway, Claude on Bedrock, DynamoDB, S3 Vectors, Slack notifications, and the dashboard on S3 and CloudFront with Cognito login. It is deployed and torn down with Terraform, and costs close to nothing while idle.
+- **AWS:** CloudWatch alarms and logs plus a simulated legacy monitoring system as a second source, a toy service on Lambda, AgentCore Runtime and Gateway, GPT-6 Luna on Bedrock, DynamoDB, S3 Vectors, Slack notifications, and the dashboard on S3 and CloudFront with Cognito login. It is deployed and torn down with Terraform, and costs close to nothing while idle.
 
 ## Web dashboard
 

@@ -4,10 +4,18 @@ import hashlib
 import json
 import secrets
 from datetime import UTC, datetime, timedelta
-from typing import Any, Literal, Self
+from typing import Annotated, Any, Literal, Self, cast
 
 import yaml
-from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    ValidationError,
+    WithJsonSchema,
+    field_validator,
+    model_validator,
+)
 
 AlertType = Literal["error_rate", "latency", "saturation"]
 RootCause = Literal[
@@ -112,9 +120,38 @@ class AlertActionResult(Model):
     at: datetime
 
 
+PARAMS_SCHEMA: dict[str, Any] = {
+    "type": "object",
+    "description": (
+        "Set the parameters the action takes and leave the others null: rollback_deploy takes "
+        "service and to_version, toggle_feature_flag takes service, flag and enabled, and "
+        "set_concurrency takes service and limit."
+    ),
+    "properties": {
+        "service": {"type": "string"},
+        "to_version": {"type": ["string", "null"]},
+        "flag": {"type": ["string", "null"]},
+        "enabled": {"type": ["boolean", "null"]},
+        "limit": {"type": ["integer", "null"]},
+    },
+    "required": ["service", "to_version", "flag", "enabled", "limit"],
+    "additionalProperties": False,
+}
+"""What a model fills in for `params`: every action's parameters in one closed object, because
+some providers' structured output only accepts objects with fixed keys."""
+
+
 class ProposedAction(Model):
     name: ActionName
-    params: dict[str, ParamValue]
+    params: Annotated[dict[str, ParamValue], WithJsonSchema(PARAMS_SCHEMA)]
+
+    @field_validator("params", mode="before")
+    @classmethod
+    def drop_nulls(cls, params: object) -> object:
+        """A model leaves the parameters an action doesn't take as null."""
+        if not isinstance(params, dict):
+            return params
+        return {k: v for k, v in cast(dict[str, object], params).items() if v is not None}
 
     def params_hash(self) -> str:
         canonical = json.dumps(self.params, sort_keys=True, separators=(",", ":"))
@@ -202,7 +239,15 @@ class IncidentEvent(Model):
     data: dict[str, Any] = Field(default_factory=dict)
 
 
+def every_field_required(schema: dict[str, Any]) -> None:
+    """Strict structured output, as OpenAI's, needs every field listed as required; fields that
+    can be left out are nullable instead."""
+    schema["required"] = list(schema["properties"])
+
+
 class EvidenceRef(Model):
+    model_config = ConfigDict(frozen=True, extra="forbid", json_schema_extra=every_field_required)
+
     summary: str
     tool: str | None = None
     blob_ref: str | None = None

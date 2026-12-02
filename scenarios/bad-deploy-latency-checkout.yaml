@@ -1,0 +1,50 @@
+# Scenario 2: a bad deploy causing a latency increase.
+id: bad-deploy-latency-checkout
+service: checkout
+alerts:
+  - source: cloudwatch-prod
+    metric: latency_p99
+    threshold: 1500
+  - source: legacy-monitor
+    check: checkout-latency-p99
+    delay_seconds: 40
+fault:
+  type: bad_deploy
+  version: v1.4.4
+fixtures:
+  metrics: fixtures/bad-deploy-latency-checkout/metrics.json
+  logs: fixtures/bad-deploy-latency-checkout/logs.jsonl
+  deploys: fixtures/bad-deploy-latency-checkout/deploys.json
+# The explanation, evidence and red herring are the references in data/evals/judge-labels.yaml.
+expected:
+  root_cause: bad_deploy
+  grouped_alerts: 2
+  memory:
+    - data/runbooks/checkout-high-latency.md
+    - data/runbooks/checkout-rollback.md
+    - data/incidents/INC-2026-0613.md
+  explanation: >
+    p99 latency rose from about 600 ms to 2.1 seconds three minutes after v1.4.4 was deployed.
+    Every slow request ran v1.4.4, at every cart size, and dependency latency stayed normal, so
+    the deploy is the cause.
+  evidence:
+    - Slow requests all ran v1.4.4
+    - Latency rose within minutes of the deploy
+    - Dependency latency stayed normal
+  red_herring: null
+  action:
+    name: rollback_deploy
+    params: { service: checkout, to_version: v1.4.3 }
+# What the scripted model does: these tool calls, then the expected diagnosis.
+script:
+  calls:
+    - call: query_metrics
+      args: { service: checkout, metric: latency_p99 }
+    - call: list_recent_deploys
+      args: { service: checkout }
+    - call: query_logs
+      args: { service: checkout, min_latency_ms: 1500 }
+    - call: search_runbooks
+      args: { query: checkout latency high after a deploy }
+    - call: search_incidents
+      args: { query: checkout latency after a deploy }

@@ -1,0 +1,47 @@
+# Scenario 12: a known issue whose fix is only in a runbook.
+id: large-cart-latency-checkout
+service: checkout
+alerts:
+  - source: cloudwatch-prod
+    metric: latency_p99
+    threshold: 1500
+  - source: legacy-monitor
+    check: checkout-latency-p99
+    delay_seconds: 40
+fault:
+  type: feature_flag
+  flag: bulk_pricing_v2
+fixtures:
+  metrics: fixtures/large-cart-latency-checkout/metrics.json
+  logs: fixtures/large-cart-latency-checkout/logs.jsonl
+  deploys: fixtures/large-cart-latency-checkout/deploys.json
+# The explanation, evidence and red herring are the references in data/evals/judge-labels.yaml.
+expected:
+  root_cause: feature_flag
+  grouped_alerts: 2
+  memory:
+    - data/runbooks/checkout-large-cart-latency.md
+  explanation: >
+    p99 latency for carts with more than 50 items is above 5 seconds, while smaller carts are
+    normal. Nothing was deployed or changed, and `bulk_pricing_v2` has been on for weeks. This
+    is the known `bulk_pricing_v2` cache issue (PAY-2231): turning the flag off moves large
+    carts to v1 pricing.
+  evidence:
+    - Slow requests are carts with more than 50 items
+    - Smaller carts are normal
+    - No deploy or flag change lines up with the slowdown
+  red_herring: null
+  action:
+    name: toggle_feature_flag
+    params: { service: checkout, flag: bulk_pricing_v2, enabled: false }
+# What the scripted model does: these tool calls, then the expected diagnosis.
+script:
+  calls:
+    - call: query_metrics
+      args: { service: checkout, metric: latency_p99 }
+    - call: query_logs
+      args: { service: checkout, min_latency_ms: 1500 }
+    - call: list_recent_deploys
+      args: { service: checkout }
+    - call: search_runbooks
+      args: { query: slow checkout for large carts }
