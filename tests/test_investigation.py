@@ -480,3 +480,20 @@ def test_an_approved_action_does_not_run_once_the_incident_is_resolved(tmp_path:
     assert runtime.simulator.state("checkout").live_version == "v1.4.2"
     assert current(runtime, incident.id).investigation_status == "done"
     assert types(runtime, incident.id).count("written_back") == 1
+
+
+def test_execute_rechecks_the_incident_when_a_resume_runs_after_a_resolve(tmp_path: Path):
+    runtime = local_runtime(tmp_path)
+    incident = fire(runtime, "bad-deploy-checkout")
+    settle(runtime)
+    _, approval = runtime.lifecycle.approve(incident.id, ANA)
+    runtime.lifecycle.resolve(incident.id, Actor(type="human", id="Ben"))
+
+    runtime.investigator.handle(
+        {"job": "resume", "incident_id": incident.id, "approval_id": approval.id}
+    )
+    settle(runtime)
+
+    assert "action_started" not in types(runtime, incident.id)
+    assert runtime.simulator.state("checkout").live_version == "v1.4.2"
+    assert types(runtime, incident.id).count("written_back") == 1
