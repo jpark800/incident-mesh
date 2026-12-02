@@ -2,7 +2,8 @@
 
 import hashlib
 import json
-from datetime import datetime, timedelta
+import secrets
+from datetime import UTC, datetime, timedelta
 from typing import Any, Literal, Self
 
 import yaml
@@ -27,6 +28,15 @@ InvestigationStatus = Literal["running", "awaiting_decision", "done", "failed"]
 Confidence = Literal["low", "medium", "high"]
 AlertStatus = Literal["firing", "resolved"]
 ParamValue = str | int | bool
+ACTIVE_STATES: tuple[IncidentState, ...] = ("open", "acknowledged", "mitigating")
+
+
+def new_id(prefix: str) -> str:
+    return f"{prefix}-{secrets.token_hex(4)}"
+
+
+def utc_now() -> datetime:
+    return datetime.now(UTC)
 
 
 class Model(BaseModel):
@@ -36,6 +46,9 @@ class Model(BaseModel):
 class Actor(Model):
     type: Literal["human", "agent", "system"]
     id: str
+
+
+SYSTEM = Actor(type="system", id="incimesh")
 
 
 class Principal(Model):
@@ -95,20 +108,34 @@ class AlertActionResult(Model):
     at: datetime
 
 
+class Owner(Model):
+    team: str
+    rotation: str | None = None
+
+
 class AlertRef(Model):
     source: str
     source_alert_id: str
     status: AlertStatus
+    sequence: int = 0
+    """The sequence number of the last AlertAction emitted for this source alert."""
+
+    def is_for(self, source: str, source_alert_id: str) -> bool:
+        return (self.source, self.source_alert_id) == (source, source_alert_id)
 
 
 class Incident(Model):
     id: str
     service: str
     alert_type: AlertType
+    title: str
     state: IncidentState = "open"
-    investigation_status: InvestigationStatus = "running"
+    investigation_status: InvestigationStatus | None = None
     alerts: tuple[AlertRef, ...]
     opened_at: datetime
+    owner: Owner | None = None
+    escalation_level: int = 0
+    """The roster position paged last; past the end of the roster, everyone is paged."""
     version: int = 1
 
 

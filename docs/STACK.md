@@ -35,7 +35,7 @@ Used by both reference implementations.
 | Workflow checkpoints | SQLite | DynamoDB via `DynamoDBSaver` (`langgraph-checkpoint-aws`), S3 offload for large checkpoints (#17) |
 | Event log, approvals, outbox, settings | SQLite | DynamoDB |
 | Large tool outputs | Local filesystem | S3 |
-| Escalation timers | In-process timer | EventBridge Scheduler |
+| Escalation timers | Jobs in SQLite, run by the server's worker loop (#80) | EventBridge Scheduler |
 | `AlertAction` delivery | In-process worker reading the outbox | DynamoDB Streams → EventBridge Pipe → event bus → per-source rules, with dead-letter queues |
 | Slack connection | Socket Mode | HTTP interactivity through API Gateway |
 | Secrets | `.env` file, kept out of git; `.env.example` lists the keys | SSM Parameter Store |

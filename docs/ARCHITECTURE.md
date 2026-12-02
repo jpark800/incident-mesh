@@ -63,7 +63,7 @@ flowchart LR
 | Event log, approvals and outbox | own: `EventStore` | SQLite | DynamoDB |
 | Settings (roster, escalation timeout) | own: `SettingsStore` | SQLite | DynamoDB |
 | Large tool outputs | own: `BlobStore` | local filesystem | S3 |
-| Timers (escalation) | own: `Scheduler` | in-process timer | EventBridge Scheduler one-time schedules |
+| Timers (escalation) | own: `Scheduler` | jobs in SQLite, run by the server's worker loop | EventBridge Scheduler one-time schedules |
 | Event delivery (`AlertAction`) | own: outbox dispatcher | in-process worker reading the SQLite outbox | DynamoDB Streams → EventBridge Pipe → event bus → per-source rules |
 | Notifications | own: `Notifier` | dashboard inbox (always); Slack via Socket Mode (optional) | dashboard inbox (always); Slack via HTTP interactivity |
 | Tracing and evals | OpenTelemetry / Langfuse | off by default; Langfuse optional | Langfuse Cloud; AgentCore Observability |
@@ -142,7 +142,7 @@ AlertAction:
 ### Delivery
 
 - **Outbox pattern.** Each `AlertAction` is written in the same transaction as the incident state change that caused it, then published from the outbox. This prevents lost updates (state changed, action never sent) and phantom ones (action sent, state change rolled back).
-  - **Local:** an in-process worker reads the SQLite outbox and calls the matching action adapter.
+  - **Local:** a worker loop in the server process reads the SQLite outbox once a second and calls the matching action adapter. The same loop runs escalation checks that are due, which are kept in SQLite, so CLI commands only write state and the server acts on it.
   - **AWS:** DynamoDB Streams feeds an EventBridge Pipe into an event bus. One rule per source routes actions to that source's adapter Lambda, with retries and a dead-letter queue on each target.
 - **Ordering.** EventBridge does not guarantee order, and acknowledge followed by resolve must not be applied the other way round. Each action carries a sequence number per source alert, and the adapter skips any action older than the last one it applied.
 - **Idempotency.** Adapters tolerate the same `action_id` being delivered twice.
@@ -171,9 +171,9 @@ Investigation progress is not an incident state. The investigation starts when t
 
 | Trigger | What happens |
 | :--- | :--- |
-| Alert arrives | Intake opens an `Incident`, or groups the alert into one that is already open. For a new incident, it pages the first person on the roster, schedules the escalation check, and starts the investigation, all right away. |
+| Alert arrives | Intake opens an `Incident`, or groups the alert into one that is already open. For a new incident, it pages the first person on the roster, schedules the escalation check, and starts the investigation, all right away. An alert grouped into an acknowledged incident gets an `acknowledge` action of its own. |
 | Acknowledge | Cancels the escalation check and emits `acknowledge` actions for every grouped alert. |
-| Escalation check fires with no ack | Pages the next person on the roster and schedules the next check. After the last person, it repeats the page to the whole roster. |
+| Escalation check fires with no ack | Pages the next person on the roster and schedules the next check. After the last person, it repeats the page to the whole roster. With nobody on the roster, every page still reaches the dashboard inbox. |
 | Escalate (manual) | Same as above, triggered by the on-call engineer. |
 | Approve proposed action | Writes an approval record and resumes the investigation to run the action. Allowed only once a diagnosis exists. If the incident is still `open`, approving also counts as an acknowledgement: it cancels the escalation check and emits `acknowledge` actions for every grouped alert, in the same state change. |
 | Source reports recovery | Records it and asks the on-call engineer to confirm, unless auto-close is on. |

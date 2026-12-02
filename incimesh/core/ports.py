@@ -36,8 +36,20 @@ class EventStore(Protocol):
 
     def get_incident(self, incident_id: str) -> Incident | None: ...
 
+    def list_incidents(self, limit: int = 50) -> list[Incident]:
+        """The most recently opened incidents first."""
+        ...
+
     def find_open_incident(self, service: str, since: datetime) -> Incident | None:
         """The newest incident for the service opened at or after `since` and not yet resolved."""
+        ...
+
+    def find_incident_for_alert(self, source: str, source_alert_id: str) -> Incident | None:
+        """The most recently opened incident that groups this source alert."""
+        ...
+
+    def record_alert(self, alert: AlertEvent) -> bool:
+        """Remember the alert. False if the same source, alert, status and time were seen before."""
         ...
 
     def update_incident(
@@ -118,7 +130,9 @@ class Scheduler(Protocol):
 
 
 class Notifier(Protocol):
-    def page(self, incident: Incident, person: RosterEntry) -> None: ...
+    def page(self, incident: Incident, person: RosterEntry | None) -> None:
+        """Page the person, or with None, page with nobody on the roster to address."""
+        ...
 
     def incident_changed(self, incident: Incident) -> None: ...
 

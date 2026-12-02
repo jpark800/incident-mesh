@@ -1,13 +1,17 @@
+import threading
+import time
 from pathlib import Path
+from typing import cast
 
 import pytest
 import yaml
 from fastapi.testclient import TestClient
 from pydantic import ValidationError
 
-from incimesh.app.composition import build
+from incimesh.app.composition import Runtime, build
 from incimesh.app.config import Config, load_sources
-from incimesh.app.main import app, create_app
+from incimesh.app.main import app, create_app, run_worker
+from incimesh.core.models import Actor, AlertEvent
 
 ROOT = Path(__file__).resolve().parent.parent
 LOCAL_SOURCES = ROOT / "config" / "local" / "sources.yaml"
@@ -45,8 +49,20 @@ def test_source_ids_must_be_unique(tmp_path: Path):
 
 def test_config_reads_the_environment():
     assert Config.from_env({}) == Config()
-    config = Config.from_env({"INCIMESH_PROFILE": "aws", "INCIMESH_SOURCES": "aws.yaml"})
-    assert config == Config(profile="aws", sources_file=Path("aws.yaml"))
+    config = Config.from_env(
+        {
+            "INCIMESH_PROFILE": "aws",
+            "INCIMESH_SOURCES": "aws.yaml",
+            "INCIMESH_DATA": "/tmp/incimesh",
+            "INCIMESH_AUTO_CLOSE": "true",
+        }
+    )
+    assert config == Config(
+        profile="aws",
+        sources_file=Path("aws.yaml"),
+        data_dir=Path("/tmp/incimesh"),
+        auto_close=True,
+    )
 
 
 def test_build_rejects_sources_the_profile_has_no_adapter_for(tmp_path: Path):
@@ -59,8 +75,8 @@ def test_build_rejects_sources_the_profile_has_no_adapter_for(tmp_path: Path):
         build(Config(sources_file=path))
 
 
-def test_health_endpoint():
-    client = TestClient(create_app(build(Config(sources_file=LOCAL_SOURCES))))
+def test_health_endpoint(tmp_path: Path):
+    client = TestClient(create_app(build(Config(sources_file=LOCAL_SOURCES, data_dir=tmp_path))))
 
     response = client.get("/api/health")
 
@@ -72,7 +88,47 @@ def test_health_endpoint():
     }
 
 
-def test_app_factory_uses_the_environment(monkeypatch: pytest.MonkeyPatch):
+def test_app_factory_uses_the_environment(monkeypatch: pytest.MonkeyPatch, tmp_path: Path):
     monkeypatch.setenv("INCIMESH_SOURCES", str(LOCAL_SOURCES))
+    monkeypatch.setenv("INCIMESH_DATA", str(tmp_path))
 
     assert TestClient(app()).get("/api/health").json()["profile"] == "local"
+
+
+def test_the_worker_delivers_the_outbox_while_the_server_runs(tmp_path: Path):
+    runtime = build(Config(sources_file=LOCAL_SOURCES, data_dir=tmp_path))
+    alert = AlertEvent(
+        source="legacy-monitor",
+        source_alert_id="chk-checkout-http-5xx",
+        status="firing",
+        service="checkout",
+        alert_type="error_rate",
+        summary="checkout-http-5xx is failing",
+        fired_at=runtime.clock(),
+    )
+    incident = runtime.lifecycle.receive(alert)
+    assert incident is not None
+    runtime.lifecycle.acknowledge(incident.id, Actor(type="human", id="ana"))
+
+    with TestClient(create_app(runtime, tick_seconds=0.01)):
+        deadline = time.monotonic() + 5
+        while runtime.store.pending_actions() and time.monotonic() < deadline:
+            time.sleep(0.01)
+
+    assert runtime.store.pending_actions() == []
+
+
+def test_the_worker_keeps_going_after_a_failed_tick():
+    stop = threading.Event()
+    ticks: list[int] = []
+
+    class Flaky:
+        def tick(self) -> None:
+            ticks.append(len(ticks))
+            if len(ticks) == 1:
+                raise RuntimeError("one bad tick")
+            stop.set()
+
+    run_worker(cast(Runtime, Flaky()), stop, interval=0)
+
+    assert ticks == [0, 1]

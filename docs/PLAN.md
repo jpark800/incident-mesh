@@ -59,21 +59,21 @@ A repository where the core cannot depend on adapters and every interface has a 
 
 Alerts from two simulated sources become incidents that page, escalate and stay in sync with each source.
 
-- [ ] SQLite `EventStore` (event log, approvals, outbox) and `SettingsStore` (roster, escalation timeout).
-- [ ] Two simulated sources, Alertmanager-style and legacy monitor, each with an intake adapter, an action adapter and a capability declaration.
-- [ ] Intake: deduplication, opening an incident or grouping by service within the time window, echo detection, and recovery reported by a source.
-- [ ] Lifecycle: states, acknowledge, escalation (timer and manual), mark resolved and close, with optimistic locking.
-- [ ] In-process `Scheduler` for escalation checks.
-- [ ] Outbox: per-alert sequence numbers, idempotent action adapters, `AlertActionResult` events.
-- [ ] `Notifier` writing pages to the inbox as events, and a CLI to list pages and act on them.
-- [ ] CLI command that fires a scenario's alerts.
-- [ ] Service catalog with `owner` shown on the incident.
+- [x] SQLite `EventStore` (event log, approvals, outbox) and `SettingsStore` (roster, escalation timeout).
+- [x] Two simulated sources, Alertmanager-style and legacy monitor, each with an intake adapter, an action adapter and a capability declaration.
+- [x] Intake: deduplication, opening an incident or grouping by service within the time window, echo detection, and recovery reported by a source.
+- [x] Lifecycle: states, acknowledge, escalation (timer and manual), mark resolved and close, with optimistic locking.
+- [x] In-process `Scheduler` for escalation checks.
+- [x] Outbox: per-alert sequence numbers, idempotent action adapters, `AlertActionResult` events.
+- [x] `Notifier` writing pages to the inbox as events, and a CLI to list pages and act on them.
+- [x] CLI command that fires a scenario's alerts.
+- [x] Service catalog with `owner` shown on the incident.
 
 **Success criteria:**
 
-- [ ] Firing `bad-deploy-checkout` from the CLI opens one incident, and the CLI lists one page for it.
-- [ ] Lifecycle tests pass: escalation fires on timeout; alerts grouped into an open incident don't page again; concurrent actions cannot both succeed.
-- [ ] Multi-source tests pass: alerts from two sources group into one incident; each source gets the right `AlertAction` result, including `not_supported`; out-of-order and duplicate actions are handled; echoes are ignored.
+- [x] Firing `bad-deploy-checkout` from the CLI opens one incident, and the CLI lists one page for it.
+- [x] Lifecycle tests pass: escalation fires on timeout; alerts grouped into an open incident don't page again; concurrent actions cannot both succeed.
+- [x] Multi-source tests pass: alerts from two sources group into one incident; each source gets the right `AlertAction` result, including `not_supported`; out-of-order and duplicate actions are handled; echoes are ignored.
 
 ## Phase 2: Investigation and approval gate, scripted model
 

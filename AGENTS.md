@@ -23,6 +23,7 @@ IncidentMesh is an AI incident-response agent that works across several monitori
 
 - **Where files go.** Docs, including the README, go in `docs/`; only `AGENTS.md` and `CLAUDE.md` stay at the root. Seed memory goes in `data/runbooks/` and `data/incidents/`; eval data goes in `data/evals/`. Configuration goes in `config/<profile>/`, and scenarios in `scenarios/` with their fixtures in `scenarios/fixtures/<id>/`.
 - **Keep the docs consistent.** When a decision changes, update OVERVIEW.md, ARCHITECTURE.md, STACK.md and PLAN.md where they are affected, and add a row to DECISIONS.md. When a phase 0 or later choice settles an item under "To decide" in STACK.md, move it into the right table.
+- **Keep STATUS.md current,** including its HTTP API, CLI and MCP tables, when an endpoint, command or tool is added or changed.
 - **DECISIONS.md is append-only.** New rows go at the end, numbered in sequence, under a dated heading, with a reason. To reverse a decision, add a new row saying what it replaces and mark the old row "Superseded by #N". Don't delete old rows.
 - **Claims rest on the architecture.** Don't claim what evals "prove", compliance, or anything the design doesn't enforce in code.
 - **Seed memory is eval ground truth.** Changing a runbook or past incident can change eval results, so update the retrieval ground-truth table in ARCHITECTURE.md in the same change. Adversarial content never goes in `data/runbooks/` or `data/incidents/`; it belongs in scenario fixtures.
