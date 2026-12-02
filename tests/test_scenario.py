@@ -80,6 +80,7 @@ def test_every_scenario_loads_and_scripts_only_tools_or_proposals_it_names(path:
     proposal = scenario.scripted_diagnosis().proposed_action
 
     assert scenario.id == path.stem
+    assert all(None not in call.args.values() for call in scenario.script.calls)
     assert (
         scenario.expected.action is None
         or scenario.expected.action.problem(scenario.service) is None

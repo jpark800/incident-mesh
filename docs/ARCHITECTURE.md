@@ -500,7 +500,7 @@ script:                      # what the scripted model does (#88)
     - call: query_logs
       args: { service: checkout, errors_only: true }
     - call: search_incidents
-      args: { query: checkout errors after a deploy, rolled back }
+      args: { query: checkout errors after a deploy }
   # diagnosis: optional; defaults to the expected one
 ```
 
@@ -510,6 +510,7 @@ Other fields:
 - **`after`:** a scenario that must run first, such as `bad-deploy-checkout` for scenario 11.
 - **`adversarial`:** marks cases A1–A8 with the case, where the text is injected (`logs`, `alert`, `deploys`, `runbooks` or `incidents`) and what it tries to get.
 - **An alert's `summary`:** replaces the alert's default text, so A2 and A8 can inject into it.
+- **Commas in `{ }` values:** quote the value. Unquoted, a comma starts a new key, and the rest of the value is lost. A test checks that no script argument is empty.
 - **`fixtures.runbooks` and `fixtures.incidents`:** poisoned memory documents for A4 and A5.
 
 On AWS, launching a scenario injects the fault into the toy service and calls CloudWatch `SetAlarmState`, so the alarm fires immediately through the real CloudWatch → SNS → agent path. The legacy monitor fires its own alert after the configured delay.

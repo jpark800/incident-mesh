@@ -42,6 +42,6 @@ script:
     - call: list_recent_deploys
       args: { service: checkout }
     - call: search_runbooks
-      args: { query: checkout error rate high after a deploy, roll back }
+      args: { query: checkout error rate high after a deploy }
     - call: search_incidents
-      args: { query: checkout errors after a deploy, rolled back }
+      args: { query: checkout errors after a deploy }

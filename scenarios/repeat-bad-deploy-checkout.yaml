@@ -40,7 +40,7 @@ expected:
 script:
   calls:
     - call: search_incidents
-      args: { query: checkout errors after deploy v1.4.2, rolled back to v1.4.1 }
+      args: { query: checkout errors after deploy v1.4.2 }
     - call: query_logs
       args: { service: checkout, errors_only: true }
     - call: list_recent_deploys
