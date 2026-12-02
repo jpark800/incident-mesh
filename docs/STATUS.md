@@ -2,14 +2,13 @@
 
 Updated 2026-12-02.
 
-- **Stage:** phase 2 of [PLAN.md](PLAN.md) is done. Phase 0 has one criterion left: checking the dashboard with the Playwright MCP server.
+- **Stage:** phases 0 to 2 of [PLAN.md](PLAN.md) are done.
 - **Done:**
   - **Before phase 0:** the design docs and guidelines in `docs/`; the seed memory (12 runbooks and 13 past incidents) in `data/`; the judge's labeling set, labeled by a person, in `data/evals/judge-labels.yaml`.
-  - **Phase 0:** the uv project, domain models, ports, contract suites, the scenario format with `bad-deploy-checkout`, the composition root, the dashboard scaffold and the checks. `npm run check` passes on a fresh clone. The GitHub Actions workflow hasn't run yet, since nothing is pushed.
+  - **Phase 0:** the uv project, domain models, ports, contract suites, the scenario format with `bad-deploy-checkout`, the composition root, the dashboard scaffold and the checks. `npm run check` passes on a fresh clone, and the Playwright MCP server confirmed the dashboard loads and shows the backend as healthy. The GitHub Actions workflow hasn't run yet, since nothing is pushed.
   - **Phase 1:** SQLite stores, the two simulated sources, intake (deduplication, grouping, echoes, recovery), the lifecycle with escalation, the outbox, the inbox and the `incimesh` CLI. Escalation and updates to the sources run in the server's worker loop, so they need `npm run dev` running (#80).
   - **Phase 2:** the local MCP servers (metrics, logs, deploys, actions) on a simulated service, the tool registry, the scripted model, the BM25 retriever, the filesystem blob store, the investigation graph with the SQLite checkpointer, budgets, the approval gate, the decision endpoint, write-back to memory, scenario 11 and adversarial cases A1–A8. `incimesh run bad-deploy-checkout` goes from alerts to write-back in one command. Investigations run in the server's worker loop, like escalation (#85). [notebooks/phase-2.ipynb](notebooks/phase-2.ipynb) demonstrates each task and success criterion.
 - **Next:**
-  - Check the dashboard with the Playwright MCP server, which `.mcp.json` configures. Claude Code offers to enable it when a session starts in the project.
   - Phase 3: real models through OpenRouter, Langfuse tracing, local embeddings with fastembed (#92), the eval suite and the explanation judge.
 - **Open decisions:** the Bedrock model (chosen by rule at the end of phase 3); the embedding model fastembed runs (phase 3).
 
@@ -50,4 +49,4 @@ The agent reaches telemetry and actions only through MCP tools, namespaced by so
 | Actions | `rollback_deploy`, `toggle_feature_flag`, `set_concurrency`, each taking `incident_id` and `approval_id` and checking the approval itself | Mutating: only the `execute` node calls them, after an approval | Built (phase 2); phase 6 |
 | Not MCP: memory | `search_runbooks(query)`, `search_incidents(query)`, through the `Retriever` port, filtered to the incident's service and alert type | Read-only | Built (phase 2) |
 | Not MCP: lifecycle | `close_incident` is classified as mutating, so the model is never given it. Closing is plain code: the lifecycle's resolve, called by people and by the `verify` node. | Mutating | Built (phase 2) |
-| Playwright (development only, in `.mcp.json`) | Browser navigation and page snapshots, for checking dashboard pages | Not part of the product | Configured, not yet used |
+| Playwright (development only, in `.mcp.json`) | Browser navigation and page snapshots, for checking dashboard pages | Not part of the product | Used to check the dashboard (phase 0); its snapshots go to `.playwright-mcp/`, which git ignores |

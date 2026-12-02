@@ -18,6 +18,7 @@ dist/
 coverage/
 playwright-report/
 test-results/
+.playwright-mcp/
 
 # Local runtime data
 .incimesh/

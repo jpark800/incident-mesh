@@ -52,7 +52,7 @@ A repository where the core cannot depend on adapters and every interface has a 
 - [x] `git check-ignore .env` shows that `.env` is ignored.
 - [x] Adding an import of an adapter to the core makes `npm run check` fail.
 - [x] A commit with a formatting error is rejected by the pre-commit hook.
-- [ ] `npm run dev` starts the backend and the dashboard: the health endpoint answers, and the page loads when checked with the Playwright MCP server.
+- [x] `npm run dev` starts the backend and the dashboard: the health endpoint answers, and the page loads when checked with the Playwright MCP server.
 - [x] A test loads and validates the first scenario, `bad-deploy-checkout`.
 
 ## Phase 1: Incident lifecycle, no AI
