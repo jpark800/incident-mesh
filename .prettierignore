@@ -14,3 +14,4 @@ test-results
 *.md
 *.yaml
 *.yml
+.claude/settings.local.json
