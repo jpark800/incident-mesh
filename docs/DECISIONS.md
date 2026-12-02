@@ -192,3 +192,9 @@ Key feedback and decisions that shaped IncidentMesh, in the order they were made
 | # | Decision | Why |
 | :--- | :--- | :--- |
 | 91 | `incimesh/core/investigation.py` keeps four line-level `# pyright: ignore[...]` comments where it calls LangGraph: the `langgraph.graph` import, `add_node`, `compile` and `invoke`. Strict pyright stays on for the rest of `incimesh`. | LangGraph's annotations leave some generics unknown under strict mode. Line-level ignores keep the exception to those four calls, where local stubs would need maintaining and relaxing the rule for `langgraph` would hide more. |
+
+## 2026-12-02: Local embeddings for the model comparison
+
+| # | Decision | Why |
+| :--- | :--- | :--- |
+| 92 | Local embedding retrieval uses fastembed, which runs ONNX models on the CPU. It is an optional dependency group, so `uv sync`, `npm run check` and CI don't install it, and BM25 stays the local default. Its adapter implements LangChain's `Embeddings` interface behind the `Retriever` port. The contract suite runs against it with a stub embedding model, so tests download and run no model. Phase 3's model comparison runs on it and records the retriever in each run; one model also runs the suite on BM25, to measure the difference. The embedding model is chosen and pinned in phase 3. | The chosen Bedrock model will run with embedding search, so comparing models on BM25 would measure a different setup. BM25 also penalizes a model whose query wording differs from the documents' (see BM25's known limitation in ARCHITECTURE.md). Of the options checked on 2026-12-02 for Python 3.12: fastembed adds 19 packages and 174 MB on macOS, with no `torch` or CUDA. sentence-transformers adds 28 packages and 680 MB on macOS, and on Linux PyPI's `torch` brings 3.3 GB of CUDA libraries. model2vec is lighter, but its static embeddings are further from Bedrock's. Ollama needs a separate install. |

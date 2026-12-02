@@ -10,8 +10,8 @@ Updated 2026-12-02.
   - **Phase 2:** the local MCP servers (metrics, logs, deploys, actions) on a simulated service, the tool registry, the scripted model, the BM25 retriever, the filesystem blob store, the investigation graph with the SQLite checkpointer, budgets, the approval gate, the decision endpoint, write-back to memory, scenario 11 and adversarial cases A1–A8. `incimesh run bad-deploy-checkout` goes from alerts to write-back in one command. Investigations run in the server's worker loop, like escalation (#85). [notebooks/phase-2.ipynb](notebooks/phase-2.ipynb) demonstrates each task and success criterion.
 - **Next:**
   - Check the dashboard with the Playwright MCP server, which `.mcp.json` configures. Claude Code offers to enable it when a session starts in the project.
-  - Phase 3: real models through OpenRouter, Langfuse tracing, the eval suite and the explanation judge.
-- **Open decisions:** the Bedrock model (chosen by rule at the end of phase 3).
+  - Phase 3: real models through OpenRouter, Langfuse tracing, local embeddings with fastembed (#92), the eval suite and the explanation judge.
+- **Open decisions:** the Bedrock model (chosen by rule at the end of phase 3); the embedding model fastembed runs (phase 3).
 
 ## HTTP API
 

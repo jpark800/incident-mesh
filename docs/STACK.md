@@ -31,7 +31,7 @@ Used by both reference implementations.
 | Agent hosting | One Python process | AgentCore Runtime (#12) |
 | Other compute | Same process | Lambda for intake, API, decisions, action adapters and tools |
 | Model | Scripted fake model (default), scripted in the scenario file (#88); Ollama (optional) | A Bedrock model chosen after the model comparison (#59); OpenRouter or other endpoints where policy allows (#20, #31) |
-| Retrieval | BM25, written in-house (default) (#40, #83); local embedding model (selectable) | Bedrock embeddings + S3 Vectors (#21) |
+| Retrieval | BM25, written in-house (default) (#40, #83); embeddings with fastembed, selectable and used by the phase 3 model comparison, in an optional dependency group (#92) | Bedrock embeddings + S3 Vectors (#21) |
 | Workflow checkpoints | SQLite (`langgraph-checkpoint-sqlite`) | DynamoDB via `DynamoDBSaver` (`langgraph-checkpoint-aws`), S3 offload for large checkpoints (#17) |
 | Event log, approvals, outbox, settings | SQLite | DynamoDB |
 | Large tool outputs | Local filesystem | S3 |
@@ -99,7 +99,7 @@ Used by both reference implementations.
 ## To decide
 
 - The model the AWS reference runs on Bedrock, chosen from the model comparison (PLAN.md phase 3).
-- The local embedding model.
+- Which embedding model fastembed runs, chosen in phase 3 (#92).
 
 ## Considered and not used
 

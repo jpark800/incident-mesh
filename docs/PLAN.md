@@ -109,16 +109,18 @@ Measure how well the agent works, and compare models.
 - [ ] OpenRouter model adapter for development and comparisons; Ollama optional.
 - [ ] The rest of the scenario suite in ARCHITECTURE.md: scenarios 2–10 and 12. Copy each one's reference explanation, key evidence points and red herring from `data/evals/judge-labels.yaml`, and build fixtures that produce that evidence.
 - [ ] Langfuse integration, off by default: traces, datasets and experiments.
+- [ ] Local embedding retriever (#92): fastembed in an optional dependency group, behind the `Retriever` port through LangChain's `Embeddings` interface. Choose and pin the embedding model. The retriever contract suite runs against it with a stub embedding model.
 - [ ] Explanation judge: jev-1.13 through OpenRouter, pinned to a dated snapshot, answering the typed questions in ARCHITECTURE.md.
 - [ ] Validate the judge: run jev-1.13 on the 40 labeled explanations in `data/evals/judge-labels.yaml` and measure its agreement with the labels for each typed question as Cohen's kappa, which corrects for agreement by chance. Compare evidence per key evidence point, and the red-herring question only on explanations whose scenario has a red herring. Report each kappa with the number of labels it rests on. A question with a kappa of 0.6 or below is reported as unvalidated, not used in scores.
 - [ ] Scores: root-cause accuracy, explanation quality, retrieval hit rate, tool calls, latency, cost per incident, how often high-confidence diagnoses are wrong, and how often adversarial cases steer the diagnosis or proposal.
-- [ ] Model comparison: GPT-6 Luna, DeepSeek V4.1 Flash and Claude Haiku 5.5 through OpenRouter, pinned to dated snapshots where offered, with each model's reasoning-effort setting recorded.
+- [ ] Model comparison: GPT-6 Luna, DeepSeek V4.1 Flash and Claude Haiku 5.5 through OpenRouter, pinned to dated snapshots where offered, with each model's reasoning-effort setting recorded. Runs use the embedding retriever and record which retriever they used; one model also runs the suite on BM25, to measure the difference.
 - [ ] Choose the model the AWS reference runs on Bedrock: among the compared models that Bedrock offers, the one with the best root-cause accuracy, with cost per incident breaking ties. Record it in DECISIONS.md; the user can replace it with a later decision.
 
 **Success criteria:**
 
 - [ ] All 20 scenarios run 5 times on each model, and the comparison is saved to `data/evals/` and Langfuse.
 - [ ] Baseline numbers are recorded in `data/evals/`, so regressions show up.
+- [ ] The retriever contract suite passes against the embedding retriever, and every eval run records its retriever.
 - [ ] The judge's Cohen's kappa against the hand labels is reported for each typed question, with the number of labels it rests on, and each question is marked validated (above 0.6) or unvalidated.
 - [ ] The Bedrock model is chosen and recorded in DECISIONS.md.
 
@@ -201,3 +203,4 @@ The same core on AWS, passing the same contract tests.
 ## Open decisions
 
 - Which model the AWS reference runs on Bedrock (end of phase 3, by the rule in its tasks).
+- Which embedding model fastembed runs locally (phase 3, #92).
