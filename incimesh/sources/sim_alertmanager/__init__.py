@@ -46,8 +46,13 @@ class SimAlertmanager(SimSource):
                         "alertname": name,
                         "service": service,
                         "alert_type": METRIC_ALERT_TYPES[alert.metric],
+                        "metric": alert.metric,
                     },
-                    "annotations": {"summary": f"{service} {alert.metric} above {alert.threshold}"},
+                    "annotations": {
+                        "summary": alert.summary
+                        or f"{service} {alert.metric} above {alert.threshold}",
+                        "threshold": alert.threshold,
+                    },
                     "startsAt": starts_at,
                     "endsAt": at.isoformat() if status == "resolved" else None,
                 }
@@ -65,6 +70,8 @@ class SimAlertmanager(SimSource):
                     "alert_type": alert["labels"]["alert_type"],
                     "summary": alert["annotations"]["summary"],
                     "fired_at": alert["endsAt"] or alert["startsAt"],
+                    "metric": alert["labels"]["metric"],
+                    "threshold": alert["annotations"]["threshold"],
                 }
             )
             for alert in payload["alerts"]

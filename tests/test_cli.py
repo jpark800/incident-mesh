@@ -43,8 +43,9 @@ def test_show_lists_owner_alerts_and_timeline(capsys: pytest.CaptureFixture[str]
     lines = run(capsys, "show", incident)
 
     assert "Owner: payments (https://oncall.example.internal/teams/payments)" in lines
-    assert lines[3] == "Alerts:" and lines[4].startswith("  alertmanager ")
-    assert lines[5] == "  legacy-monitor chk-checkout-http-5xx: firing"
+    assert lines[3:5] == ["Investigation: not started", "Proposed action: none"]
+    assert lines[5] == "Alerts:" and lines[6].startswith("  alertmanager ")
+    assert lines[7] == "  legacy-monitor chk-checkout-http-5xx: firing"
     assert any("paged nobody on the roster" in line for line in lines)
     assert lines[-1].endswith("acknowledged by ana")
 
@@ -54,7 +55,7 @@ def test_show_reports_the_last_action_on_each_source(
 ):
     incident = fire(capsys)
     run(capsys, "resolve", incident)
-    build(Config(data_dir=tmp_path)).tick()
+    build(Config(data_dir=tmp_path, investigation_workers=0)).tick()
 
     lines = run(capsys, "show", incident)
 
@@ -87,3 +88,47 @@ def test_a_scenario_can_be_given_by_path(capsys: pytest.CaptureFixture[str]):
     lines = run(capsys, "fire", str(ROOT / "scenarios/bad-deploy-checkout.yaml"), "--no-wait")
 
     assert len(lines) == 2
+
+
+def test_run_takes_a_scenario_from_alerts_to_write_back(capsys: pytest.CaptureFixture[str]):
+    run(capsys, "roster", "Ana", "Ben")
+
+    lines = run(capsys, "run", "bad-deploy-checkout")
+
+    assert "Ana approves rollback_deploy(service=checkout, to_version=v1.4.1)" in lines
+    assert "Service: checkout  State: closed" in lines
+    assert "Investigation: done" in lines
+    timeline = "\n".join(lines[lines.index("Timeline:") :])
+    for step in (
+        "called alertmanager.query_logs",
+        "diagnosis: bad_deploy, high confidence",
+        "rollback_deploy approved by Ana",
+        "rollback_deploy: succeeded",
+        "recovery verified",
+        "written back by incimesh",
+    ):
+        assert step in timeline
+
+
+def test_run_needs_someone_to_approve(capsys: pytest.CaptureFixture[str]):
+    with pytest.raises(SystemExit, match="the roster is empty"):
+        main(["run", "bad-deploy-checkout"])
+
+
+def test_approve_approves_the_proposed_action(capsys: pytest.CaptureFixture[str], tmp_path: Path):
+    run(capsys, "roster", "Ana")
+    incident = fire(capsys)
+    with pytest.raises(SystemExit, match="no action awaiting a decision"):
+        main(["approve", incident, "--as", "Ana"])
+    build(Config(data_dir=tmp_path, investigation_workers=0)).tick()
+
+    with pytest.raises(SystemExit, match="doesn't allow Mallory"):
+        main(["approve", incident, "--as", "Mallory"])
+    [line] = run(capsys, "approve", incident, "--as", "Ana")
+
+    assert line.startswith(
+        f"{incident}: Ana approved rollback_deploy(service=checkout, to_version=v1.4.1) (apr-"
+    )
+    shown = run(capsys, "show", incident)
+    assert "Investigation: running" in shown
+    assert "Service: checkout  State: acknowledged" in shown

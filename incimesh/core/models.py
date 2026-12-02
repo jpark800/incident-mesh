@@ -7,7 +7,7 @@ from datetime import UTC, datetime, timedelta
 from typing import Any, Literal, Self
 
 import yaml
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 
 AlertType = Literal["error_rate", "latency", "saturation"]
 RootCause = Literal[
@@ -75,6 +75,10 @@ class AlertEvent(Model):
     alert_type: AlertType
     summary: str
     fired_at: datetime
+    metric: str | None = None
+    """The metric the alert watches, when the source reports one."""
+    threshold: float | None = None
+    """The value above which the alert fires."""
     payload_ref: str | None = None
 
 
@@ -108,6 +112,52 @@ class AlertActionResult(Model):
     at: datetime
 
 
+class ProposedAction(Model):
+    name: ActionName
+    params: dict[str, ParamValue]
+
+    def params_hash(self) -> str:
+        canonical = json.dumps(self.params, sort_keys=True, separators=(",", ":"))
+        return hashlib.sha256(canonical.encode()).hexdigest()
+
+    def problem(self, service: str) -> str | None:
+        """Why the action can't be proposed for an incident on `service`, or None if it can."""
+        try:
+            params = ACTION_PARAMS[self.name].model_validate(self.params, strict=True)
+        except ValidationError as error:
+            problems = "; ".join(
+                f"{'.'.join(map(str, e['loc']))}: {e['msg'].lower()}" for e in error.errors()
+            )
+            return f"invalid parameters for {self.name}: {problems}"
+        if params.service != service:
+            return f"{self.name} targets {params.service}, not {service}"
+        return None
+
+
+class ActionParams(Model):
+    service: str
+
+
+class RollbackParams(ActionParams):
+    to_version: str
+
+
+class FlagParams(ActionParams):
+    flag: str
+    enabled: bool
+
+
+class ConcurrencyParams(ActionParams):
+    limit: int
+
+
+ACTION_PARAMS: dict[ActionName, type[ActionParams]] = {
+    "rollback_deploy": RollbackParams,
+    "toggle_feature_flag": FlagParams,
+    "set_concurrency": ConcurrencyParams,
+}
+
+
 class Owner(Model):
     team: str
     rotation: str | None = None
@@ -119,6 +169,8 @@ class AlertRef(Model):
     status: AlertStatus
     sequence: int = 0
     """The sequence number of the last AlertAction emitted for this source alert."""
+    metric: str | None = None
+    threshold: float | None = None
 
     def is_for(self, source: str, source_alert_id: str) -> bool:
         return (self.source, self.source_alert_id) == (source, source_alert_id)
@@ -136,6 +188,8 @@ class Incident(Model):
     owner: Owner | None = None
     escalation_level: int = 0
     """The roster position paged last; past the end of the roster, everyone is paged."""
+    proposed_action: ProposedAction | None = None
+    """The action the latest diagnosis proposes, which an approval is bound to."""
     version: int = 1
 
 
@@ -148,18 +202,9 @@ class IncidentEvent(Model):
     data: dict[str, Any] = Field(default_factory=dict)
 
 
-class ProposedAction(Model):
-    name: ActionName
-    params: dict[str, ParamValue]
-
-    def params_hash(self) -> str:
-        canonical = json.dumps(self.params, sort_keys=True, separators=(",", ":"))
-        return hashlib.sha256(canonical.encode()).hexdigest()
-
-
 class EvidenceRef(Model):
-    tool: str
     summary: str
+    tool: str | None = None
     blob_ref: str | None = None
 
 
@@ -231,3 +276,9 @@ class Resolution(Model):
     def from_markdown(cls, text: str) -> Self:
         _, frontmatter, body = text.split("---\n", 2)
         return cls.model_validate({**yaml.safe_load(frontmatter), "body": body.strip()})
+
+    def to_markdown(self) -> str:
+        """Frontmatter values are written as JSON, which YAML reads as it is."""
+        fields = self.model_dump(mode="json", exclude={"body"})
+        frontmatter = "".join(f"{key}: {json.dumps(value)}\n" for key, value in fields.items())
+        return f"---\n{frontmatter}---\n\n{self.body}\n"

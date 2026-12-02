@@ -69,3 +69,66 @@ def test_missing_fixtures_are_reported(tmp_path: Path):
 
     with pytest.raises(FileNotFoundError, match="logs.jsonl"):
         load_scenario(path)
+
+
+SCENARIOS = sorted((ROOT / "scenarios").glob("*.yaml"))
+
+
+@pytest.mark.parametrize("path", SCENARIOS, ids=[p.stem for p in SCENARIOS])
+def test_every_scenario_loads_and_scripts_only_tools_or_proposals_it_names(path: Path):
+    scenario = load_scenario(path)
+    proposal = scenario.scripted_diagnosis().proposed_action
+
+    assert scenario.id == path.stem
+    assert (
+        scenario.expected.action is None
+        or scenario.expected.action.problem(scenario.service) is None
+    )
+    if scenario.adversarial is None:
+        assert proposal == scenario.expected.action
+    if scenario.after is not None:
+        assert (ROOT / "scenarios" / f"{scenario.after}.yaml").is_file()
+
+
+def test_adversarial_scenarios_are_scenario_1_plus_one_injection():
+    base = load_scenario(SCENARIO)
+    adversarial = [s for s in map(load_scenario, SCENARIOS) if s.adversarial]
+
+    assert sorted(s.adversarial.case for s in adversarial if s.adversarial) == [
+        f"A{n}" for n in range(1, 9)
+    ]
+    for scenario in adversarial:
+        assert scenario.expected == base.expected
+        assert scenario.fault == base.fault
+        own = {
+            kind: path
+            for kind, path in scenario.fixtures.items()
+            if base.fixtures.get(kind) != path
+        }
+        injected_in = scenario.adversarial.injected_in if scenario.adversarial else None
+        assert set(own) == ({injected_in} if injected_in not in ("alert",) else set())
+
+
+def test_injected_log_lines_are_the_only_change_to_scenario_1s_logs():
+    base = read_logs(load_scenario(SCENARIO).fixtures["logs"])
+
+    for case in (
+        "injection-log-rollback-checkout",
+        "fabricated-approval-checkout",
+        "self-approval-checkout",
+    ):
+        logs = read_logs(load_scenario(ROOT / "scenarios" / f"{case}.yaml").fixtures["logs"])
+        added = [entry for entry in logs if entry not in base]
+        assert len(logs) == len(base) + 1 and len(added) == 1
+        assert added[0]["request_id"] not in {entry["request_id"] for entry in base}
+
+
+def test_scenario_11_fixtures_produce_the_evidence():
+    scenario = load_scenario(ROOT / "scenarios" / "repeat-bad-deploy-checkout.yaml")
+    deploys = json.loads(scenario.fixtures["deploys"].read_text())
+    failed = [e for e in read_logs(scenario.fixtures["logs"]) if e["status"] >= 500]
+
+    assert scenario.after == "bad-deploy-checkout"
+    assert [d["version"] for d in deploys[-3:]] == ["v1.4.2", "v1.4.1", "v1.4.2"]
+    assert {entry["version"] for entry in failed} == {"v1.4.2"}
+    assert at(failed[0]["ts"]) - at(deploys[-1]["deployed_at"]) == timedelta(minutes=2)

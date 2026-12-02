@@ -36,7 +36,10 @@ class SimLegacyMonitor(SimSource):
             raise ValueError("a legacy monitor alert names a check")
         check_id = f"chk-{alert.check}"
         self.system.remember(check_id, {"check": alert.check, "service": service})
-        return self._notification(check_id, alert.check, service, status, at)
+        notification = self._notification(check_id, alert.check, service, status, at)
+        if alert.summary and status == "firing":
+            notification["message"] = alert.summary
+        return notification
 
     def to_events(self, payload: Mapping[str, Any]) -> list[AlertEvent]:
         kind = next(

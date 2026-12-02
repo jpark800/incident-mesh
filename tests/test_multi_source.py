@@ -16,7 +16,9 @@ ANA = Actor(type="human", id="ana")
 
 @pytest.fixture
 def runtime(tmp_path: Path) -> Runtime:
-    config = Config(sources_file=ROOT / "config/local/sources.yaml", data_dir=tmp_path)
+    config = Config(
+        sources_file=ROOT / "config/local/sources.yaml", data_dir=tmp_path, investigation_workers=0
+    )
     return build(config, clock=lambda: NOW)
 
 
@@ -71,12 +73,12 @@ def test_resolving_updates_each_source_and_ignores_the_echo(runtime: Runtime):
         ("alertmanager", "resolve", "not_supported"),
         ("legacy-monitor", "resolve", "applied"),
     ]
-    events = runtime.store.events(incident.id)
-    assert [e.type for e in events][-3:] == [
-        "alert_action_result",
-        "alert_echo",
-        "alert_action_result",
+    delivery = [
+        e.type
+        for e in runtime.store.events(incident.id)
+        if e.type in ("alert_action_result", "alert_echo")
     ]
+    assert delivery == ["alert_action_result", "alert_echo", "alert_action_result"]
     assert len(runtime.store.list_incidents()) == 1
     stored = runtime.store.get_incident(incident.id)
     assert stored is not None and stored.state == "closed"

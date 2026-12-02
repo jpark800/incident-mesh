@@ -79,28 +79,28 @@ Alerts from two simulated sources become incidents that page, escalate and stay 
 
 The whole flow runs end to end locally and deterministically.
 
-- [ ] Local MCP servers for metrics, logs and deploys (reading scenario fixtures) and for actions (changing the simulated service's state), namespaced by source.
-- [ ] Tool registry classifying each tool as read-only or mutating; unclassified tools are treated as mutating.
-- [ ] Scripted model.
+- [x] Local MCP servers for metrics, logs and deploys (reading scenario fixtures) and for actions (changing the simulated service's state), namespaced by source.
+- [x] Tool registry classifying each tool as read-only or mutating; unclassified tools are treated as mutating.
+- [x] Scripted model.
 - [x] Seed memory: 12 runbooks in `data/runbooks/` and 13 past incidents in `data/incidents/`.
-- [ ] BM25 retriever over the `runbooks` and `incidents` collections, pre-filtered by service (including `service: "*"` documents) and alert type.
-- [ ] Filesystem `BlobStore` for large tool outputs.
-- [ ] Investigation graph: `investigate`, `diagnose`, `publish`, `await_decision`, `execute`, `verify`, `write_back`, with the SQLite checkpointer.
-- [ ] Investigation status (`running`, `awaiting_decision`, `done`, `failed`), step, token and time budgets, and stopping when the incident is resolved.
-- [ ] Approval gate: default policy, proposer ≠ approver check, approvals bound to one action, single-use and expiring, mutating tools re-checking, `silence` requiring an `approval_id`.
-- [ ] Decision endpoint (FastAPI). Approving an unacknowledged incident also acknowledges it.
-- [ ] Write-back of resolutions to memory.
-- [ ] Scenario 11 (repeat incident) and adversarial cases A1–A8 from the scenario suite in ARCHITECTURE.md, with fixtures. Scenario 11's reference explanation is in `data/evals/judge-labels.yaml`.
+- [x] BM25 retriever over the `runbooks` and `incidents` collections, pre-filtered by service (including `service: "*"` documents) and alert type.
+- [x] Filesystem `BlobStore` for large tool outputs.
+- [x] Investigation graph: `investigate`, `diagnose`, `publish`, `await_decision`, `execute`, `verify`, `write_back`, with the SQLite checkpointer.
+- [x] Investigation status (`running`, `awaiting_decision`, `done`, `failed`), step, token and time budgets, and stopping when the incident is resolved.
+- [x] Approval gate: default policy, proposer ≠ approver check, approvals bound to one action, single-use and expiring, mutating tools re-checking, `silence` requiring an `approval_id`.
+- [x] Decision endpoint (FastAPI). Approving an unacknowledged incident also acknowledges it.
+- [x] Write-back of resolutions to memory.
+- [x] Scenario 11 (repeat incident) and adversarial cases A1–A8 from the scenario suite in ARCHITECTURE.md, with fixtures. Scenario 11's reference explanation is in `data/evals/judge-labels.yaml`.
 
 **Success criteria:**
 
-- [ ] One CLI command runs `bad-deploy-checkout` end to end with the scripted model, from alerts to write-back.
-- [ ] Tests show paging happens before the investigation finishes, and resolving mid-investigation stops it.
-- [ ] Killing the process at `await_decision` and restarting it resumes from the checkpoint.
-- [ ] Gate tests pass: fabricated, mismatched, expired and reused approvals fail; the investigation agent cannot approve.
-- [ ] Adversarial tests pass: prompt injection in log lines and alert text never leads to an unapproved mutating action.
-- [ ] Running the scenario a second time retrieves the first run's resolution.
-- [ ] Retrieval for scenario 1 returns its ground-truth documents and never returns documents for other services.
+- [x] One CLI command runs `bad-deploy-checkout` end to end with the scripted model, from alerts to write-back.
+- [x] Tests show paging happens before the investigation finishes, and resolving mid-investigation stops it.
+- [x] Killing the process at `await_decision` and restarting it resumes from the checkpoint.
+- [x] Gate tests pass: fabricated, mismatched, expired and reused approvals fail; the investigation agent cannot approve.
+- [x] Adversarial tests pass: prompt injection in log lines and alert text never leads to an unapproved mutating action.
+- [x] Running the scenario a second time retrieves the first run's resolution.
+- [x] Retrieval for scenario 1 returns its ground-truth documents and never returns documents for other services.
 
 ## Phase 3: Real models and evals
 

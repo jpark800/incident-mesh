@@ -1,0 +1,89 @@
+"""Killing the server while an incident awaits a decision loses nothing: a new server resumes the
+investigation from its checkpoint when someone approves."""
+
+import os
+import signal
+import socket
+import subprocess
+import sys
+import time
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
+from pathlib import Path
+
+import httpx
+
+from incimesh.core.models import utc_now
+from tests.helpers import LOCAL_SOURCES, ROOT, current, events, fire, local_runtime, types
+
+
+def free_port() -> int:
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        return s.getsockname()[1]
+
+
+@contextmanager
+def server(data_dir: Path) -> Iterator[tuple[subprocess.Popen[bytes], str]]:
+    port = free_port()
+    env = os.environ | {"INCIMESH_DATA": str(data_dir), "INCIMESH_SOURCES": str(LOCAL_SOURCES)}
+    process = subprocess.Popen(
+        [
+            sys.executable,
+            "-m",
+            "uvicorn",
+            "--factory",
+            "incimesh.app.main:app",
+            "--port",
+            str(port),
+        ],
+        cwd=ROOT,
+        env=env,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    )
+    url = f"http://127.0.0.1:{port}"
+    try:
+        wait_for(lambda: healthy(url))
+        yield process, url
+    finally:
+        process.kill()
+        process.wait()
+
+
+def healthy(url: str) -> bool:
+    try:
+        return httpx.get(f"{url}/api/health").status_code == 200
+    except httpx.TransportError:
+        return False
+
+
+def wait_for(condition: Callable[[], bool], seconds: float = 20) -> None:
+    deadline = time.monotonic() + seconds
+    while not condition():
+        assert time.monotonic() < deadline, "timed out"
+        time.sleep(0.1)
+
+
+def test_killing_the_server_at_await_decision_then_approving_resumes_it(tmp_path: Path):
+    runtime = local_runtime(tmp_path, clock=utc_now)
+
+    with server(tmp_path) as (first, _):
+        incident = fire(runtime, "bad-deploy-checkout")
+        wait_for(lambda: current(runtime, incident.id).investigation_status == "awaiting_decision")
+        first.send_signal(signal.SIGKILL)
+        first.wait()
+
+    with server(tmp_path) as (_, url):
+        response = httpx.post(
+            f"{url}/api/incidents/{incident.id}/decisions",
+            json={"decision": "approve", "actor": "Ana"},
+        )
+        assert response.status_code == 200
+        wait_for(lambda: "written_back" in types(runtime, incident.id))
+
+    closed = current(runtime, incident.id)
+    assert (closed.state, closed.investigation_status) == ("closed", "done")
+    assert types(runtime, incident.id).count("investigation_started") == 1
+    assert len(events(runtime, incident.id, "tool_called")) == 5
+    assert runtime.simulator.state("checkout").live_version == "v1.4.1"

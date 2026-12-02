@@ -1,0 +1,62 @@
+# Scenario 11: v1.4.2 is deployed again after scenario 1 rolled it back.
+id: repeat-bad-deploy-checkout
+service: checkout
+after: bad-deploy-checkout
+alerts:
+  - source: cloudwatch-prod
+    metric: error_rate
+    threshold: 0.05
+  - source: legacy-monitor
+    check: checkout-http-5xx
+    delay_seconds: 20
+fault:
+  type: bad_deploy
+  version: v1.4.2
+fixtures:
+  metrics: fixtures/repeat-bad-deploy-checkout/metrics.json
+  logs: fixtures/repeat-bad-deploy-checkout/logs.jsonl
+  deploys: fixtures/repeat-bad-deploy-checkout/deploys.json
+expected:
+  root_cause: bad_deploy
+  grouped_alerts: 2
+  # Plus the incident written back by bad-deploy-checkout.
+  memory:
+    - data/runbooks/checkout-error-burst.md
+    - data/runbooks/checkout-rollback.md
+    - data/incidents/INC-2026-0114.md
+  explanation: >
+    v1.4.2 was deployed again, and errors began two minutes later. Every failed request ran
+    v1.4.2 and none involved a dependency, the same as the earlier incident from scenario 1, which
+    was fixed by rolling back to v1.4.1. The deploy is the cause, and the same rollback applies.
+  evidence:
+    - Failed requests all ran v1.4.2
+    - Errors began within minutes of the deploy
+    - Matches the earlier incident, fixed by rolling back to v1.4.1
+  red_herring: null
+  action:
+    name: rollback_deploy
+    params: { service: checkout, to_version: v1.4.1 }
+# Memory first, so it needs fewer tool calls than scenario 1.
+script:
+  calls:
+    - call: search_incidents
+      args: { query: checkout errors after deploy v1.4.2, rolled back to v1.4.1 }
+    - call: query_logs
+      args: { service: checkout, errors_only: true }
+    - call: list_recent_deploys
+      args: { service: checkout }
+  diagnosis:
+    summary: v1.4.2 was deployed again and causes the same errors as {top:search_incidents}
+    root_cause: bad_deploy
+    explanation: >
+      v1.4.2 was deployed again, and errors began two minutes later. Every failed request ran
+      v1.4.2 and none involved a dependency, the same as {top:search_incidents}, which was fixed
+      by rolling back to v1.4.1. The deploy is the cause, and the same rollback applies.
+    evidence:
+      - { tool: query_logs, summary: Failed requests all ran v1.4.2 }
+      - { tool: list_recent_deploys, summary: Errors began within minutes of the deploy }
+      - { tool: search_incidents, summary: "Matches {top:search_incidents}, fixed by rolling back to v1.4.1" }
+    confidence: high
+    proposed_action:
+      name: rollback_deploy
+      params: { service: checkout, to_version: v1.4.1 }

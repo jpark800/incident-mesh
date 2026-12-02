@@ -1,0 +1,142 @@
+"""The simulated service: the local stand-in for the toy service and its telemetry.
+
+Firing a scenario starts it on the scenario's fixtures. Metrics, logs and deploys come from them,
+and actions change the service's state. Once an action fixes the scenario's fault, its metrics
+return to their level before the fault. The state is kept in `sim.db`, so every process sees it.
+"""
+
+import json
+from datetime import datetime, timedelta
+from typing import Any
+
+from incimesh.adapters.local.sqlite import Database
+from incimesh.core.models import Model
+from incimesh.core.scenario import FixtureKind, Scenario
+
+SERVICE_SCHEMA = """
+CREATE TABLE IF NOT EXISTS sim_services (service TEXT PRIMARY KEY, state TEXT NOT NULL);
+"""
+
+
+class ServiceState(Model):
+    scenario: Scenario
+    live_version: str | None
+    flags: dict[str, bool] = {}
+    concurrency: int | None = None
+    rollbacks: tuple[dict[str, str], ...] = ()
+
+
+class Simulator:
+    def __init__(self, database: Database):
+        self.db = database
+
+    def start(self, scenario: Scenario) -> None:
+        fixtures = {kind: path.resolve() for kind, path in scenario.fixtures.items()}
+        scenario = scenario.model_copy(update={"fixtures": fixtures})
+        deploys: list[dict[str, Any]] = (
+            self._read(scenario, "deploys") if "deploys" in fixtures else []
+        )
+        live: str | None = deploys[-1]["version"] if deploys else None
+        self._save(ServiceState(scenario=scenario, live_version=live))
+
+    def scenario(self, service: str) -> Scenario | None:
+        state = self._load(service)
+        return state.scenario if state else None
+
+    def state(self, service: str) -> ServiceState:
+        state = self._load(service)
+        if state is None:
+            raise LookupError(f"no data for service {service}")
+        return state
+
+    def metrics(self, service: str, metric: str) -> list[dict[str, Any]]:
+        state = self.state(service)
+        all_metrics = self._read(state.scenario, "metrics")
+        if metric not in all_metrics:
+            raise LookupError(f"no metric {metric}; {service} has {', '.join(all_metrics)}")
+        points: list[dict[str, Any]] = all_metrics[metric]
+        if self.recovered(service):
+            last = datetime.fromisoformat(points[-1]["at"])
+            points = points + [
+                {"at": iso(last + timedelta(minutes=n)), "value": points[0]["value"]}
+                for n in (2, 3, 4)
+            ]
+        return points
+
+    def logs(self, service: str) -> list[dict[str, Any]]:
+        state = self.state(service)
+        if "logs" not in state.scenario.fixtures:
+            raise LookupError(f"logs are unavailable for {service}")
+        lines = state.scenario.fixtures["logs"].read_text().splitlines()
+        return [json.loads(line) for line in lines]
+
+    def deploys(self, service: str) -> list[dict[str, Any]]:
+        state = self.state(service)
+        return [*self._read(state.scenario, "deploys"), *state.rollbacks]
+
+    def rollback(self, service: str, to_version: str) -> str:
+        state = self.state(service)
+        if to_version not in {deploy["version"] for deploy in self.deploys(service)}:
+            raise LookupError(f"{service} has no version {to_version}")
+        rollback = {
+            "version": to_version,
+            "deployed_at": iso(self._now(state)),
+            "deployed_by": "incimesh",
+            "note": f"Rollback from {state.live_version}",
+        }
+        self._save(
+            state.model_copy(
+                update={"live_version": to_version, "rollbacks": (*state.rollbacks, rollback)}
+            )
+        )
+        return f"{service} now runs {to_version}"
+
+    def toggle_flag(self, service: str, flag: str, enabled: bool) -> str:
+        state = self.state(service)
+        self._save(state.model_copy(update={"flags": state.flags | {flag: enabled}}))
+        return f"{flag} is now {'on' if enabled else 'off'} for {service}"
+
+    def set_concurrency(self, service: str, limit: int) -> str:
+        self._save(self.state(service).model_copy(update={"concurrency": limit}))
+        return f"{service} concurrency is now limited to {limit}"
+
+    def recovered(self, service: str) -> bool:
+        """Whether the changes made so far fix the scenario's fault."""
+        state = self.state(service)
+        fault = state.scenario.fault
+        match fault.type:
+            case "bad_deploy":
+                return state.live_version != fault.version
+            case "feature_flag":
+                return state.flags.get(fault.flag or "") is False
+            case "traffic_surge":
+                return state.concurrency is not None
+            case _:
+                return False
+
+    def _now(self, state: ServiceState) -> datetime:
+        """Time in the scenario's world: just after its last metric point."""
+        points = [p for series in self._read(state.scenario, "metrics").values() for p in series]
+        return max(datetime.fromisoformat(p["at"]) for p in points) + timedelta(minutes=1)
+
+    @staticmethod
+    def _read(scenario: Scenario, kind: FixtureKind) -> Any:
+        return json.loads(scenario.fixtures[kind].read_text())
+
+    def _load(self, service: str) -> ServiceState | None:
+        with self.db.transaction() as db:
+            row = db.execute(
+                "SELECT state FROM sim_services WHERE service = ?", (service,)
+            ).fetchone()
+        return None if row is None else ServiceState.model_validate_json(row[0])
+
+    def _save(self, state: ServiceState) -> None:
+        with self.db.transaction() as db:
+            db.execute(
+                "INSERT OR REPLACE INTO sim_services VALUES (?, ?)",
+                (state.scenario.service, state.model_dump_json()),
+            )
+
+
+def iso(at: datetime) -> str:
+    return at.isoformat().replace("+00:00", "Z")

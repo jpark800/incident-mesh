@@ -15,7 +15,7 @@ Used by both reference implementations.
 | Domain models | Pydantic | |
 | Investigation graph | LangGraph | Interrupts for pausing; its checkpointer interface is a port (#25) |
 | Model interface | LangChain chat models | Used as the model port (#25) |
-| Tool seam | MCP | Tools namespaced by source (#26) |
+| Tool seam | MCP, through the Python MCP SDK | Tools namespaced by source (#26); they reach the graph as LangChain tools (#84) |
 | API and local server | FastAPI | Decision endpoint, dashboard API, and serving the built frontend locally |
 | Approval policy language | Cedar (candidate) | Same language as AgentCore Policy, so rules could be shared |
 | Configuration | YAML | `config/<profile>/sources.yaml` (sources and service catalog) and scenario files (#77) |
@@ -30,12 +30,12 @@ Used by both reference implementations.
 | Telemetry and action tools | Local MCP servers reading scenario fixtures | AgentCore Gateway → Lambda tools |
 | Agent hosting | One Python process | AgentCore Runtime (#12) |
 | Other compute | Same process | Lambda for intake, API, decisions, action adapters and tools |
-| Model | Scripted fake model (default); Ollama (optional) | A Bedrock model chosen after the model comparison (#59); OpenRouter or other endpoints where policy allows (#20, #31) |
-| Retrieval | BM25 (default); local embedding model (selectable) (#40) | Bedrock embeddings + S3 Vectors (#21) |
-| Workflow checkpoints | SQLite | DynamoDB via `DynamoDBSaver` (`langgraph-checkpoint-aws`), S3 offload for large checkpoints (#17) |
+| Model | Scripted fake model (default), scripted in the scenario file (#88); Ollama (optional) | A Bedrock model chosen after the model comparison (#59); OpenRouter or other endpoints where policy allows (#20, #31) |
+| Retrieval | BM25, written in-house (default) (#40, #83); local embedding model (selectable) | Bedrock embeddings + S3 Vectors (#21) |
+| Workflow checkpoints | SQLite (`langgraph-checkpoint-sqlite`) | DynamoDB via `DynamoDBSaver` (`langgraph-checkpoint-aws`), S3 offload for large checkpoints (#17) |
 | Event log, approvals, outbox, settings | SQLite | DynamoDB |
 | Large tool outputs | Local filesystem | S3 |
-| Escalation timers | Jobs in SQLite, run by the server's worker loop (#80) | EventBridge Scheduler |
+| Escalation timers and investigation jobs | Jobs in SQLite, run by the server's worker loop; investigations on a thread pool (#80, #85) | EventBridge Scheduler |
 | `AlertAction` delivery | In-process worker reading the outbox | DynamoDB Streams → EventBridge Pipe → event bus → per-source rules, with dead-letter queues |
 | Slack connection | Socket Mode | HTTP interactivity through API Gateway |
 | Secrets | `.env` file, kept out of git; `.env.example` lists the keys | SSM Parameter Store |
@@ -85,7 +85,7 @@ Used by both reference implementations.
 | Every check | `npm run check` at the repo root; a git pre-commit hook, which `npm install` sets up, runs the format, lint, type and unit test checks ([PROCESS.md](PROCESS.md), #67) |
 | Python lint and format | ruff |
 | Python type checks | pyright |
-| Python tests (contracts, lifecycle, approval gate, adversarial cases) | pytest, 80% coverage |
+| Python tests (contracts, lifecycle, approval gate, adversarial cases, restart) | pytest, 80% coverage |
 | Architecture rule: the core imports no adapter | import-linter |
 | TypeScript lint and format | ESLint, Prettier |
 | TypeScript type checks | tsc, strict mode |
@@ -98,7 +98,7 @@ Used by both reference implementations.
 ## To decide
 
 - The model the AWS reference runs on Bedrock, chosen from the model comparison (PLAN.md phase 3).
-- The BM25 library and the local embedding model.
+- The local embedding model.
 
 ## Considered and not used
 

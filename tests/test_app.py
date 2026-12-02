@@ -12,6 +12,7 @@ from incimesh.app.composition import Runtime, build
 from incimesh.app.config import Config, load_sources
 from incimesh.app.main import app, create_app, run_worker
 from incimesh.core.models import Actor, AlertEvent
+from tests.helpers import current, events, fire, local_runtime, settle
 
 ROOT = Path(__file__).resolve().parent.parent
 LOCAL_SOURCES = ROOT / "config" / "local" / "sources.yaml"
@@ -132,3 +133,46 @@ def test_the_worker_keeps_going_after_a_failed_tick():
     run_worker(cast(Runtime, Flaky()), stop, interval=0)
 
     assert ticks == [0, 1]
+
+
+def test_the_decision_endpoint(tmp_path: Path):
+    runtime = local_runtime(tmp_path)
+    client = TestClient(create_app(runtime))
+    incident = fire(runtime, "bad-deploy-checkout")
+
+    def decide(decision: str, actor: str = "Ana", incident_id: str = incident.id):
+        return client.post(
+            f"/api/incidents/{incident_id}/decisions", json={"decision": decision, "actor": actor}
+        )
+
+    assert decide("approve", incident_id="inc-unknown").status_code == 404
+    assert decide("approve").status_code == 409
+    assert decide("snooze").status_code == 422
+    settle(runtime)
+    assert decide("approve", actor="Mallory").status_code == 403
+
+    approved = decide("approve")
+    assert approved.status_code == 200
+    assert approved.json()["state"] == "acknowledged"
+    assert approved.json()["investigation_status"] == "running"
+    settle(runtime)
+    assert current(runtime, incident.id).state == "closed"
+    assert decide("resolve").status_code == 409
+
+
+def test_acknowledge_escalate_and_resolve_by_decision(tmp_path: Path):
+    runtime = local_runtime(tmp_path)
+    client = TestClient(create_app(runtime))
+    incident = fire(runtime, "bad-deploy-checkout")
+    url = f"/api/incidents/{incident.id}/decisions"
+
+    escalated = client.post(url, json={"decision": "escalate", "actor": "Ana"})
+    acknowledged = client.post(url, json={"decision": "acknowledge", "actor": "Ben"})
+    resolved = client.post(url, json={"decision": "resolve", "actor": "Ben"})
+
+    assert [r.json()["state"] for r in (escalated, acknowledged, resolved)] == [
+        "open",
+        "acknowledged",
+        "closed",
+    ]
+    assert [e.actor.id for e in events(runtime, incident.id, "acknowledged")] == ["Ben"]

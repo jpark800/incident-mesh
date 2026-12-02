@@ -23,10 +23,13 @@ class SourceConfig(Model):
 
 
 class Service(Model):
+    """Where a service's data lives. Each entry names a source, or a tool server's namespace."""
+
     owner: Owner | None = None
     metrics: tuple[str, ...] = ()
     logs: tuple[str, ...] = ()
     deploys: tuple[str, ...] = ()
+    actions: tuple[str, ...] = ()
 
 
 class SourcesFile(Model):
@@ -54,6 +57,11 @@ class Config(Model):
     sources_file: Path = Path("config/local/sources.yaml")
     data_dir: Path = Path(".incimesh")
     scenarios_dir: Path = Path("scenarios")
+    memory_dir: Path = Path("data")
+    """The seed memory: `runbooks/` and `incidents/`."""
+    model: Literal["scripted"] = "scripted"
+    investigation_workers: int = 4
+    """Threads running investigations in the server; 0 runs each job as it is submitted."""
     grouping_window: timedelta = timedelta(minutes=15)
     auto_close: bool = False
     """Close an incident on its own once every grouped alert has recovered."""
@@ -65,5 +73,6 @@ class Config(Model):
             "sources_file": env.get("INCIMESH_SOURCES"),
             "data_dir": env.get("INCIMESH_DATA"),
             "auto_close": env.get("INCIMESH_AUTO_CLOSE"),
+            "model": env.get("INCIMESH_MODEL"),
         }
         return cls.model_validate({k: v for k, v in values.items() if v is not None})

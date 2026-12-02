@@ -1,4 +1,4 @@
-"""The incimesh command line: fire a scenario's alerts, list pages and act on incidents."""
+"""The incimesh command line: run scenarios, list pages and act on incidents."""
 
 import argparse
 import os
@@ -9,25 +9,33 @@ from pathlib import Path
 
 from incimesh.app.composition import Runtime, build
 from incimesh.app.config import Config
+from incimesh.core.approvals import NotAllowed
 from incimesh.core.lifecycle import IncidentNotFound, InvalidTransition
-from incimesh.core.models import Actor, Incident, IncidentEvent, RosterEntry
+from incimesh.core.models import Actor, Incident, IncidentEvent, Principal, RosterEntry
 from incimesh.core.ports import ConflictError
-from incimesh.core.scenario import load_scenario
+from incimesh.core.scenario import Scenario, load_scenario
 
 EPILOG = (
-    "Escalation checks and updates to the sources run in the server, so start it with "
-    "`npm run dev` for those to happen."
+    "Investigations, escalation checks and updates to the sources run in the server, so start "
+    "it with `npm run dev` for those to happen. `incimesh run` does them itself."
 )
+SETTLE_SECONDS = 120
 
 
-def fire(runtime: Runtime, args: argparse.Namespace) -> None:
-    path = Path(args.scenario)
+def scenario_arg(runtime: Runtime, name: str) -> Scenario:
+    path = Path(name)
     if path.suffix != ".yaml":
-        path = runtime.config.scenarios_dir / f"{args.scenario}.yaml"
-    scenario = load_scenario(path)
+        path = runtime.config.scenarios_dir / f"{name}.yaml"
+    return load_scenario(path)
+
+
+def fire_scenario(runtime: Runtime, scenario: Scenario, wait: bool) -> list[Incident]:
+    """Start the simulated service on the scenario and fire its alerts through the sources."""
+    runtime.load(scenario)
+    incidents: list[Incident] = []
     start = time.monotonic()
     for alert in sorted(scenario.alerts, key=lambda a: a.delay_seconds):
-        if not args.no_wait:
+        if wait:
             time.sleep(max(0.0, alert.delay_seconds - (time.monotonic() - start)))
         sim = runtime.sim_for(alert.source)
         for event in sim.to_events(sim.fire(alert, scenario.service, runtime.clock())):
@@ -39,6 +47,62 @@ def fire(runtime: Runtime, args: argparse.Namespace) -> None:
             else:
                 outcome = f"grouped into incident {incident.id}"
             print(f"{sim.source_id} alert {event.source_alert_id}: {outcome}")
+            incidents += [incident] if incident else []
+    return incidents
+
+
+def fire(runtime: Runtime, args: argparse.Namespace) -> None:
+    fire_scenario(runtime, scenario_arg(runtime, args.scenario), wait=not args.no_wait)
+
+
+def settle(runtime: Runtime, incident_id: str) -> Incident:
+    """Do the server's work in this process until the investigation stops running."""
+    deadline = time.monotonic() + SETTLE_SECONDS
+    while True:
+        runtime.tick()
+        runtime.runner.wait()
+        incident = runtime.store.get_incident(incident_id)
+        assert incident is not None
+        if incident.investigation_status not in (None, "running"):
+            runtime.tick()
+            return incident
+        if time.monotonic() > deadline:
+            sys.exit(f"incimesh: the investigation of {incident_id} is still running")
+        time.sleep(0.05)
+
+
+def run(runtime: Runtime, args: argparse.Namespace) -> None:
+    """Fire a scenario, investigate, approve the proposed action, and print the incident."""
+    roster = runtime.settings.load().roster
+    approver = args.actor or (roster[0].name if roster else None)
+    if approver is None:
+        sys.exit("incimesh: the roster is empty; add someone with `incimesh roster NAME`")
+    [incident, *_] = fire_scenario(runtime, scenario_arg(runtime, args.scenario), wait=False)
+    incident = settle(runtime, incident.id)
+    try:
+        if incident.investigation_status == "awaiting_decision":
+            assert incident.proposed_action is not None
+            print(f"{approver} approves {proposal(incident)}")
+            runtime.lifecycle.approve(incident.id, Principal(type="human", id=approver))
+            settle(runtime, incident.id)
+        show(runtime, argparse.Namespace(incident=incident.id))
+    finally:
+        runtime.runner.shutdown()
+
+
+def proposal(incident: Incident) -> str:
+    action = incident.proposed_action
+    if action is None:
+        return "none"
+    params = ", ".join(f"{key}={value}" for key, value in action.params.items())
+    return f"{action.name}({params})"
+
+
+def approve(runtime: Runtime, args: argparse.Namespace) -> None:
+    incident, approval = runtime.lifecycle.approve(
+        args.incident, Principal(type="human", id=args.actor)
+    )
+    print(f"{incident.id}: {args.actor} approved {proposal(incident)} ({approval.id})")
 
 
 def incidents(runtime: Runtime, args: argparse.Namespace) -> None:
@@ -78,6 +142,8 @@ def show(runtime: Runtime, args: argparse.Namespace) -> None:
     print(f"{incident.id}  {incident.title}")
     print(f"Service: {incident.service}  State: {incident.state}")
     print(f"Owner: {owner.team} ({owner.rotation})" if owner else "Owner: no owner listed")
+    print(f"Investigation: {incident.investigation_status or 'not started'}")
+    print(f"Proposed action: {proposal(incident)}")
     print("Alerts:")
     for ref in incident.alerts:
         results = [
@@ -102,6 +168,21 @@ def describe(event: IncidentEvent) -> str:
             return f"{data['source']} {data['action']}: {data['status']}"
         case "opened" | "alert_grouped" | "recovery_reported" | "alert_echo":
             return f"{event.type.replace('_', ' ')}: {data['source']} {data['source_alert_id']}"
+        case "tool_called":
+            return f"called {data['tool']}" + (" (failed)" if data["error"] else "")
+        case "tool_call_rejected" | "proposal_rejected":
+            name = data.get("tool") or data.get("action")
+            return f"{event.type.replace('_', ' ')}: {name}: {data['reason']}"
+        case "diagnosis":
+            return f"diagnosis: {data['root_cause']}, {data['confidence']} confidence"
+        case "approved":
+            return f"{data['action']} approved by {event.actor.id} ({data['approval_id']})"
+        case "action_result":
+            return f"{data['action']}: {'succeeded' if data['succeeded'] else 'failed'}"
+        case "verified":
+            return "recovery verified" if data["recovered"] else "not recovered"
+        case "investigation_stopped":
+            return f"investigation stopped: {data['reason']}"
         case _:
             return f"{event.type.replace('_', ' ')} by {event.actor.id}"
 
@@ -131,6 +212,13 @@ def parser() -> argparse.ArgumentParser:
     command.add_argument("--no-wait", action="store_true", help="skip each alert's delay")
     command.set_defaults(run=fire)
 
+    command = commands.add_parser(
+        "run", help="fire a scenario, investigate, approve the proposal and show the result"
+    )
+    command.add_argument("scenario", help="a scenario ID from scenarios/, or a path to its YAML")
+    command.add_argument("--as", dest="actor", help="who approves (default: first on the roster)")
+    command.set_defaults(run=run)
+
     commands.add_parser("incidents", help="list incidents").set_defaults(run=incidents)
     commands.add_parser("pages", help="list pages").set_defaults(run=pages)
 
@@ -149,6 +237,11 @@ def parser() -> argparse.ArgumentParser:
         command.add_argument("--as", dest="actor", default="local-user", help="who is acting")
         command.set_defaults(run=act(change))
 
+    command = commands.add_parser("approve", help="approve an incident's proposed action")
+    command.add_argument("incident")
+    command.add_argument("--as", dest="actor", default="local-user", help="who is approving")
+    command.set_defaults(run=approve)
+
     command = commands.add_parser("roster", help="show the roster, or replace it")
     command.add_argument("names", nargs="*", help="names in escalation order")
     command.set_defaults(run=roster)
@@ -160,5 +253,5 @@ def main(argv: Sequence[str] | None = None) -> None:
     runtime = build(Config.from_env(os.environ))
     try:
         args.run(runtime, args)
-    except (IncidentNotFound, InvalidTransition, ConflictError) as error:
+    except (IncidentNotFound, InvalidTransition, ConflictError, NotAllowed) as error:
         sys.exit(f"incimesh: {error}")

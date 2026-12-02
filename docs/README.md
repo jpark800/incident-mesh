@@ -16,4 +16,4 @@ cp .env.example .env
 
 - `npm run dev` starts the backend and the dashboard.
 - `npm run check` runs every check: see [PROCESS.md](PROCESS.md).
-- `uv run incimesh --help` lists the CLI commands, such as `incimesh fire bad-deploy-checkout`.
+- `uv run incimesh --help` lists the CLI commands. `uv run incimesh roster Ana` then `uv run incimesh run bad-deploy-checkout` runs a scenario from alerts to write-back with the scripted model. Local state is kept in `.incimesh/`; delete it to start over.

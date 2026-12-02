@@ -1,7 +1,9 @@
 """The incident lifecycle: plain code that opens, groups, pages, escalates and closes incidents.
 
-It runs apart from the investigation, so paging never waits for the AI. Each state change is
-saved with optimistic locking, in one transaction with its events and the AlertActions it emits.
+It runs apart from the investigation, so paging never waits for the AI: it only asks for
+investigation jobs (start, resume after an approval, the incident closed) through a hook, after
+paging. Each state change is saved with optimistic locking, in one transaction with its events
+and the AlertActions it emits.
 """
 
 import threading
@@ -10,6 +12,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from typing import Any
 
+from incimesh.core.approvals import issue_approval
 from incimesh.core.models import (
     ACTIVE_STATES,
     SYSTEM,
@@ -17,10 +20,12 @@ from incimesh.core.models import (
     AlertAction,
     AlertEvent,
     AlertRef,
+    Approval,
     Incident,
     IncidentEvent,
     IncidentState,
     Owner,
+    Principal,
     RosterEntry,
     SourceAction,
     new_id,
@@ -51,6 +56,10 @@ def retry[T](change: Callable[[], T], attempts: int = 3) -> T:
     return change()
 
 
+def actor_for(principal: Principal) -> Actor:
+    return Actor(type="system" if principal.type == "policy" else principal.type, id=principal.id)
+
+
 def alert_data(alert: AlertEvent) -> dict[str, Any]:
     return {
         "source": alert.source,
@@ -69,6 +78,8 @@ class Lifecycle:
     clock: Callable[[], datetime] = utc_now
     grouping_window: timedelta = timedelta(minutes=15)
     auto_close: bool = False
+    investigation_jobs: Callable[[Mapping[str, str]], None] | None = None
+    """Where requests for investigation jobs go: start, resume after an approval, closed."""
     _intake: threading.Lock = field(default_factory=threading.Lock, init=False, repr=False)
 
     def receive(self, alert: AlertEvent) -> Incident | None:
@@ -115,7 +126,66 @@ class Lifecycle:
         )
         self.scheduler.cancel(escalation_key(incident_id))
         self.notifier.incident_changed(saved)
+        self._job("closed", incident_id)
         return saved
+
+    def approve(self, incident_id: str, approver: Principal) -> tuple[Incident, Approval]:
+        """Approve the proposed action, acknowledging the incident if nobody has yet."""
+        incident = self._get(incident_id, ("open", "acknowledged"), "approve")
+        action = incident.proposed_action
+        if action is None or incident.investigation_status != "awaiting_decision":
+            raise InvalidTransition(f"incident {incident_id} has no action awaiting a decision")
+        approval = issue_approval(
+            incident_id, action, approver, self.settings.load().roster, self.clock()
+        )
+        actor = actor_for(approver)
+        event = self._event(
+            incident,
+            "approved",
+            actor,
+            {"approval_id": approval.id, "action": action.name, "params": action.params},
+        )
+        updated, actions = incident, list[AlertAction]()
+        if incident.state == "open":
+            updated, actions = self._emit(incident, "acknowledge", actor, event.id)
+        saved = self.store.update_incident(
+            updated.model_copy(update={"state": "acknowledged", "investigation_status": "running"}),
+            [event],
+            actions,
+        )
+        self.store.add_approval(approval)
+        self.scheduler.cancel(escalation_key(incident_id))
+        self.notifier.incident_changed(saved)
+        self._job("resume", incident_id, approval_id=approval.id)
+        return saved, approval
+
+    def record(
+        self,
+        incident_id: str,
+        type: str,
+        actor: Actor,
+        data: dict[str, Any] | None = None,
+        **changes: Any,
+    ) -> Incident:
+        """Save an event from the investigation, with any changes to the incident.
+
+        An event alone doesn't bump the incident's version, so it never conflicts with people's
+        actions. Changes are retried on conflicts, since the investigation is a system change.
+        """
+
+        def change() -> Incident:
+            incident = self.store.get_incident(incident_id)
+            if incident is None:
+                raise IncidentNotFound(f"no incident {incident_id}")
+            event = self._event(incident, type, actor, data)
+            if not changes:
+                self.store.append_event(event)
+                return incident
+            saved = self.store.update_incident(incident.model_copy(update=changes), [event])
+            self.notifier.incident_changed(saved)
+            return saved
+
+        return retry(change)
 
     def _firing(self, alert: AlertEvent) -> Incident:
         incident = self.store.find_open_incident(alert.service, self.clock() - self.grouping_window)
@@ -155,6 +225,7 @@ class Lifecycle:
         roster = self.settings.load().roster
         self.notifier.page(incident, roster[0] if roster else None)
         self._schedule_check(incident)
+        self._job("investigate", incident.id)
         return incident
 
     def _recovered(self, alert: AlertEvent) -> Incident | None:
@@ -192,6 +263,10 @@ class Lifecycle:
         if saved.state == "open":
             self._schedule_check(saved)
         return saved
+
+    def _job(self, job: str, incident_id: str, **details: str) -> None:
+        if self.investigation_jobs is not None:
+            self.investigation_jobs({"job": job, "incident_id": incident_id, **details})
 
     def _schedule_check(self, incident: Incident) -> None:
         timeout = self.settings.load().escalation_timeout
@@ -237,6 +312,8 @@ class Lifecycle:
             source_alert_id=alert.source_alert_id,
             status="firing",
             sequence=0 if earlier is None else earlier.sequence,
+            metric=alert.metric,
+            threshold=alert.threshold,
         )
 
     def _get(self, incident_id: str, allowed: Sequence[IncidentState], change: str) -> Incident:

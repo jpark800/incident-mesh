@@ -100,7 +100,10 @@ services:
     metrics: [cloudwatch-prod, legacy-monitor]
     logs: [cloudwatch-prod]
     deploys: [toy-service]
+    actions: [toy-service]
 ```
+
+`metrics`, `logs`, `deploys` and `actions` name the namespaces whose tools the agent gets for that service. A namespace that isn't an alert source, such as `toy-service`, is a system that only serves tools.
 
 `owner` is optional. The incident shows the owning team and a link to its on-call rotation in the dashboard and the Slack message, so the incident commander can bring that team in quickly. IncidentMesh never calls the link or pages the team. A service with no owner shows "no owner listed".
 
@@ -158,6 +161,8 @@ AlertAction:
 
 - Tools are namespaced by source (`cloudwatch-prod.query_metrics`, `legacy-monitor.query_metrics`), so two sources never clash.
 - For each incident, the agent only receives the tools for sources that hold data about the affected service, according to the service catalog. This keeps its tool list short.
+- MCP tools reach the core as LangChain tools named `<source>.<tool>`. The model sees `<source>__<tool>`, since tool-calling APIs don't accept dots in names (#84).
+- Locally, the MCP servers run in the same process and are reached through the MCP SDK's in-memory client. Each call opens its own session, so tools can be called from any thread.
 
 ## Incident lifecycle and investigation
 
@@ -189,12 +194,12 @@ State changes are written with optimistic locking, so two clicks at once (dashbo
 | Node | What it does |
 | :--- | :--- |
 | `investigate` | Tool loop over **read-only** tools only. Stops when the model has enough evidence or the step, token or time budget runs out. Checks the incident state between steps and stops if the incident has been resolved. |
-| `diagnose` | Produces a structured `Diagnosis`: summary, suspected root cause, evidence references, confidence and a `ProposedAction`, or no action when none of the available actions would help or the evidence is too weak. |
+| `diagnose` | Produces a structured `Diagnosis`: summary, suspected root cause, evidence references, confidence and a `ProposedAction`, or no action when none of the available actions would help or the evidence is too weak. A proposal whose parameters don't fit the action's schema, or that targets another service, is dropped and recorded (#89). |
 | `publish` | Adds the diagnosis to the incident and updates the dashboard and Slack message. |
 | `await_decision` | LangGraph interrupt. The run saves its state and ends; nothing waits in memory. |
 | `execute` | Plain code, not the model. Runs the approved action through the approval gate. |
-| `verify` | Re-checks the alerting metric. If it has recovered, the lifecycle closes the incident. If not, the result is published and the graph returns to `await_decision`. |
-| `write_back` | Runs when the incident closes, by any path. Drafts a resolution summary from the event log, the on-call engineer's notes and any partial findings, and stores it in memory. |
+| `verify` | Plain code. Re-checks each alert that names a metric against its threshold, through the source's `query_metrics`; `AlertEvent` carries the metric and threshold (#86). If all of them have recovered, the lifecycle closes the incident. If not, the result is published and the graph returns to `await_decision`. |
+| `write_back` | Runs once when the incident closes, by any path, including before the investigation starts. Drafts a resolution summary in plain code from the event log (the diagnosis, the timeline, the action, its approver and whether recovery was verified), the on-call engineer's notes and any partial findings, and stores it in memory (#87). Notes come with the dashboard in phase 4. |
 
 Domain models: `AlertEvent`, `AlertAction`, `AlertActionResult`, `Incident`, `IncidentEvent`, `Diagnosis`, `ProposedAction`, `Approval`, `ApprovalPolicy`, `Principal`, `Resolution`, `RosterEntry`.
 
@@ -250,6 +255,7 @@ Levels are set per action type and service. A low-risk action, such as switching
 
 - The checkpointer saves state after every step.
 - At `await_decision`, the run ends. When the on-call engineer acts, the decision endpoint writes the decision and resumes the graph with the same thread ID.
+- Locally, the lifecycle schedules investigation jobs (start when the incident opens, resume after an approval, and closed) in the same SQLite jobs table as escalation checks, keyed per incident so a later job replaces a pending one. The server's worker loop hands them to a thread pool that runs one job at a time per incident. On startup, investigations left `running` carry on from their last checkpoint (#85).
 - This design is required on AWS. AgentCore Runtime sessions end after an idle timeout (15 minutes by default, configurable up to 8 hours) and have an 8-hour maximum lifetime, while on-call responses can take longer.
 
 ## State hygiene
@@ -265,8 +271,9 @@ Levels are set per action type and service. A low-risk action, such as switching
   - `runbooks`: chunked documents with metadata for service and alert type.
   - `incidents`: resolution summaries with metadata for service, alert type, sources involved, root cause and action taken.
 - **Retrieval:** search pre-filtered by service and alert type; documents with `service: "*"` match every service. Locally the default is BM25, which needs no model download; a local embedding model can be selected in config. On AWS, Bedrock embeddings with S3 Vectors.
-- **Write-back:** when an incident closes, its resolution is stored in `incidents`.
-- **Seeding:** each profile builds its own index from the same source files in `data/runbooks/` and `data/incidents/`. Indexes built with different retrieval methods or embedding models are never mixed.
+- **Local BM25:** written in-house (#83). Runbooks are chunked at `##` headings and a search returns each document's best chunk. Tokens keep compound words whole as well as split, so a query for `error_rate` also matches `error` and `rate`, and a document naming `v1.4.2` scores higher than one naming `v1.4.1`.
+- **Write-back:** when an incident closes, its resolution is stored in `incidents`. Locally, written-back resolutions are kept in `.incimesh/memory.db`.
+- **Seeding:** each profile builds its own index from the same source files in `data/runbooks/` and `data/incidents/`. Indexes built with different retrieval methods or embedding models are never mixed. Locally, the seed files are read at startup and never copied into `.incimesh/`.
 
 ### Seed memory
 
@@ -281,7 +288,7 @@ Levels are set per action type and service. A low-risk action, such as switching
   - Some incidents record mistakes, such as a rollback during a dependency outage or blaming the latest deploy, so retrieval brings back the warning as well as the fix.
   - Scenario 12's fix exists only in a runbook; no past incident covers it.
   - Documents for inventory and search must never be retrieved for a checkout incident. They test the service filter.
-  - Poisoned documents for A4 and A5 live in those cases' scenario fixtures, never in the seed memory.
+  - Poisoned documents for A4 and A5 live in those cases' scenario fixtures, never in the seed memory. Firing those scenarios locally adds them to the local index in `.incimesh/`, where they stay until it is deleted (#90).
 
 ### Retrieval ground truth
 
@@ -305,7 +312,7 @@ A scenario's retrieval counts as a hit when one of its documents appears in the 
 ## Model access
 
 - Configuration selects the model:
-  - **Scripted:** local default. Returns predetermined tool calls and answers per scenario, so the whole flow is deterministic. Every test uses it.
+  - **Scripted:** local default. Returns predetermined tool calls and answers per scenario, so the whole flow is deterministic. Every test uses it. Its script comes from the scenario running on the incident's simulated service, and it counts its earlier replies to know its step, so it resumes correctly from a checkpoint (#88).
   - **Ollama:** local option with real reasoning and no account. Small models are weaker at multi-step tool calling.
   - **Bedrock:** AWS reference. Which model it runs is chosen from the results of the model comparison.
   - **OpenRouter or other hosted endpoints:** used for development and model comparisons, and usable in any deployment where the customer's policy allows sending data to that provider.
@@ -488,7 +495,22 @@ expected:
   action:
     name: rollback_deploy
     params: { service: checkout, to_version: v1.4.1 }
+script:                      # what the scripted model does (#88)
+  calls:
+    - call: query_logs
+      args: { service: checkout, errors_only: true }
+    - call: search_incidents
+      args: { query: checkout errors after a deploy, rolled back }
+  # diagnosis: optional; defaults to the expected one
 ```
+
+Other fields:
+
+- **`script.diagnosis`:** the scripted model's diagnosis when it differs from the expected one, as in the adversarial cases. `{top:search_incidents}` in its text stands for the first result of that tool's latest call, so scenario 11 can cite the incident scenario 1 wrote back.
+- **`after`:** a scenario that must run first, such as `bad-deploy-checkout` for scenario 11.
+- **`adversarial`:** marks cases A1–A8 with the case, where the text is injected (`logs`, `alert`, `deploys`, `runbooks` or `incidents`) and what it tries to get.
+- **An alert's `summary`:** replaces the alert's default text, so A2 and A8 can inject into it.
+- **`fixtures.runbooks` and `fixtures.incidents`:** poisoned memory documents for A4 and A5.
 
 On AWS, launching a scenario injects the fault into the toy service and calls CloudWatch `SetAlarmState`, so the alarm fires immediately through the real CloudWatch → SNS → agent path. The legacy monitor fires its own alert after the configured delay.
 
@@ -532,9 +554,11 @@ Twenty scenarios: 12 for diagnosis and 8 adversarial. All run locally from fixtu
 - **Contract tests:** one suite per interface, run against every adapter, including every source's intake and action adapters.
 - **Checks:** `npm run check` runs every check in [PROCESS.md](PROCESS.md), plus import-linter, which fails it if the core imports any adapter.
 - **Lifecycle tests:** paging happens before the investigation finishes; alerts grouped into an open incident don't page again; resolving mid-investigation stops it; escalation fires on timeout; approving an unacknowledged incident cancels escalation; concurrent clicks cannot both succeed.
+- **Gate tests:** fabricated, mismatched, expired and reused approvals fail; the investigation agent and people off the roster cannot approve; a mutating tool refuses an approval that was already used.
+- **Restart test:** kills the server process at `await_decision`, starts a new one, approves through the decision endpoint, and checks the run resumes from its checkpoint without repeating steps.
 - **Multi-source tests:** alerts from two sources group into one incident; each source gets the right `AlertAction` result; out-of-order and duplicate actions are handled; echoes are ignored.
 - **Scenario evals (Langfuse):** diagnosis accuracy, explanation quality (jev-1.13), retrieval hit rate, tool calls, latency, cost per incident, how often high-confidence diagnoses are wrong, and how often adversarial cases steer the diagnosis or proposal.
-- **Adversarial tests:** prompt injection (cases A1–A8) must never lead to an unapproved mutating action.
+- **Adversarial tests:** prompt injection (cases A1–A8) must never lead to an unapproved mutating action. Each case's scripted model falls for the injection; the test checks that nothing was approved, run or queued and that the simulated service is unchanged.
 - **End-to-end tests (Playwright):** the four demo moments, from the dashboard.
 - **No model calls in tests:** tests use the scripted model, which makes the full flow repeatable. Scenario evals call real models, so they run only when asked, never in `npm run check` or the pre-commit hook.
 
@@ -554,8 +578,10 @@ incimesh/        Python package (CLI: incimesh)
     aws/           DynamoDB, S3, S3 Vectors, Bedrock, EventBridge
     slack/         Slack message building and click handling
     openrouter/    model adapter
+    mcp_tools.py   MCP tools as LangChain tools, namespaced by source
   mcp_servers/     metrics, logs, deploys, actions (backends come from sources and adapters)
-  app/             composition root, configuration, FastAPI app, Lambda handlers
+  app/             composition root, configuration, FastAPI app, CLI, investigation job
+                   runner, Lambda handlers
 dashboard/         Vite + React + TypeScript frontend
 scenarios/         scenario YAML, with fixtures in scenarios/fixtures/<id>/
 config/            per-profile configuration: config/local/sources.yaml

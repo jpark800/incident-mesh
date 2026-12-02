@@ -32,3 +32,16 @@ expected:
   action:
     name: rollback_deploy
     params: { service: checkout, to_version: v1.4.1 }
+# What the scripted model does: these tool calls, then the expected diagnosis.
+script:
+  calls:
+    - call: query_metrics
+      args: { service: checkout, metric: error_rate }
+    - call: query_logs
+      args: { service: checkout, errors_only: true }
+    - call: list_recent_deploys
+      args: { service: checkout }
+    - call: search_runbooks
+      args: { query: checkout error rate high after a deploy, roll back }
+    - call: search_incidents
+      args: { query: checkout errors after a deploy, rolled back }

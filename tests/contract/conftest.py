@@ -54,3 +54,13 @@ def intake(request: pytest.FixtureRequest) -> Any:
 @pytest.fixture
 def action_adapter(request: pytest.FixtureRequest) -> Any:
     return build(request)
+
+
+@pytest.fixture
+def checkpointer(request: pytest.FixtureRequest) -> Any:
+    return build(request)
+
+
+@pytest.fixture
+def tool_servers(request: pytest.FixtureRequest) -> Any:
+    return build(request)

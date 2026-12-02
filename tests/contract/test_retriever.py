@@ -43,3 +43,10 @@ def test_search_filters_by_alert_type_and_limit(retriever: Retriever):
 
     assert len(hits) == 3
     assert all(hit.id.startswith("errors-") for hit in hits)
+
+
+def test_search_with_no_matching_words_finds_nothing(retriever: Retriever):
+    retriever.add(document("rollback", "checkout", "roll back a bad deploy"))
+
+    assert retriever.search("runbooks", "quantum entanglement", service="checkout") == []
+    assert retriever.search("incidents", "roll back", service="checkout") == []
