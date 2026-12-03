@@ -18,7 +18,14 @@ from validate_judge import RESULT as JUDGE_VALIDATION
 EVALS = Path(__file__).resolve().parent.parent / "data" / "evals"
 COMPARISON = EVALS / "comparison.json"
 BASELINE = EVALS / "baseline.json"
-CONFIGURATION = ("model", "reasoning_effort", "model_provider", "retriever", "embedding_model")
+CONFIGURATION = (
+    "model",
+    "reasoning_effort",
+    "model_provider",
+    "retriever",
+    "embedding_model",
+    "relevance_model",
+)
 COLUMNS = {
     "root_cause_accuracy": "Root cause",
     "action_accuracy": "Action",
@@ -50,7 +57,7 @@ def comparison(runs: Path) -> dict[str, Any]:
         summary = summarize(rows)
         cost = summary["cost_per_incident_usd"]
         models[label] = {
-            **{key: rows[0][key] for key in CONFIGURATION},
+            **{key: rows[0].get(key) for key in CONFIGURATION},  # runs before #105 lack one
             "judge": next((r["judge"]["model"] for r in rows if r["judge"]), None),
             "batch": rows[0]["batch"],
             "runs_per_scenario": max(r["run"] for r in rows),
@@ -102,8 +109,8 @@ def markdown(current: Mapping[str, Any], deltas: Mapping[str, Any]) -> str:
         "## Configurations",
         "",
         "| Configuration | Model | Provider | Reasoning effort | Retriever | Embedding model "
-        "| Batch |",
-        "| :--- | :--- | :--- | :--- | :--- | :--- | :--- |",
+        "| Relevance model | Batch |",
+        "| :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |",
     ]
     for label, model in current["models"].items():
         cells = [
@@ -112,6 +119,7 @@ def markdown(current: Mapping[str, Any], deltas: Mapping[str, Any]) -> str:
             model["reasoning_effort"],
             model["retriever"],
             model["embedding_model"],
+            model["relevance_model"],
             model["batch"],
         ]
         lines.append(f"| {label} | " + " | ".join(cell(c) for c in cells) + " |")

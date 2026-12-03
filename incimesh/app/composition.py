@@ -16,7 +16,11 @@ from langgraph.checkpoint.sqlite import SqliteSaver
 
 from incimesh.adapters import openrouter
 from incimesh.adapters.local.bm25 import MEMORY_SCHEMA, Bm25Retriever
-from incimesh.adapters.local.embeddings import EmbeddingRetriever, FastEmbedEmbeddings
+from incimesh.adapters.local.embeddings import (
+    EmbeddingRetriever,
+    FastEmbedEmbeddings,
+    FastEmbedRelevance,
+)
 from incimesh.adapters.local.files import FileBlobStore
 from incimesh.adapters.local.inbox import InboxNotifier
 from incimesh.adapters.local.scripted_model import ScriptedModel
@@ -209,7 +213,11 @@ def build(
 def memory(config: Config) -> Bm25Retriever | EmbeddingRetriever:
     database = Database(config.data_dir / "memory.db", MEMORY_SCHEMA)
     if config.retriever == "embeddings":
-        return EmbeddingRetriever(database, embedding_model(config.embedding_model))
+        return EmbeddingRetriever(
+            database,
+            embedding_model(config.embedding_model),
+            relevance_model(config.relevance_model),
+        )
     return Bm25Retriever(database)
 
 
@@ -217,6 +225,12 @@ def memory(config: Config) -> Bm25Retriever | EmbeddingRetriever:
 def embedding_model(name: str) -> FastEmbedEmbeddings:
     """One per process: loading the model takes seconds."""
     return FastEmbedEmbeddings(name)
+
+
+@cache
+def relevance_model(name: str) -> FastEmbedRelevance:
+    """One per process, like the embedding model."""
+    return FastEmbedRelevance(name)
 
 
 def chat_model(config: Config) -> BaseChatModel:

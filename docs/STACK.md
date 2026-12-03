@@ -31,7 +31,7 @@ Used by both reference implementations.
 | Agent hosting | One Python process | AgentCore Runtime (#12) |
 | Other compute | Same process | Lambda for intake, API, decisions, action adapters and tools |
 | Model | Scripted fake model (default), scripted in the scenario file (#88); OpenRouter through `langchain-openrouter` (#93); Ollama through `langchain-ollama` (optional) | GPT-6 Luna on Bedrock, chosen by the model comparison (#59, #103); OpenRouter or other endpoints where policy allows (#20, #31) |
-| Retrieval | BM25, written in-house (default) (#40, #83); embeddings with fastembed running `jinaai/jina-embeddings-v2-small-en`, selectable and used by the model comparison, in an optional dependency group (#92, #97) | Bedrock embeddings + S3 Vectors (#21) |
+| Retrieval | BM25, written in-house (default) (#40, #83); embeddings with fastembed running `jinaai/jina-embeddings-v2-small-en`, with the cross-encoder `Xenova/ms-marco-MiniLM-L-6-v2` dropping unrelated results, selectable and used by the model comparison, in an optional dependency group (#92, #97, #105) | Bedrock embeddings + S3 Vectors (#21); how it drops unrelated results is to decide |
 | Workflow checkpoints | SQLite (`langgraph-checkpoint-sqlite`) | DynamoDB via `DynamoDBSaver` (`langgraph-checkpoint-aws`), S3 offload for large checkpoints (#17) |
 | Event log, approvals, outbox, settings | SQLite | DynamoDB |
 | Large tool outputs | Local filesystem | S3 |
@@ -98,7 +98,7 @@ Used by both reference implementations.
 
 ## To decide
 
-- Nothing open.
+- How the AWS retriever drops unrelated results, by phase 5 (#105).
 
 ## Considered and not used
 

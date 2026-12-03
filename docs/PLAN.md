@@ -203,3 +203,4 @@ The same core on AWS, passing the same contract tests.
 ## Open decisions
 
 - How the local server and `incimesh run` keep a scenario's time with a real model (by phase 4; see Open decisions in ARCHITECTURE.md).
+- How the AWS retriever leaves out unrelated results, as the `Retriever` contract requires (by phase 5, #105; see Open decisions in ARCHITECTURE.md).

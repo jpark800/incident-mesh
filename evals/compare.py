@@ -26,7 +26,7 @@ from runner import RunResult, run_scenario, scenario
 from scoring import judged_text, reference, score, summarize
 from validate_judge import validated_questions
 
-from incimesh.app.composition import embedding_model
+from incimesh.app.composition import embedding_model, relevance_model
 from incimesh.app.config import Config
 from incimesh.core.scenario import Scenario
 
@@ -133,10 +133,12 @@ def run_suite(
         "model_provider": config.model_provider or "any",
         "retriever": config.retriever,
         "embedding_model": config.embedding_model if config.retriever == "embeddings" else "",
+        "relevance_model": config.relevance_model if config.retriever == "embeddings" else "",
         "judge": judge.model if judge else "",
     }
     if config.retriever == "embeddings":
-        embedding_model(config.embedding_model)  # load it once, before runs start in parallel
+        embedding_model(config.embedding_model)  # load them once, before runs start in parallel
+        relevance_model(config.relevance_model)
     batch = datetime.now(UTC).strftime("%Y-%m-%dT%H:%MZ")
     rows: list[dict[str, Any]] = []
     for n in range(1, runs + 1):

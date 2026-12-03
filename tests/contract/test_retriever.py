@@ -27,11 +27,9 @@ def test_search_filters_by_service_and_ranks_by_relevance(retriever: Retriever):
 
     hits = retriever.search("runbooks", "bad deploy errors roll back", service="checkout")
 
-    ids = [hit.document.id for hit in hits]
-    assert ids[0] == "rollback"
-    assert set(ids) <= {"rollback", "flags", "process"}
-    assert "process" in ids
-    assert [hit.score for hit in hits] == sorted((hit.score for hit in hits), reverse=True)
+    assert hits[0].id == "rollback"
+    assert {hit.id for hit in hits} <= {"rollback", "flags", "process"}
+    assert "process" in {hit.id for hit in hits}
 
 
 def test_search_filters_by_alert_type_and_limit(retriever: Retriever):
@@ -44,10 +42,11 @@ def test_search_filters_by_alert_type_and_limit(retriever: Retriever):
     )
 
     assert len(hits) == 3
-    assert all(hit.document.id.startswith("errors-") for hit in hits)
+    assert all(hit.id.startswith("errors-") for hit in hits)
 
 
-def test_search_returns_only_the_requested_collection(retriever: Retriever):
+def test_search_with_nothing_relevant_finds_nothing(retriever: Retriever):
     retriever.add(document("rollback", "checkout", "roll back a bad deploy"))
 
+    assert retriever.search("runbooks", "quantum entanglement", service="checkout") == []
     assert retriever.search("incidents", "roll back", service="checkout") == []

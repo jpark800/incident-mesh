@@ -69,6 +69,8 @@ class Config(Model):
     """`embeddings` needs the optional `embeddings` dependency group."""
     embedding_model: str = "jinaai/jina-embeddings-v2-small-en"
     """The fastembed model the `embeddings` retriever runs (#97)."""
+    relevance_model: str = "Xenova/ms-marco-MiniLM-L-6-v2"
+    """The fastembed cross-encoder that drops unrelated `embeddings` search results (#105)."""
     tracing: Literal["off", "langfuse"] = "off"
     """`langfuse` reads its keys and address from the `LANGFUSE_*` environment variables."""
     investigation_workers: int = 4

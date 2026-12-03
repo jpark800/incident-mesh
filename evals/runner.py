@@ -64,6 +64,7 @@ class RunResult:
     model_provider: str | None
     retriever: str
     embedding_model: str | None
+    relevance_model: str | None
     status: str | None
     root_cause: str | None = None
     confidence: str | None = None
@@ -87,13 +88,15 @@ class RunResult:
     @classmethod
     def of(cls, scenario: str, config: Config, status: str | None, **fields: Any) -> "RunResult":
         """A result recording the configuration it ran with."""
+        embeddings = config.retriever == "embeddings"
         return cls(
             scenario=scenario,
             model=config.model,
             reasoning_effort=config.reasoning_effort,
             model_provider=config.model_provider,
             retriever=config.retriever,
-            embedding_model=config.embedding_model if config.retriever == "embeddings" else None,
+            embedding_model=config.embedding_model if embeddings else None,
+            relevance_model=config.relevance_model if embeddings else None,
             status=status,
             **fields,
         )
@@ -160,7 +163,11 @@ def run_before(data_dir: Path, loaded: Scenario, config: Config) -> list[str]:
         return []
     earlier = scenario(loaded.after)
     found = run_before(data_dir, earlier, config)
-    scripted = Config(retriever=config.retriever, embedding_model=config.embedding_model)
+    scripted = Config(
+        retriever=config.retriever,
+        embedding_model=config.embedding_model,
+        relevance_model=config.relevance_model,
+    )
     runtime = start(eval_config(data_dir, scripted), earlier)
     incident = fire(runtime, earlier)
     settle(runtime, incident.id)

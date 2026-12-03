@@ -173,8 +173,16 @@ class WordEmbeddings(Embeddings):
         return vector
 
 
+class WordRelevance:
+    """A stub relevance model: a text is relevant when it shares a word with the query."""
+
+    def scores(self, query: str, texts: list[str]) -> list[float]:
+        return [float(len(set(tokens(query)) & set(tokens(text)))) for text in texts]
+
+
 def embedding_retriever(tmp: Path) -> EmbeddingRetriever:
-    return EmbeddingRetriever(Database(tmp / "memory.db", MEMORY_SCHEMA), WordEmbeddings())
+    database = Database(tmp / "memory.db", MEMORY_SCHEMA)
+    return EmbeddingRetriever(database, WordEmbeddings(), WordRelevance())
 
 
 def sqlite_checkpointer(tmp: Path) -> CheckpointerHarness:

@@ -54,6 +54,7 @@ def test_a_scripted_run_records_what_the_investigation_did():
     assert result.tool_calls[0] == "alertmanager.query_metrics"
     assert "INC-2026-0114" in result.retrieved and "checkout-rollback" in result.retrieved
     assert result.retriever == "bm25" and result.embedding_model is None
+    assert result.relevance_model is None
     assert result.latency_s is not None and result.model_calls >= 1
     assert result.cost == 0.0
 
@@ -97,6 +98,7 @@ def result(**changes: Any) -> RunResult:
         "model_provider": "some-provider",
         "retriever": "embeddings",
         "embedding_model": "some/embedder",
+        "relevance_model": "some/cross-encoder",
         "status": "awaiting_decision",
         "root_cause": "bad_deploy",
         "confidence": "high",

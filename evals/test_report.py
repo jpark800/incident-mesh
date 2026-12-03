@@ -63,9 +63,10 @@ def test_the_comparison_uses_each_configurations_latest_batch(tmp_path: Path):
     )
     assert model["root_cause_accuracy"] == 0.5
     assert model["cost_per_1000_incidents_usd"] == 2.0
-    assert (model["retriever"], model["embedding_model"]) == (
+    assert (model["retriever"], model["embedding_model"], model["relevance_model"]) == (
         "embeddings",
         "jinaai/jina-embeddings-v2-small-en",
+        "Xenova/ms-marco-MiniLM-L-6-v2",
     )
 
 
@@ -86,5 +87,15 @@ def test_changes_from_the_baseline_show_in_the_table(tmp_path: Path):
     assert "| same_root_cause |" in table
     assert (
         "| some-model-low-embeddings | openrouter:x/some-model | – | low | embeddings | "
-        "jinaai/jina-embeddings-v2-small-en | 2026-12-02T10:00Z |"
+        "jinaai/jina-embeddings-v2-small-en | Xenova/ms-marco-MiniLM-L-6-v2 | 2026-12-02T10:00Z |"
     ) in table
+
+
+def test_runs_from_before_the_relevance_model_show_none(tmp_path: Path):
+    earlier = row("2026-12-01T10:00Z", 1, "bad-deploy-checkout", 0.004)
+    del earlier["relevance_model"]
+    write(tmp_path / "runs", [earlier])
+
+    model = report.comparison(tmp_path / "runs")["models"]["some-model-low-embeddings"]
+
+    assert model["relevance_model"] is None
