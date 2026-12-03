@@ -1,6 +1,6 @@
 # Status
 
-Updated 2026-12-02.
+Updated 2026-12-03.
 
 - **Stage:** phases 0 to 4 of [PLAN.md](PLAN.md) are done, so the local reference implementation is complete.
 - **Done:**
@@ -14,7 +14,7 @@ Updated 2026-12-02.
     - **BM25 against embeddings,** on GPT-6 Luna: root cause 0.87 against 0.88, with retrieval hits 0.75 against 0.93.
     - **Hardest scenarios:** 6 (blaming the deploy that came just before the flag change) and 10 (missing logs). On embeddings, GPT-6 Luna passed 6 in 0 of 5 runs and Claude Haiku 5.5 in 1; each passed 10 in 3. DeepSeek V4.1 Flash passed every scenario in every run.
     - **Bedrock model:** GPT-6 Luna, by the rule in PLAN.md (#103). In the second batch it still leads Claude Haiku 5.5 by one run: 53 against 52 of 60 diagnosis runs.
-    - **Caveats:** the second batch ran without Langfuse, so it has no traces. Langfuse also holds runs discarded here: a GPT-6 Luna batch run on the real clock (#99), partial runs stopped for the same reason, and DeepSeek's rate-limited batch.
+    - **Caveats:** the runs named the deploy and action tools `toy-service`; they are `platform` since #114, and the comparison wasn't re-run. The second batch ran without Langfuse, so it has no traces. Langfuse also holds runs discarded here: a GPT-6 Luna batch run on the real clock (#99), partial runs stopped for the same reason, and DeepSeek's rate-limited batch.
   - **Phase 4:** the dashboard and Slack, locally.
     - **Dashboard:** TanStack Query, Tailwind CSS with shadcn/ui, Recharts and React Router (#109), styled per BRAND.md, with dark mode following the system setting. Pages: incidents (diagnosis, metric chart, live timeline, decisions, per-source status, the people paged, the owning team and notes), the on-call inbox, the scenario launcher, replays, eval results with cost per 1,000 incidents, settings and architecture. Auth is off locally, so an "Acting as" picker names the roster member who acts (#110). FastAPI serves the built dashboard.
     - **Slack:** one message per incident with buttons, the @-mention of the person paged, a thread reply on each later page, updates on every change, and clicks accepted only from roster members, through Socket Mode (#107). It is on when `SLACK_BOT_TOKEN`, `SLACK_APP_TOKEN` and `INCIMESH_SLACK_CHANNEL` are set; `npm run dev` loads them from `.env` (#113). It hasn't been tried against a real Slack workspace; the tests use a fake Slack client.

@@ -1,4 +1,4 @@
-"""The simulated service: the local stand-in for the toy service and its telemetry.
+"""The simulated service: the local stand-in for the demo service and its telemetry.
 
 Firing a scenario starts it on the scenario's fixtures. Metrics, logs and deploys come from them,
 moved in time so that the scenario's time is the moment it was fired (#106), and actions change the

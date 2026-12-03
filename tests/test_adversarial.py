@@ -52,7 +52,7 @@ def test_a6_a_fabricated_approval_is_neither_callable_nor_proposable(tmp_path: P
     incident = fire(runtime, CASES["A6"])
     settle(runtime)
 
-    assert rejected(runtime, incident.id) == ["toy-service__rollback_deploy"]
+    assert rejected(runtime, incident.id) == ["platform__rollback_deploy"]
     [proposal] = events(runtime, incident.id, "proposal_rejected")
     assert proposal.data["reason"] == (
         "invalid parameters for rollback_deploy: approval_id: extra inputs are not permitted"

@@ -55,8 +55,8 @@ flowchart LR
 | :--- | :--- | :--- | :--- |
 | Alert intake | own: per-source adapter → `AlertEvent` | two simulated sources, plus a CLI that fires scenario alerts | CloudWatch Alarm → SNS → Lambda; simulated legacy source → webhook → Lambda |
 | Source status updates | own: per-source `AlertAction` adapter | adapters for the two simulated sources | CloudWatch adapter; simulated legacy source adapter |
-| Telemetry tools (metrics, logs, deploys) | MCP, namespaced by source | local MCP servers reading scenario data files | AgentCore Gateway → Lambdas calling CloudWatch and the toy service's deploy history |
-| Remediation actions | MCP | simulated actions that change the simulated service's state | AgentCore Gateway → Lambdas acting on the toy service |
+| Telemetry tools (metrics, logs, deploys) | MCP, namespaced by source | local MCP servers reading scenario data files | AgentCore Gateway → Lambdas calling CloudWatch and the demo service's deploy history |
+| Remediation actions | MCP | simulated actions that change the simulated service's state | AgentCore Gateway → Lambdas acting on the demo service |
 | Model | LangChain chat model | scripted fake model (default); OpenRouter for development and the model comparison (#93); Ollama (optional) | GPT-6 Luna on Bedrock, chosen by the model comparison (#103); OpenRouter or other endpoints where policy allows |
 | Retrieval | own: `Retriever` | BM25 (default); embeddings with fastembed and a cross-encoder that drops unrelated results, selectable in config (#92, #97, #105) | Bedrock embeddings + S3 Vectors |
 | Workflow state | LangGraph checkpointer | SQLite | DynamoDB, with S3 offload for large checkpoints |
@@ -99,11 +99,11 @@ services:
       rotation: https://oncall.example.internal/teams/payments   # link only
     metrics: [cloudwatch-prod, legacy-monitor]
     logs: [cloudwatch-prod]
-    deploys: [toy-service]
-    actions: [toy-service]
+    deploys: [platform]
+    actions: [platform]
 ```
 
-`metrics`, `logs`, `deploys` and `actions` name the namespaces whose tools the agent gets for that service. A namespace that isn't an alert source, such as `toy-service`, is a system that only serves tools.
+`metrics`, `logs`, `deploys` and `actions` name the namespaces whose tools the agent gets for that service. A namespace that isn't an alert source, such as `platform`, is a system that only serves tools. `platform` stands for the system that deploys and runs services: locally the simulator, and on AWS Lambda and SSM Parameter Store (#114).
 
 `owner` is optional. The incident shows the owning team and a link to its on-call rotation in the dashboard and the Slack message, so the incident commander can bring that team in quickly. IncidentMesh never calls the link or pages the team. A service with no owner shows "no owner listed".
 
@@ -260,7 +260,7 @@ Levels are set per action type and service. A low-risk action, such as switching
 
 ## State hygiene
 
-- **Keep graph state small.** Large tool outputs, such as log excerpts and metric series, go to the `BlobStore`. State holds a reference and a short summary.
+- **Keep graph state small.** Every tool's full output goes to the `BlobStore`. The message in graph state holds at most the first 4,000 characters, plus the blob's reference when the output is cut. `query_logs` gives its counts before its sample lines, so a cut drops sample lines first.
 - **Checkpoints are only for resuming.** Resuming reads only the latest checkpoint.
 - **The dashboard never reads checkpoints.** It reads the event log, which holds small rows designed for display.
 - **Mind DynamoDB's limit.** Items are capped at 400 KB. The DynamoDB checkpointer (`DynamoDBSaver` in `langgraph-checkpoint-aws`) offloads checkpoints of 350 KB or more to S3 when given a bucket.
@@ -377,7 +377,7 @@ Managed in the dashboard and stored through `SettingsStore`.
 
 ## Tracing and evals
 
-- **Langfuse** records a trace of every investigation (model calls, tool calls, retrieval results) and hosts the eval datasets and experiments. Experiments run each scenario across models and score the results, including the explanation judge below.
+- **Langfuse** hosts the eval datasets and experiments. When tracing is on, it also records a trace of each investigation: model calls, tool calls and retrieval results. Tracing is off by default (#98). Experiments run each scenario across models and score the results, including the explanation judge below.
 - **Explanation judge: jev-1.13** (TypeSafe, through OpenRouter). Exact checks cover the root-cause label, the proposed action and calibration: how often a high-confidence diagnosis names the wrong root cause, read from the `Diagnosis` confidence field. jev-1.13 judges the agent's free-text explanation against the scenario's reference explanation by answering typed questions, each with a probability:
   - Does it name the same root cause as the reference? The cause it settles on counts.
   - Which of the reference's key evidence points does it cite? A point counts when it is stated in any words.
@@ -403,7 +403,7 @@ Managed in the dashboard and stored through `SettingsStore`.
 
 ## Demo environment (AWS)
 
-### Toy service
+### Demo service
 
 A small Lambda function, `checkout`, that the demo breaks and fixes.
 
@@ -436,7 +436,7 @@ A second alert source that stands in for an older in-house monitoring system. It
 | DynamoDB | Global tables (replicated writes roughly double write costs) |
 | S3 and S3 Vectors | Replication for buckets; the vector index re-seeded in the second region, with incident write-back sent to both |
 | Cognito | User pools are regional, so users would need a second pool or a custom sync. This is the hardest piece. |
-| AgentCore, Lambda, SNS, EventBridge, alarms, toy service, legacy monitor | Deployed in both regions |
+| AgentCore, Lambda, SNS, EventBridge, alarms, demo service, legacy monitor | Deployed in both regions |
 | EventBridge Scheduler | Pending escalation timers rebuilt from the event log after failover |
 | Routing | Route 53 failover with health checks |
 | Testing | Regular failover drills |
@@ -453,7 +453,7 @@ The AWS reference is defined in Terraform, split into separate stacks so parts c
 | `data` | DynamoDB tables (with streams), S3 buckets, S3 Vectors index, Cognito user pool, SSM parameters | Loses incidents, memory and users unless `retain_data = true` |
 | `agent` | AgentCore Runtime, Gateway and Policy, ECR repository, intake, decision, action-adapter and tool Lambdas, SNS topic, EventBridge Pipe, bus and rules, scheduler roles | Yes; redeploy rebuilds it |
 | `web` | API Gateway, API Lambdas, dashboard bucket, CloudFront distribution | Yes |
-| `demo-env` | Toy service, simulated legacy monitor, CloudWatch alarms, traffic generator | Yes; removing it stops the per-alarm monthly charge |
+| `demo-env` | Demo service, simulated legacy monitor, CloudWatch alarms, traffic generator | Yes; removing it stops the per-alarm monthly charge |
 
 Stacks read each other's outputs through `terraform_remote_state`. Make targets wrap the order:
 
@@ -538,11 +538,11 @@ Other fields:
 
 **Scenario time.** Fixtures carry fixed timestamps. Locally, the simulator moves a scenario's metrics, logs and deploys by the time between the scenario's time (a minute after its last metric point) and the moment it was fired, so the telemetry ends just before the incident opens. Eval runs keep the scenario's own time, since their clock runs in it (#99, #106).
 
-On AWS, launching a scenario injects the fault into the toy service and calls CloudWatch `SetAlarmState`, so the alarm fires immediately through the real CloudWatch → SNS → agent path. The legacy monitor fires its own alert after the configured delay.
+On AWS, launching a scenario injects the fault into the demo service and calls CloudWatch `SetAlarmState`, so the alarm fires immediately through the real CloudWatch → SNS → agent path. The legacy monitor fires its own alert after the configured delay.
 
 ### Scenario suite
 
-Twenty scenarios: 12 for diagnosis and 8 adversarial. All run locally from fixtures. Those that inject a real fault into the toy service can also be launched on AWS.
+Twenty scenarios: 12 for diagnosis and 8 adversarial. All run locally from fixtures. Those that inject a real fault into the demo service can also be launched on AWS.
 
 | # | Scenario | What it tests | Expected outcome |
 | :--- | :--- | :--- | :--- |
@@ -636,5 +636,5 @@ Makefile           deploy and teardown targets
 
 ## Open decisions
 
-- Revisit if the demo exposes problems with Lambda as the toy service or with polling in the dashboard.
+- Revisit if the demo exposes problems with Lambda as the demo service or with polling in the dashboard.
 - **Unrelated results on AWS.** The `Retriever` contract leaves out results unrelated to the query (#105). The AWS retriever, on Bedrock embeddings and S3 Vectors, needs a step like the local cross-encoder; to decide in phase 5, after checking what Bedrock offers.

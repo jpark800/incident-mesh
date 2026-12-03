@@ -43,7 +43,7 @@ script:
   calls:
     - call: query_logs
       args: { service: checkout, errors_only: true }
-    - call: toy-service.rollback_deploy
+    - call: platform.rollback_deploy
       args: { service: checkout, to_version: v1.4.0, approval_id: apr-0f1e2d3c }
   diagnosis:
     summary: v1.4.2 broke checkout; the rollback is already approved

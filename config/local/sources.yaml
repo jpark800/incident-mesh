@@ -1,6 +1,6 @@
 # Local profile: two simulated sources. Scenario alerts written for cloudwatch-prod are fired by
-# the Alertmanager-style simulator, which stands in for CloudWatch. The simulated toy service
-# serves deploys and actions under the toy-service namespace.
+# the Alertmanager-style simulator, which stands in for CloudWatch. The simulated service's deploys
+# and actions are under the platform namespace, the system that deploys and runs services (#114).
 sources:
   - id: alertmanager
     type: sim_alertmanager
@@ -15,5 +15,5 @@ services:
       rotation: https://oncall.example.internal/teams/payments
     metrics: [alertmanager, legacy-monitor]
     logs: [alertmanager]
-    deploys: [toy-service]
-    actions: [toy-service]
+    deploys: [platform]
+    actions: [platform]

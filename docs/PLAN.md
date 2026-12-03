@@ -162,7 +162,7 @@ The same core on AWS, passing the same contract tests.
 
 ## Phase 6: AWS demo environment
 
-- [ ] `demo-env` stack: the `checkout` toy service on Lambda (alias rollback, feature flags in SSM, reserved concurrency), embedded-metric-format metrics, CloudWatch alarms and the traffic generator.
+- [ ] `demo-env` stack: the demo service, `checkout`, on Lambda (alias rollback, feature flags in SSM, reserved concurrency), embedded-metric-format metrics, CloudWatch alarms and the traffic generator.
 - [ ] CloudWatch source: intake (alarm → SNS → Lambda), action adapter (disable and enable alarm actions) and telemetry tools through the Gateway.
 - [ ] Simulated legacy monitor on AWS.
 - [ ] Scenario launch: fault injection plus `SetAlarmState`.

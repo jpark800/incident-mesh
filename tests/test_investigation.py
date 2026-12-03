@@ -79,7 +79,7 @@ def test_bad_deploy_runs_from_alerts_to_write_back(tmp_path: Path):
     assert [e.data["tool"] for e in events(runtime, incident.id, "tool_called")] == [
         "alertmanager.query_metrics",
         "alertmanager.query_logs",
-        "toy-service.list_recent_deploys",
+        "platform.list_recent_deploys",
         "search_runbooks",
         "search_incidents",
     ]
@@ -127,9 +127,9 @@ def test_the_model_only_ever_sees_read_only_tools(tmp_path: Path):
         "alertmanager__query_logs",
         "alertmanager__query_metrics",
         "legacy-monitor__query_metrics",
+        "platform__list_recent_deploys",
         "search_incidents",
         "search_runbooks",
-        "toy-service__list_recent_deploys",
     ]
 
 

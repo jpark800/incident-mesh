@@ -18,17 +18,17 @@ def test_the_registry_classifies_tools_by_bare_name():
 
     assert registry.kind("alertmanager.query_metrics") == "read_only"
     assert registry.kind("search_runbooks") == "read_only"
-    assert registry.kind("toy-service.rollback_deploy") == "mutating"
+    assert registry.kind("platform.rollback_deploy") == "mutating"
     assert registry.kind("close_incident") == "mutating"
 
 
 def test_an_unclassified_tool_is_treated_as_mutating():
     registry = ToolRegistry()
-    tools = [named("toy-service.restart"), named("alertmanager.query_logs")]
+    tools = [named("platform.restart"), named("alertmanager.query_logs")]
 
-    assert registry.kind("toy-service.restart") == "mutating"
+    assert registry.kind("platform.restart") == "mutating"
     assert [t.name for t in registry.read_only(tools)] == ["alertmanager.query_logs"]
-    assert [t.name for t in registry.mutating(tools)] == ["toy-service.restart"]
+    assert [t.name for t in registry.mutating(tools)] == ["platform.restart"]
 
 
 def test_models_see_names_without_dots():

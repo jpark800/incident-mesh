@@ -60,7 +60,7 @@ Used by both reference implementations.
 
 | Purpose | Technology |
 | :--- | :--- |
-| Toy service | Lambda with a `live` alias for rollback (#41) |
+| Demo service (`checkout`) | Lambda with a `live` alias for rollback (#41) |
 | Faults and feature flags | SSM Parameter Store |
 | Metrics | CloudWatch embedded metric format, high resolution |
 | Traffic generator | Lambda, started and stopped by EventBridge Scheduler |
@@ -110,7 +110,7 @@ Used by both reference implementations.
 | AgentCore Memory | Retrieval under our own control | #14 |
 | promptfoo | Langfuse, plus pytest | #32 |
 | Clerk | Cognito; Clerk remains a configuration swap | #27 |
-| ECS for the toy service | Lambda | #41 |
+| ECS for the demo service | Lambda | #41 |
 | mypy | pyright | #79 |
 | Pylint | ruff | #79 |
 | Black | ruff format | #79 |
