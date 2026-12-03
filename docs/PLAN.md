@@ -152,11 +152,13 @@ The same core on AWS, passing the same contract tests.
 - [ ] Terraform stacks `bootstrap`, `data`, `agent` and `web`, and the Make targets.
 - [ ] Adapters: DynamoDB `EventStore` and `SettingsStore`; DynamoDB checkpointer with S3 offload; S3 `BlobStore`; the Bedrock model chosen in phase 3; Bedrock embeddings with S3 Vectors; EventBridge Scheduler; outbox delivery through DynamoDB Streams, EventBridge Pipe and per-source rules; Slack over HTTP interactivity.
 - [ ] Cognito login through the generic OIDC check.
+- [ ] Phase 2 notebook: show the investigation graph as a diagram next to its list of edges. Draw it from the compiled graph, so it stays in step with the code, and render it locally, not through an outside service.
 
 **Success criteria:**
 
 - [ ] Every contract suite passes against both implementations.
 - [ ] A scenario runs end to end on AWS with alerts sent to the intake webhook, checked through the API.
+- [ ] The phase 2 notebook runs from top to bottom and shows the investigation graph as a diagram, in JupyterLab and in the editor.
 
 ## Phase 6: AWS demo environment
 
