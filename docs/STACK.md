@@ -28,7 +28,7 @@ Used by both reference implementations.
 | :--- | :--- | :--- |
 | Alert sources | Two simulated sources (Alertmanager-style, legacy monitor) | CloudWatch alarms → SNS → Lambda; simulated legacy monitor on Lambda (#47) |
 | Telemetry and action tools | Local MCP servers reading scenario fixtures | AgentCore Gateway → Lambda tools |
-| Agent hosting | One Python process | AgentCore Runtime (#12) |
+| Agent hosting | One Python process | AgentCore Runtime, deployed as a zip of code and dependencies, without a container image (#12, #116) |
 | Other compute | Same process | Lambda for intake, API, decisions, action adapters and tools |
 | Model | Scripted fake model (default), scripted in the scenario file (#88); OpenRouter through `langchain-openrouter` (#93); Ollama through `langchain-ollama` (optional) | GPT-6 Luna on Bedrock, chosen by the model comparison (#59, #103); OpenRouter or other endpoints where policy allows (#20, #31) |
 | Retrieval | BM25, written in-house (default) (#40, #83); embeddings with fastembed running `jinaai/jina-embeddings-v2-small-en`, with the cross-encoder `Xenova/ms-marco-MiniLM-L-6-v2` dropping unrelated results, selectable and used by the model comparison, in an optional dependency group (#92, #97, #105) | Bedrock embeddings + S3 Vectors (#21); how it drops unrelated results is to decide |
@@ -72,8 +72,8 @@ Used by both reference implementations.
 | :--- | :--- |
 | Infrastructure as code | Terraform, split into `bootstrap`, `data`, `agent`, `web` and `demo-env` stacks (#38) |
 | Terraform state | S3 with native state locking |
-| AgentCore Policy, if Terraform lacks a resource | AgentCore CLI, run from Terraform |
-| Agent image | ECR |
+| AgentCore Policy | Terraform's AgentCore Policy resources, with Cedar policies (#117) |
+| Agent package | A zip in S3, its dependencies built for arm64 Linux by `uv pip install --python-platform aarch64-manylinux2014` (#116) |
 | Local setup and development | `uv sync` and `npm install`; `npm run dev` starts the backend and the dashboard. macOS or Linux; Windows isn't supported for local dev (#69) |
 | Deploy and teardown | Make targets (`make up`, `make pause`, `make down`, `make nuke`) |
 | CI | GitHub Actions runs `npm run check` on every push and pull request (#76) |
@@ -111,6 +111,7 @@ Used by both reference implementations.
 | promptfoo | Langfuse, plus pytest | #32 |
 | Clerk | Cognito; Clerk remains a configuration swap | #27 |
 | ECS for the demo service | Lambda | #41 |
+| Container image in ECR for the agent | A zip, through AgentCore Runtime's direct code deployment | #116 |
 | mypy | pyright | #79 |
 | Pylint | ruff | #79 |
 | Black | ruff format | #79 |

@@ -148,7 +148,7 @@ Measure how well the agent works, and compare models.
 
 The same core on AWS, passing the same contract tests.
 
-- [ ] Spike: a minimal agent on AgentCore Runtime calling one Lambda tool through AgentCore Gateway. Confirm the session limits and MCP behavior the design relies on.
+- [ ] Spike: a minimal agent on AgentCore Runtime, deployed as a zip (#116), calling one Lambda tool through AgentCore Gateway. Confirm the session limits and MCP behavior the design relies on. Fall back to a container image only if the zip hits a blocker.
 - [ ] Terraform stacks `bootstrap`, `data`, `agent` and `web`, and the Make targets.
 - [ ] Adapters: DynamoDB `EventStore` and `SettingsStore`; DynamoDB checkpointer with S3 offload; S3 `BlobStore`; the Bedrock model chosen in phase 3; Bedrock embeddings with S3 Vectors; EventBridge Scheduler; outbox delivery through DynamoDB Streams, EventBridge Pipe and per-source rules; Slack over HTTP interactivity.
 - [ ] Cognito login through the generic OIDC check.

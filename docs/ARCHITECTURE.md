@@ -260,7 +260,7 @@ Levels are set per action type and service. A low-risk action, such as switching
 
 ## State hygiene
 
-- **Keep graph state small.** Every tool's full output goes to the `BlobStore`. The message in graph state holds at most the first 4,000 characters, plus the blob's reference when the output is cut. `query_logs` gives its counts before its sample lines, so a cut drops sample lines first.
+- **Keep graph state small.** Every tool's full output goes to the `BlobStore`. The message in graph state holds at most the first 4,000 characters, plus the blob's reference when the output is cut. `query_logs` gives its counts before its sample lines, so a cut drops sample lines first. The output is cut in plain code, never summarized by a model (#115).
 - **Checkpoints are only for resuming.** Resuming reads only the latest checkpoint.
 - **The dashboard never reads checkpoints.** It reads the event log, which holds small rows designed for display.
 - **Mind DynamoDB's limit.** Items are capped at 400 KB. The DynamoDB checkpointer (`DynamoDBSaver` in `langgraph-checkpoint-aws`) offloads checkpoints of 350 KB or more to S3 when given a bucket.
@@ -445,13 +445,13 @@ At demo volume, the added AWS cost would be a few dollars a month (Route 53 host
 
 ## Infrastructure (Terraform)
 
-The AWS reference is defined in Terraform, split into separate stacks so parts can be torn down independently. The AWS provider supports AgentCore Runtime, Gateway and Memory resources; if AgentCore Policy has no resource yet, it is applied with the AgentCore CLI from Terraform.
+The AWS reference is defined in Terraform, split into separate stacks so parts can be torn down independently. The AWS provider has resources for AgentCore Runtime, Gateway, Policy and Memory, and the runtime takes the agent as a zip, so no step needs Docker or the AgentCore CLI (provider 6.75.0, checked 2026-12-03; #116, #117).
 
 | Stack | Contents | Safe to destroy? |
 | :--- | :--- | :--- |
 | `bootstrap` | S3 bucket for Terraform state, using S3's native state locking | Last, and only for a full teardown |
 | `data` | DynamoDB tables (with streams), S3 buckets, S3 Vectors index, Cognito user pool, SSM parameters | Loses incidents, memory and users unless `retain_data = true` |
-| `agent` | AgentCore Runtime, Gateway and Policy, ECR repository, intake, decision, action-adapter and tool Lambdas, SNS topic, EventBridge Pipe, bus and rules, scheduler roles | Yes; redeploy rebuilds it |
+| `agent` | AgentCore Runtime, Gateway and Policy, S3 bucket for the agent's zip, intake, decision, action-adapter and tool Lambdas, SNS topic, EventBridge Pipe, bus and rules, scheduler roles | Yes; redeploy rebuilds it |
 | `web` | API Gateway, API Lambdas, dashboard bucket, CloudFront distribution | Yes |
 | `demo-env` | Demo service, simulated legacy monitor, CloudWatch alarms, traffic generator | Yes; removing it stops the per-alarm monthly charge |
 
@@ -465,10 +465,10 @@ Stacks read each other's outputs through `terraform_remote_state`. Make targets 
 | `make pause` | Destroys `demo-env` and turns off the scenario launcher; data and the dashboard stay up |
 | `make down` | Destroys everything except `bootstrap` and `data` |
 | `make nuke` | Destroys everything, including data and state, after a typed confirmation |
-| `make deploy-agent` | Builds and pushes the agent image and updates the runtime |
+| `make deploy-agent` | Builds the agent's zip for arm64 Linux and applies the `agent` stack, which uploads it and updates the runtime (#116) |
 | `make deploy-dashboard` | Builds the frontend, uploads it and invalidates the CloudFront cache |
 
-For a clean full teardown, buckets and the ECR repository set `force_destroy`, and DynamoDB deletion protection is off unless `retain_data = true`.
+For a clean full teardown, buckets set `force_destroy`, and DynamoDB deletion protection is off unless `retain_data = true`.
 
 ## Cost controls (AWS)
 
@@ -590,7 +590,7 @@ Twenty scenarios: 12 for diagnosis and 8 adversarial. All run locally from fixtu
 
 ## Repository layout
 
-```
+```text
 incimesh/        Python package (CLI: incimesh)
   core/            domain models, ports, incident lifecycle, investigation graph,
                    approval gate, tool registry, outbox
@@ -637,4 +637,4 @@ Makefile           deploy and teardown targets
 ## Open decisions
 
 - Revisit if the demo exposes problems with Lambda as the demo service or with polling in the dashboard.
-- **Unrelated results on AWS.** The `Retriever` contract leaves out results unrelated to the query (#105). The AWS retriever, on Bedrock embeddings and S3 Vectors, needs a step like the local cross-encoder; to decide in phase 5, after checking what Bedrock offers.
+- **Unrelated results on AWS.** The `Retriever` contract leaves out results unrelated to the query (#105). The AWS retriever, on Bedrock embeddings and S3 Vectors, needs a step like the local cross-encoder; to decide in phase 5, after checking what Bedrock offers. In us-east-1, Bedrock lists Cohere Rerank 3.5 (`cohere.rerank-v3-5:0`) on demand, and not Amazon Rerank 1.0 (checked 2026-12-03).
