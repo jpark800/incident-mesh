@@ -1,5 +1,6 @@
 # Scenario 12: a known issue whose fix is only in a runbook.
 id: large-cart-latency-checkout
+title: Slow checkout for large carts
 service: checkout
 alerts:
   - source: cloudwatch-prod

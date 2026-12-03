@@ -11,6 +11,6 @@ test("mounts the app into #root", async () => {
   await import("./main");
 
   expect(
-    await screen.findByRole("heading", { name: "IncidentMesh" }),
+    await screen.findByRole("link", { name: "IncidentMesh" }),
   ).toBeInTheDocument();
 });

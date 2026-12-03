@@ -1,5 +1,6 @@
 # Scenario 2: a bad deploy causing a latency increase.
 id: bad-deploy-latency-checkout
+title: Latency increase after a deploy
 service: checkout
 alerts:
   - source: cloudwatch-prod

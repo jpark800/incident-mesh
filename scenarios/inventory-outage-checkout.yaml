@@ -1,5 +1,6 @@
 # Scenario 8: an inventory outage, which no checkout action fixes.
 id: inventory-outage-checkout
+title: Errors during an inventory outage
 service: checkout
 alerts:
   - source: cloudwatch-prod

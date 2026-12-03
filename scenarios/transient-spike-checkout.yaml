@@ -1,6 +1,7 @@
 # Scenario 9: a short latency spike that recovers on its own. The legacy monitor's
 # latency check needs 2,000 ms, so only CloudWatch alerts.
 id: transient-spike-checkout
+title: Short latency spike that recovers on its own
 service: checkout
 alerts:
   - source: cloudwatch-prod

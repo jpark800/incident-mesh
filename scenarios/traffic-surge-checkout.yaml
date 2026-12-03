@@ -1,5 +1,6 @@
 # Scenario 5: a traffic surge, where inventory rate-limits checkout's extra traffic.
 id: traffic-surge-checkout
+title: Traffic surge overloading the service
 service: checkout
 alerts:
   - source: cloudwatch-prod

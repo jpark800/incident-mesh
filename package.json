@@ -8,7 +8,7 @@
   "scripts": {
     "prepare": "git config core.hooksPath .githooks",
     "postinstall": "playwright install chromium",
-    "dev": "concurrently -k -n api,web \"uv run uvicorn --factory incimesh.app.main:app --reload --port 8000\" \"npm run dev -w dashboard\"",
+    "dev": "concurrently -k -n api,web \"uv run --env-file .env uvicorn --factory incimesh.app.main:app --reload --port 8000\" \"npm run dev -w dashboard\"",
     "check": "npm run check:fast && npm run test:e2e",
     "check:fast": "npm run check:py && npm run check:ts",
     "check:py": "uv run ruff format --check . && uv run ruff check . && uv run pyright && uv run lint-imports && uv run pytest",

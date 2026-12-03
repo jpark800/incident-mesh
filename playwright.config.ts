@@ -1,22 +1,11 @@
 import { defineConfig, devices } from "@playwright/test";
 
-const reuse = !process.env.CI;
-
+// Each test starts its own backend, serving the built dashboard (tests/e2e/backend.ts).
 export default defineConfig({
   testDir: "tests/e2e",
-  forbidOnly: !reuse,
-  use: { baseURL: "http://127.0.0.1:5173" },
+  forbidOnly: !!process.env.CI,
+  globalSetup: "./tests/e2e/global-setup.ts",
+  timeout: 120_000,
+  expect: { timeout: 15_000 },
   projects: [{ name: "chromium", use: { ...devices["Desktop Chrome"] } }],
-  webServer: [
-    {
-      command: "uv run uvicorn --factory incimesh.app.main:app --port 8000",
-      url: "http://127.0.0.1:8000/api/health",
-      reuseExistingServer: reuse,
-    },
-    {
-      command: "npm run dev -w dashboard",
-      url: "http://127.0.0.1:5173",
-      reuseExistingServer: reuse,
-    },
-  ],
 });

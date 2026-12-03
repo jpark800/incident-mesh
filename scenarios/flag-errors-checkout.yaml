@@ -1,5 +1,6 @@
 # Scenario 4: a feature flag causing an error burst.
 id: flag-errors-checkout
+title: Error burst after a feature flag change
 service: checkout
 alerts:
   - source: cloudwatch-prod

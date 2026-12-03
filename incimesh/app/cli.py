@@ -37,16 +37,14 @@ def fire_scenario(runtime: Runtime, scenario: Scenario, wait: bool) -> list[Inci
     for alert in sorted(scenario.alerts, key=lambda a: a.delay_seconds):
         if wait:
             time.sleep(max(0.0, alert.delay_seconds - (time.monotonic() - start)))
-        sim = runtime.sim_for(alert.source)
-        for event in sim.to_events(sim.fire(alert, scenario.service, runtime.clock())):
-            incident = runtime.lifecycle.receive(event)
+        for event, incident in runtime.fire_alert(scenario, alert):
             if incident is None:
                 outcome = "ignored as a duplicate"
             elif incident.version == 1:
                 outcome = f"opened incident {incident.id}"
             else:
                 outcome = f"grouped into incident {incident.id}"
-            print(f"{sim.source_id} alert {event.source_alert_id}: {outcome}")
+            print(f"{event.source} alert {event.source_alert_id}: {outcome}")
             incidents += [incident] if incident else []
     return incidents
 

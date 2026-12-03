@@ -1,5 +1,6 @@
 # Scenario 3: a feature flag causing a latency spike.
 id: flag-latency-checkout
+title: Latency spike after a feature flag change
 service: checkout
 alerts:
   - source: cloudwatch-prod

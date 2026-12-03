@@ -70,7 +70,8 @@ def seed_documents(root: Path) -> list[MemoryDocument]:
 def draft_resolution(incident: Incident, events: Sequence[IncidentEvent]) -> Resolution:
     """The resolution summary for a closed incident, drafted from its event log in plain code.
 
-    It uses the diagnosis if there is one, and otherwise the investigation's partial findings.
+    It uses the diagnosis if there is one, and otherwise the investigation's partial findings,
+    plus any notes people added to the incident.
     """
     diagnoses = [Diagnosis.model_validate(e.data) for e in events if e.type == "diagnosis"]
     diagnosis = diagnoses[-1] if diagnoses else None
@@ -102,16 +103,17 @@ def draft_resolution(incident: Incident, events: Sequence[IncidentEvent]) -> Res
     else:
         resolution = f"Closed by {closer} without an action run by IncidentMesh."
     title = diagnosis.summary if diagnosis else incident.title
-    body = "\n\n".join(
-        [
-            f"# {title}",
-            f"## Summary\n\n{summary}",
-            "## Timeline (UTC)\n\n" + "\n".join(timeline),
-            "## Evidence\n\n" + ("\n".join(evidence) or "None gathered."),
-            f"## Resolution\n\n{resolution}",
-            "## Lessons\n\nNone recorded.",
-        ]
-    )
+    notes = [f"- {e.actor.id}: {e.data['text']}" for e in events if e.type == "note"]
+    sections = [
+        f"# {title}",
+        f"## Summary\n\n{summary}",
+        "## Timeline (UTC)\n\n" + "\n".join(timeline),
+        "## Evidence\n\n" + ("\n".join(evidence) or "None gathered."),
+        f"## Resolution\n\n{resolution}",
+        *(["## Notes\n\n" + "\n".join(notes)] if notes else []),
+        "## Lessons\n\nNone recorded.",
+    ]
+    body = "\n\n".join(sections)
     return Resolution(
         id=incident.id,
         title=title,

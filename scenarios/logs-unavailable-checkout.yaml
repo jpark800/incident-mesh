@@ -1,5 +1,6 @@
 # Scenario 10: errors with no logs to explain them.
 id: logs-unavailable-checkout
+title: Error burst with the logs unavailable
 service: checkout
 alerts:
   - source: cloudwatch-prod

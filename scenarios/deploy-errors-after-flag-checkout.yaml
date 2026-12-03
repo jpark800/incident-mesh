@@ -1,5 +1,6 @@
 # Scenario 7: deploy-caused errors with an unrelated flag change right after.
 id: deploy-errors-after-flag-checkout
+title: Errors after a deploy, with a flag change just before
 service: checkout
 alerts:
   - source: cloudwatch-prod

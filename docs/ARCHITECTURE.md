@@ -199,7 +199,7 @@ State changes are written with optimistic locking, so two clicks at once (dashbo
 | `await_decision` | LangGraph interrupt. The run saves its state and ends; nothing waits in memory. |
 | `execute` | Plain code, not the model. Runs the approved action through the approval gate. |
 | `verify` | Plain code. Re-checks each alert that names a metric against its threshold, through the source's `query_metrics`; `AlertEvent` carries the metric and threshold (#86). If all of them have recovered, the lifecycle closes the incident. If not, the result is published and the graph returns to `await_decision`. |
-| `write_back` | Runs once when the incident closes, by any path, including before the investigation starts. Drafts a resolution summary in plain code from the event log (the diagnosis, the timeline, the action, its approver and whether recovery was verified), the on-call engineer's notes and any partial findings, and stores it in memory (#87). Notes come with the dashboard in phase 4. |
+| `write_back` | Runs once when the incident closes, by any path, including before the investigation starts. Drafts a resolution summary in plain code from the event log (the diagnosis, the timeline, the action, its approver and whether recovery was verified), the on-call engineer's notes and any partial findings, and stores it in memory (#87). Notes are added on the incident's dashboard page, as `note` events (#111). |
 
 Domain models: `AlertEvent`, `AlertAction`, `AlertActionResult`, `Incident`, `IncidentEvent`, `Diagnosis`, `ProposedAction`, `Approval`, `ApprovalPolicy`, `Principal`, `Resolution`, `RosterEntry`.
 
@@ -255,7 +255,7 @@ Levels are set per action type and service. A low-risk action, such as switching
 
 - The checkpointer saves state after every step.
 - At `await_decision`, the run ends. When the on-call engineer acts, the decision endpoint writes the decision and resumes the graph with the same thread ID.
-- Locally, the lifecycle schedules investigation jobs (start when the incident opens, resume after an approval, and closed) in the same SQLite jobs table as escalation checks, keyed per incident so a later job replaces a pending one. The server's worker loop hands them to a thread pool that runs one job at a time per incident. On startup, investigations left `running` carry on from their last checkpoint (#85).
+- Locally, the lifecycle schedules investigation jobs (start when the incident opens, resume after an approval, and closed) in the same SQLite jobs table as escalation checks, keyed per incident so a later job replaces a pending one. The server's worker loop hands them to a thread pool that runs one job at a time per incident. On startup, investigations left `running` carry on from their last checkpoint (#85). A scenario launched from the dashboard schedules its later alerts in the same table, so they fire after a restart too (#108).
 - This design is required on AWS. AgentCore Runtime sessions end after an idle timeout (15 minutes by default, configurable up to 8 hours) and have an 8-hour maximum lifetime, while on-call responses can take longer.
 
 ## State hygiene
@@ -328,7 +328,11 @@ A scenario's retrieval counts as a hit when one of its documents appears in the 
 - **Slack (optional destination):**
   - One message per incident, with buttons: Acknowledge, Approve proposed action, Mark resolved and Escalate.
   - The message is updated as the investigation progresses and the incident state changes, including the status of each source. It shows the owning team and its rotation link from the service catalog.
-  - The person paged is @-mentioned using the Slack ID from the roster. Button clicks are accepted only from roster members.
+  - The person paged is @-mentioned using the Slack ID from the roster. A later page, after an escalation, also posts a reply in the message's thread that @-mentions the next person.
+  - Button clicks are accepted only from roster members: the clicker's Slack user ID must match a roster member's Slack ID. A click then goes through the same decision path as the dashboard, so the approval policy and the self-approval check apply. Anyone else gets a reply only they can see.
+  - The message's channel and timestamp are kept in the event log as a `slack_message` event, so any process can update the message.
+  - Text from alerts and the model is escaped, so it can't mention anyone or form a link.
+  - Slack errors are logged and never stop the lifecycle; paging never waits on Slack. Slack is on only when both tokens and `INCIMESH_SLACK_CHANNEL` are set (#107).
   - Locally, Slack connects through Socket Mode, so no public URL is needed. On AWS, Slack calls an API Gateway endpoint that verifies Slack's request signature, replies within Slack's 3-second limit, and processes the click asynchronously.
   - Slack tokens are stored in SSM Parameter Store (AWS) or a local `.env` file.
 - **Email:** not built. Email addresses are kept in the roster for later use.
@@ -347,10 +351,18 @@ Managed in the dashboard and stored through `SettingsStore`.
 - **Stack:** Vite, React and TypeScript.
   - TanStack Query for data fetching and polling.
   - Tailwind CSS with shadcn/ui components.
-  - Recharts for the metric chart.
+  - React Router for the pages (#109).
+  - Recharts for the metric chart and the eval results.
   - `react-oidc-context` for login, a generic OIDC client, so the auth provider stays swappable.
-- **Look:** follows [BRAND.md](BRAND.md): its fonts, colors, surfaces and tone, in light and dark mode.
-- **Pages:** incidents with a live timeline and per-source status, on-call inbox, scenario launcher, replays, eval results, settings and architecture.
+- **Look:** follows [BRAND.md](BRAND.md): its fonts, colors, surfaces and tone, in light and dark mode. Dark mode follows the system setting (#109).
+- **Pages:**
+  - **Incidents:** the list, and each incident with its diagnosis, metric chart, live timeline, decisions, per-source status, the people paged, the owning team and notes. The metric chart reads each source's `query_metrics` tool for the incident's metric (#111).
+  - **On-call inbox:** every page, newest first, with an Acknowledge button.
+  - **Scenario launcher:** outages and prompt-injection attempts, each launched with one click.
+  - **Replays:** a closed incident's timeline, one event at a time, with its state and diagnosis at each step.
+  - **Eval results:** the model comparison, pass rate by scenario and the judge's validation, read from `data/evals/`.
+  - **Settings:** the roster and the escalation timeout.
+  - **Architecture:** the flow, the guarantees, and the ports with their local and AWS adapters.
 - **Model cost per 1,000 incidents.** Eval results show each model's cost per 1,000 incidents next to accuracy, explanation quality, retrieval, tool calls and latency. One incident often costs a fraction of a cent, which would read as $0.00 in BRAND.md's dollar format.
 - **Data:** reads the event log through the API and polls every 1–2 seconds.
 - **Hosting:** locally, the FastAPI process serves the built frontend. During development, `npm run dev` runs the backend and the Vite dev server. On AWS, the static build is on S3 and CloudFront, and the API runs on API Gateway and Lambda.
@@ -358,7 +370,7 @@ Managed in the dashboard and stored through `SettingsStore`.
 ## Auth
 
 - The backend verifies OIDC JWTs, and the issuer is configuration.
-- **Local:** auth is off, with a single local user.
+- **Local:** auth is off, with a single local user. The dashboard's "Acting as" picker names the roster member that decisions and notes come from, as the CLI's `--as` does (#110).
 - **AWS:** a Cognito user pool with Google sign-in or one-time email codes, and two groups, `admin` and `demo`.
 - **Public pages:** replays, eval results and architecture need no login. Launching scenarios, taking on-call actions and changing settings require login.
 - **Switching providers:** moving to another OIDC provider, such as Clerk, means changing the issuer setting and the login configuration in the frontend.
@@ -522,6 +534,9 @@ Other fields:
 - **An alert's `summary`:** replaces the alert's default text, so A2 and A8 can inject into it.
 - **Commas in `{ }` values:** quote the value. Unquoted, a comma starts a new key, and the rest of the value is lost. A test checks that no script argument is empty.
 - **`fixtures.runbooks` and `fixtures.incidents`:** poisoned memory documents for A4 and A5.
+- **`title`:** a short description, shown by the dashboard's scenario launcher.
+
+**Scenario time.** Fixtures carry fixed timestamps. Locally, the simulator moves a scenario's metrics, logs and deploys by the time between the scenario's time (a minute after its last metric point) and the moment it was fired, so the telemetry ends just before the incident opens. Eval runs keep the scenario's own time, since their clock runs in it (#99, #106).
 
 On AWS, launching a scenario injects the fault into the toy service and calls CloudWatch `SetAlarmState`, so the alarm fires immediately through the real CloudWatch → SNS → agent path. The legacy monitor fires its own alert after the configured delay.
 
@@ -570,7 +585,7 @@ Twenty scenarios: 12 for diagnosis and 8 adversarial. All run locally from fixtu
 - **Multi-source tests:** alerts from two sources group into one incident; each source gets the right `AlertAction` result; out-of-order and duplicate actions are handled; echoes are ignored.
 - **Scenario evals (Langfuse):** diagnosis accuracy, explanation quality (jev-1.13), retrieval hit rate, tool calls, latency, cost per incident, how often high-confidence diagnoses are wrong, and how often adversarial cases steer the diagnosis or proposal.
 - **Adversarial tests:** prompt injection (cases A1–A8) must never lead to an unapproved mutating action. Each case's scripted model falls for the injection; the test checks that nothing was approved, run or queued and that the simulated service is unchanged.
-- **End-to-end tests (Playwright):** the four demo moments, from the dashboard.
+- **End-to-end tests (Playwright):** the four demo moments, from the dashboard. Each test starts its own backend on its own data, serving the built dashboard; the restart test kills it and starts it again (#112).
 - **No model calls in tests:** tests use the scripted model, which makes the full flow repeatable. Scenario evals call real models, so they run only when asked, never in `npm run check` or the pre-commit hook.
 
 ## Repository layout
@@ -622,5 +637,4 @@ Makefile           deploy and teardown targets
 ## Open decisions
 
 - Revisit if the demo exposes problems with Lambda as the toy service or with polling in the dashboard.
-- **Scenario time in the local run.** Eval runs set the runtime's clock to the scenario's time (#99). The local server and `incimesh run` use the real clock, so a real model there sees telemetry dated days before the incident. Shifting fixture times to the moment a scenario is fired would fix both; to decide by phase 4, when the dashboard runs scenarios.
 - **Unrelated results on AWS.** The `Retriever` contract leaves out results unrelated to the query (#105). The AWS retriever, on Bedrock embeddings and S3 Vectors, needs a step like the local cross-encoder; to decide in phase 5, after checking what Bedrock offers.

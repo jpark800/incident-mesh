@@ -128,21 +128,21 @@ Measure how well the agent works, and compare models.
 
 **Milestone: the local reference implementation is complete.**
 
-- [ ] Frontend on the phase 0 scaffold: TanStack Query, Tailwind CSS with shadcn/ui, and Recharts, styled per BRAND.md in light and dark mode.
-- [ ] Pages: incidents with a live timeline, per-source status, owning team and investigation status; on-call inbox; scenario launcher; settings (roster and escalation timeout); replays; eval results with model cost per 1,000 incidents; architecture.
-- [ ] FastAPI serves the built frontend.
-- [ ] Slack through Socket Mode: one message per incident with buttons, @-mention of the person paged, live updates, clicks accepted only from roster members.
-- [ ] Playwright end-to-end tests for the four demo moments.
+- [x] Frontend on the phase 0 scaffold: TanStack Query, Tailwind CSS with shadcn/ui, and Recharts, styled per BRAND.md in light and dark mode.
+- [x] Pages: incidents with a live timeline, per-source status, owning team and investigation status; on-call inbox; scenario launcher; settings (roster and escalation timeout); replays; eval results with model cost per 1,000 incidents; architecture.
+- [x] FastAPI serves the built frontend.
+- [x] Slack through Socket Mode: one message per incident with buttons, @-mention of the person paged, live updates, clicks accepted only from roster members.
+- [x] Playwright end-to-end tests for the four demo moments.
 
 **Success criteria:**
 
-- [ ] `npm run dev` starts everything, and each demo moment works from the dashboard, checked with the Playwright MCP server:
-  - [ ] One outage alerting in two systems is handled as one incident.
-  - [ ] A repeat incident is diagnosed using the first one's resolution.
-  - [ ] A paused workflow survives a backend restart.
-  - [ ] A prompt-injection attempt is blocked.
-- [ ] Every page follows BRAND.md in light and dark mode, checked with the Playwright MCP server.
-- [ ] Slack tests with a fake Slack client pass: one message per incident, buttons, the @-mention, live updates, and clicks accepted only from roster members.
+- [x] `npm run dev` starts everything, and each demo moment works from the dashboard, checked with the Playwright MCP server:
+  - [x] One outage alerting in two systems is handled as one incident.
+  - [x] A repeat incident is diagnosed using the first one's resolution.
+  - [x] A paused workflow survives a backend restart.
+  - [x] A prompt-injection attempt is blocked.
+- [x] Every page follows BRAND.md in light and dark mode, checked with the Playwright MCP server.
+- [x] Slack tests with a fake Slack client pass: one message per incident, buttons, the @-mention, live updates, and clicks accepted only from roster members.
 
 ## Phase 5: AWS adapters
 
@@ -202,5 +202,4 @@ The same core on AWS, passing the same contract tests.
 
 ## Open decisions
 
-- How the local server and `incimesh run` keep a scenario's time with a real model (by phase 4; see Open decisions in ARCHITECTURE.md).
 - How the AWS retriever leaves out unrelated results, as the `Retriever` contract requires (by phase 5, #105; see Open decisions in ARCHITECTURE.md).

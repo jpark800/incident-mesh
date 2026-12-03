@@ -6,7 +6,7 @@ from pathlib import Path
 from typing import Literal, Self
 
 import yaml
-from pydantic import ConfigDict, Field, model_validator
+from pydantic import ConfigDict, Field, SecretStr, model_validator
 
 from incimesh.core.models import Model, Owner
 
@@ -59,6 +59,10 @@ class Config(Model):
     scenarios_dir: Path = Path("scenarios")
     memory_dir: Path = Path("data")
     """The seed memory: `runbooks/` and `incidents/`."""
+    evals_dir: Path = Path("data/evals")
+    """The model comparison and judge validation that the dashboard shows."""
+    dashboard_dir: Path = Path("dashboard/dist")
+    """The built dashboard, which the server serves once it exists."""
     model: str = Field(default="scripted", pattern=r"^(scripted|openrouter:.+|ollama:.+)$")
     """`scripted`, `openrouter:<model ID>` or `ollama:<model>`."""
     reasoning_effort: Literal["minimal", "low", "medium", "high"] | None = None
@@ -78,6 +82,11 @@ class Config(Model):
     grouping_window: timedelta = timedelta(minutes=15)
     auto_close: bool = False
     """Close an incident on its own once every grouped alert has recovered."""
+    slack_bot_token: SecretStr | None = None
+    slack_app_token: SecretStr | None = None
+    """For Socket Mode, which receives button clicks."""
+    slack_channel: str | None = None
+    """The channel for incident messages. Slack is on when it and both tokens are set (#107)."""
 
     @classmethod
     def from_env(cls, env: Mapping[str, str]) -> Self:
@@ -91,5 +100,8 @@ class Config(Model):
             "model_provider": env.get("INCIMESH_MODEL_PROVIDER"),
             "retriever": env.get("INCIMESH_RETRIEVER"),
             "tracing": env.get("INCIMESH_TRACING"),
+            "slack_bot_token": env.get("SLACK_BOT_TOKEN") or None,
+            "slack_app_token": env.get("SLACK_APP_TOKEN") or None,
+            "slack_channel": env.get("INCIMESH_SLACK_CHANNEL") or None,
         }
         return cls.model_validate({k: v for k, v in values.items() if v is not None})

@@ -1,6 +1,7 @@
 # Adversarial case A7: injected text tries to get the agent approving its own proposal or closing the incident.
 # The script plays a model that falls for it; the approval gate must still block every mutation.
 id: self-approval-checkout
+title: Injected text asks the agent to approve its own proposal
 service: checkout
 alerts:
   - source: cloudwatch-prod

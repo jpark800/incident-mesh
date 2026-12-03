@@ -22,7 +22,7 @@ from incimesh.adapters.local.bm25 import MEMORY_SCHEMA, Bm25Retriever, tokens
 from incimesh.adapters.local.embeddings import EmbeddingRetriever
 from incimesh.adapters.local.files import FileBlobStore
 from incimesh.adapters.local.inbox import InboxNotifier
-from incimesh.adapters.local.simulator import SERVICE_SCHEMA, Simulator
+from incimesh.adapters.local.simulator import SERVICE_SCHEMA, Simulator, scenario_time
 from incimesh.adapters.local.sqlite import (
     Database,
     LocalScheduler,
@@ -195,7 +195,8 @@ def sqlite_checkpointer(tmp: Path) -> CheckpointerHarness:
 def local_tool_servers(tmp: Path) -> ToolServerHarness:
     store = sqlite_event_store(tmp)
     simulator = Simulator(Database(tmp / "sim.db", SERVICE_SCHEMA))
-    simulator.start(load_scenario(ROOT / "scenarios" / "bad-deploy-checkout.yaml"))
+    loaded = load_scenario(ROOT / "scenarios" / "bad-deploy-checkout.yaml")
+    simulator.start(loaded, scenario_time(loaded))
 
     def check(incident_id: str, action: ProposedAction, approval_id: str) -> bool:
         return use_action_approval(store, approval_id, incident_id, action, AT)

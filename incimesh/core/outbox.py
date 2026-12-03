@@ -3,7 +3,14 @@
 from collections.abc import Callable, Mapping
 from datetime import datetime
 
-from incimesh.core.models import SYSTEM, AlertActionResult, IncidentEvent, new_id, utc_now
+from incimesh.core.models import (
+    SYSTEM,
+    AlertAction,
+    AlertActionResult,
+    IncidentEvent,
+    new_id,
+    utc_now,
+)
 from incimesh.core.ports import ActionAdapter, EventStore
 
 
@@ -11,8 +18,8 @@ def deliver_pending(
     store: EventStore,
     adapters: Mapping[str, ActionAdapter],
     clock: Callable[[], datetime] = utc_now,
-) -> int:
-    """Deliver every pending action, record each result, and return how many were delivered."""
+) -> list[AlertAction]:
+    """Deliver every pending action, record each result, and return the actions delivered."""
     pending = store.pending_actions()
     for action in pending:
         try:
@@ -38,4 +45,4 @@ def deliver_pending(
             )
         )
         store.mark_delivered(action.action_id)
-    return len(pending)
+    return pending

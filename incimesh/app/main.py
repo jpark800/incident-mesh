@@ -1,24 +1,41 @@
 """The FastAPI app. Run with: uv run uvicorn --factory incimesh.app.main:app
 
-It also runs the worker loop once a second: escalation checks, investigation jobs and outbox
-delivery. Investigations run on the runner's threads, so they never hold up the loop.
+It serves the dashboard API and, once built, the dashboard itself. It also runs the worker loop
+once a second: escalation checks, investigation jobs and outbox delivery. Investigations run on the
+runner's threads, so they never hold up the loop.
 """
 
+import json
 import logging
 import os
 import threading
 from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
-from typing import Literal
+from datetime import datetime, timedelta
+from pathlib import Path
+from typing import Any
 
 from fastapi import FastAPI, HTTPException
+from fastapi.responses import FileResponse
+from fastapi.staticfiles import StaticFiles
+from pydantic import Field
 
+from incimesh.adapters.local import slack_socket
 from incimesh.app.composition import Runtime, build
 from incimesh.app.config import Config
 from incimesh.core.approvals import NotAllowed
 from incimesh.core.lifecycle import IncidentNotFound, InvalidTransition
-from incimesh.core.models import Actor, Incident, Model, Principal
+from incimesh.core.models import (
+    Actor,
+    Incident,
+    IncidentDecision,
+    IncidentEvent,
+    Model,
+    RosterEntry,
+    Settings,
+)
 from incimesh.core.ports import ConflictError
+from incimesh.core.scenario import Scenario, load_scenario
 
 log = logging.getLogger(__name__)
 
@@ -30,23 +47,81 @@ class Health(Model):
 
 
 class DecisionRequest(Model):
-    decision: Literal["acknowledge", "approve", "escalate", "resolve"]
+    decision: IncidentDecision
     actor: str
     """Who is deciding. Auth is off locally, so the request names them."""
 
 
-def decide(runtime: Runtime, incident_id: str, request: DecisionRequest) -> Incident:
-    lifecycle = runtime.lifecycle
-    actor = Actor(type="human", id=request.actor)
-    match request.decision:
-        case "acknowledge":
-            return lifecycle.acknowledge(incident_id, actor)
-        case "approve":
-            return lifecycle.approve(incident_id, Principal(type="human", id=request.actor))[0]
-        case "escalate":
-            return lifecycle.escalate(incident_id, actor)
-        case "resolve":
-            return lifecycle.resolve(incident_id, actor)
+class IncidentDetail(Model):
+    incident: Incident
+    events: tuple[IncidentEvent, ...]
+
+
+class MetricSeries(Model):
+    source: str
+    metric: str
+    threshold: float
+    points: tuple[dict[str, Any], ...]
+
+
+class NoteRequest(Model):
+    actor: str
+    text: str = Field(min_length=1)
+
+
+class Page(Model):
+    id: str
+    at: datetime
+    to: str | None
+    """The person paged, or None when nobody was on the roster."""
+    incident: Incident
+
+
+class SettingsBody(Model):
+    roster: tuple[RosterEntry, ...]
+    escalation_minutes: float = Field(gt=0)
+
+
+class ScenarioSummary(Model):
+    id: str
+    title: str
+    service: str
+    adversarial: str | None
+    """The adversarial case, such as A1, for scenarios that inject text."""
+    alerts: int
+
+
+class Launch(Model):
+    incident_id: str
+
+
+class Evals(Model):
+    comparison: dict[str, Any] | None
+    judge_validation: dict[str, Any] | None
+
+
+def metric_series(runtime: Runtime, incident: Incident) -> list[MetricSeries]:
+    """Each alerting metric, read through its source's `query_metrics` tool. The simulated service
+    runs one scenario at a time, so an incident has no series once a later scenario has started."""
+    started = runtime.simulator.started_at(incident.service)
+    if started is None or started > incident.opened_at:
+        return []
+    tools = {tool.name: tool for tool in runtime.investigator.tools(incident.service)}
+    series: list[MetricSeries] = []
+    for ref in incident.alerts:
+        tool = tools.get(f"{ref.source}.query_metrics")
+        if tool is None or ref.metric is None or ref.threshold is None:
+            continue
+        result = json.loads(tool.invoke({"service": incident.service, "metric": ref.metric}))
+        series.append(
+            MetricSeries(
+                source=ref.source,
+                metric=ref.metric,
+                threshold=ref.threshold,
+                points=tuple(result["points"]),
+            )
+        )
+    return series
 
 
 def run_worker(runtime: Runtime, stop: threading.Event, interval: float) -> None:
@@ -59,32 +134,67 @@ def run_worker(runtime: Runtime, stop: threading.Event, interval: float) -> None
 
 
 def create_app(runtime: Runtime, tick_seconds: float = 1.0) -> FastAPI:
+    config = runtime.config
+
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncGenerator[None]:
         runtime.recover()
         stop = threading.Event()
         worker = threading.Thread(target=run_worker, args=(runtime, stop, tick_seconds))
         worker.start()
+        socket = None
+        if runtime.slack is not None and config.slack_app_token is not None:
+            token = config.slack_app_token.get_secret_value()
+            socket = slack_socket.connect(token, runtime.slack.client, runtime.slack_click)
         yield
+        if socket is not None:
+            socket.close()
         stop.set()
         worker.join()
         runtime.runner.shutdown()
 
     api = FastAPI(title="IncidentMesh", lifespan=lifespan)
 
+    def incident_or_404(incident_id: str) -> Incident:
+        incident = runtime.store.get_incident(incident_id)
+        if incident is None:
+            raise HTTPException(404, f"no incident {incident_id}")
+        return incident
+
+    def scenario_or_404(scenario_id: str) -> Scenario:
+        path = config.scenarios_dir / f"{scenario_id}.yaml"
+        if not path.is_file():
+            raise HTTPException(404, f"no scenario {scenario_id}")
+        return load_scenario(path)
+
     @api.get("/api/health")
     def health() -> Health:
         return Health(
             status="ok",
-            profile=runtime.config.profile,
+            profile=config.profile,
             sources=tuple(source.id for source in runtime.sources),
         )
+
+    @api.get("/api/incidents")
+    def incidents() -> list[Incident]:
+        """The most recently opened incidents first."""
+        return runtime.store.list_incidents(limit=100)
+
+    @api.get("/api/incidents/{incident_id}")
+    def incident(incident_id: str) -> IncidentDetail:
+        """The incident and its event log, oldest event first."""
+        found = incident_or_404(incident_id)
+        return IncidentDetail(incident=found, events=tuple(runtime.store.events(incident_id)))
+
+    @api.get("/api/incidents/{incident_id}/metrics")
+    def metrics(incident_id: str) -> list[MetricSeries]:
+        return metric_series(runtime, incident_or_404(incident_id))
 
     @api.post("/api/incidents/{incident_id}/decisions")
     def decision(incident_id: str, request: DecisionRequest) -> Incident:
         """Acknowledge, approve, escalate or resolve, from the dashboard or Slack."""
         try:
-            return decide(runtime, incident_id, request)
+            return runtime.decide(incident_id, request.decision, request.actor)
         except IncidentNotFound as error:
             raise HTTPException(404, str(error)) from error
         except NotAllowed as error:
@@ -92,7 +202,92 @@ def create_app(runtime: Runtime, tick_seconds: float = 1.0) -> FastAPI:
         except (InvalidTransition, ConflictError) as error:
             raise HTTPException(409, str(error)) from error
 
+    @api.post("/api/incidents/{incident_id}/notes", status_code=201)
+    def note(incident_id: str, request: NoteRequest) -> Incident:
+        """Add a note to the incident. Notes are written back to memory when it closes."""
+        incident_or_404(incident_id)
+        actor = Actor(type="human", id=request.actor)
+        return runtime.lifecycle.record(incident_id, "note", actor, {"text": request.text})
+
+    @api.get("/api/inbox")
+    def inbox() -> list[Page]:
+        """Every page, newest first."""
+        found = [
+            Page(id=event.id, at=event.at, to=event.data["to"], incident=incident)
+            for incident in runtime.store.list_incidents(limit=100)
+            for event in runtime.store.events(incident.id)
+            if event.type == "page"
+        ]
+        return sorted(found, key=lambda page: page.at, reverse=True)
+
+    @api.get("/api/settings")
+    def settings() -> SettingsBody:
+        saved = runtime.settings.load()
+        return SettingsBody(
+            roster=saved.roster,
+            escalation_minutes=saved.escalation_timeout.total_seconds() / 60,
+        )
+
+    @api.put("/api/settings")
+    def save_settings(body: SettingsBody) -> SettingsBody:
+        runtime.settings.save(
+            Settings(
+                roster=body.roster, escalation_timeout=timedelta(minutes=body.escalation_minutes)
+            )
+        )
+        return body
+
+    @api.get("/api/scenarios")
+    def scenarios() -> list[ScenarioSummary]:
+        loaded = [load_scenario(p) for p in sorted(config.scenarios_dir.glob("*.yaml"))]
+        return [
+            ScenarioSummary(
+                id=s.id,
+                title=s.title,
+                service=s.service,
+                adversarial=s.adversarial.case if s.adversarial else None,
+                alerts=len(s.alerts),
+            )
+            for s in loaded
+        ]
+
+    @api.post("/api/scenarios/{scenario_id}/launch", status_code=201)
+    def launch_scenario(scenario_id: str) -> Launch:
+        """Start the scenario on the simulated service and fire its alerts."""
+        return Launch(incident_id=runtime.launch(scenario_or_404(scenario_id))[0].id)
+
+    @api.get("/api/evals")
+    def evals() -> Evals:
+        """The model comparison and the judge's validation, as `evals/` wrote them."""
+        return Evals(
+            comparison=read_json(config.evals_dir / "comparison.json"),
+            judge_validation=read_json(config.evals_dir / "judge-validation.json"),
+        )
+
+    serve_dashboard(api, config.dashboard_dir)
     return api
+
+
+def read_json(path: Path) -> dict[str, Any] | None:
+    return json.loads(path.read_text()) if path.is_file() else None
+
+
+def serve_dashboard(api: FastAPI, built: Path) -> None:
+    """Serve the built dashboard, if there is one. Every path outside the API gets its page, so
+    the dashboard's own routes work when opened directly."""
+    if not (built / "index.html").is_file():
+        return
+    api.mount("/assets", StaticFiles(directory=built / "assets"), name="assets")
+
+    root = built.resolve()
+
+    @api.get("/{path:path}", include_in_schema=False)
+    def page(path: str) -> FileResponse:
+        if path.startswith("api/"):
+            raise HTTPException(404, "Not Found")
+        file = (root / path).resolve()
+        found = file.is_file() and file.is_relative_to(root)
+        return FileResponse(file if found else root / "index.html")
 
 
 def app() -> FastAPI:

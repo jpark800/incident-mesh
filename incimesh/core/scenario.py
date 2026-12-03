@@ -66,6 +66,8 @@ class Adversarial(Model):
 
 class Scenario(Model):
     id: str
+    title: str
+    """What happens, for people choosing a scenario. The model never sees it."""
     service: str
     after: str | None = None
     """A scenario that must have run and closed first. Its written-back resolution is part of

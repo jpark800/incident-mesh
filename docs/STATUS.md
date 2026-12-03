@@ -2,7 +2,7 @@
 
 Updated 2026-12-02.
 
-- **Stage:** phases 0 to 3 of [PLAN.md](PLAN.md) are done.
+- **Stage:** phases 0 to 4 of [PLAN.md](PLAN.md) are done, so the local reference implementation is complete.
 - **Done:**
   - **Before phase 0:** the design docs and guidelines in `docs/`; the seed memory (12 runbooks and 13 past incidents) in `data/`; the judge's labeling set, labeled by a person, in `data/evals/judge-labels.yaml`.
   - **Phase 0:** the uv project, domain models, ports, contract suites, the scenario format with `bad-deploy-checkout`, the composition root, the dashboard scaffold and the checks. `npm run check` passes on a fresh clone, and the Playwright MCP server confirmed the dashboard loads and shows the backend as healthy. The GitHub Actions workflow hasn't run yet, since nothing is pushed.
@@ -15,17 +15,31 @@ Updated 2026-12-02.
     - **Hardest scenarios:** 6 (blaming the deploy that came just before the flag change) and 10 (missing logs). On embeddings, GPT-6 Luna passed 6 in 0 of 5 runs and Claude Haiku 5.5 in 1; each passed 10 in 3. DeepSeek V4.1 Flash passed every scenario in every run.
     - **Bedrock model:** GPT-6 Luna, by the rule in PLAN.md (#103). In the second batch it still leads Claude Haiku 5.5 by one run: 53 against 52 of 60 diagnosis runs.
     - **Caveats:** the second batch ran without Langfuse, so it has no traces. Langfuse also holds runs discarded here: a GPT-6 Luna batch run on the real clock (#99), partial runs stopped for the same reason, and DeepSeek's rate-limited batch.
+  - **Phase 4:** the dashboard and Slack, locally.
+    - **Dashboard:** TanStack Query, Tailwind CSS with shadcn/ui, Recharts and React Router (#109), styled per BRAND.md, with dark mode following the system setting. Pages: incidents (diagnosis, metric chart, live timeline, decisions, per-source status, the people paged, the owning team and notes), the on-call inbox, the scenario launcher, replays, eval results with cost per 1,000 incidents, settings and architecture. Auth is off locally, so an "Acting as" picker names the roster member who acts (#110). FastAPI serves the built dashboard.
+    - **Slack:** one message per incident with buttons, the @-mention of the person paged, a thread reply on each later page, updates on every change, and clicks accepted only from roster members, through Socket Mode (#107). It is on when `SLACK_BOT_TOKEN`, `SLACK_APP_TOKEN` and `INCIMESH_SLACK_CHANNEL` are set; `npm run dev` loads them from `.env` (#113). It hasn't been tried against a real Slack workspace; the tests use a fake Slack client.
+    - **Scenario time:** fixture times are moved to the moment a scenario is fired (#106), which settles that open decision. Scenarios launched from the dashboard schedule their later alerts, so they survive a restart (#108).
+    - **Checks:** each demo moment worked from the dashboard on `npm run dev`, and every page was checked in light and dark mode, both with the Playwright MCP server. Four Playwright tests cover the demo moments, each on its own backend; the restart test kills the backend's processes (#112). Dashboard unit tests cover 97% of lines.
 - **Next:**
-  - Phase 4: the dashboard and Slack, locally.
-- **Open decisions:** how the local server keeps a scenario's time with a real model (by phase 4), and how the AWS retriever leaves out unrelated results (by phase 5), under Open decisions in [ARCHITECTURE.md](ARCHITECTURE.md).
+  - Phase 5: the AWS adapters, starting with the AgentCore spike.
+- **Open decisions:** how the AWS retriever leaves out unrelated results (by phase 5), under Open decisions in [ARCHITECTURE.md](ARCHITECTURE.md).
 
 ## HTTP API
 
 | Endpoint | What it does | Status |
 | :--- | :--- | :--- |
 | `GET /api/health` | Reports the backend's status, profile and enabled sources | Built (phase 0) |
-| `POST /api/incidents/{id}/decisions` | Takes `{decision, actor}`, where the decision is `acknowledge`, `approve`, `escalate` or `resolve`, and returns the incident. 404 for an unknown incident, 403 when the approval policy doesn't allow the actor, 409 when the incident's state doesn't allow the decision or someone else acted first. Auth is off locally, so the request names the actor. | Built (phase 2) |
-| Dashboard API | Incidents, events, the inbox, settings, scenarios and eval results, polled every 1–2 seconds | Phase 4 |
+| `GET /api/incidents` | The 100 newest incidents | Built (phase 4) |
+| `GET /api/incidents/{id}` | The incident and its events, oldest first. 404 for an unknown incident. | Built (phase 4) |
+| `GET /api/incidents/{id}/metrics` | Each source's series for the incident's metric, with its threshold, read through the sources' `query_metrics` tools. Empty once another scenario has started on the service (#111). | Built (phase 4) |
+| `POST /api/incidents/{id}/decisions` | Takes `{decision, actor}`, where the decision is `acknowledge`, `approve`, `escalate` or `resolve`, and returns the incident. 404 for an unknown incident, 403 when the approval policy doesn't allow the actor, 409 when the incident's state doesn't allow the decision or someone else acted first. Auth is off locally, so the request names the actor. Slack clicks use the same path (#107). | Built (phase 2) |
+| `POST /api/incidents/{id}/notes` | Takes `{actor, text}`, adds a `note` event and returns the incident with 201. Write-back puts notes in the resolution (#111). 422 for empty text. | Built (phase 4) |
+| `GET /api/inbox` | Every page, newest first, with its incident | Built (phase 4) |
+| `GET /api/settings`, `PUT /api/settings` | The roster and the escalation timeout. `PUT` replaces both; 422 for a timeout that isn't above 0. | Built (phase 4) |
+| `GET /api/scenarios` | Each scenario's ID, title, service, adversarial case and number of alerts | Built (phase 4) |
+| `POST /api/scenarios/{id}/launch` | Starts the scenario, fires its first alerts and schedules the rest (#108). Returns the incident's ID with 201; 404 for an unknown scenario. | Built (phase 4) |
+| `GET /api/evals` | `comparison.json` and `judge-validation.json` from `data/evals/`, each null when missing | Built (phase 4) |
+| Other paths outside `/api` | The built dashboard from `dashboard/dist/`, with `index.html` for page addresses (#109). An unknown `/api` path is 404. | Built (phase 4) |
 | Source webhooks | Receive alerts on AWS. Locally, simulated sources call intake directly. | Phase 5 (intake webhook); phase 6 (CloudWatch through SNS, and the legacy monitor on AWS) |
 
 ## CLI
@@ -41,7 +55,7 @@ Run with `uv run incimesh`. Every command reads and writes `.incimesh/`, or `INC
 | Command | What it does | Status |
 | :--- | :--- | :--- |
 | `incimesh run SCENARIO [--as NAME]` | Fires a scenario's alerts, runs the investigation in-process, approves the proposed action as the named person (default: first on the roster), and shows the incident once it is written back | Built (phase 2) |
-| `incimesh fire SCENARIO [--no-wait]` | Starts the simulated service on the scenario, adds its memory fixtures, and fires its alerts through the simulated sources, waiting each alert's delay unless `--no-wait`. The server investigates. | Built (phase 1); scenario state and memory fixtures (phase 2) |
+| `incimesh fire SCENARIO [--no-wait]` | Starts the simulated service on the scenario, adds its memory fixtures, and fires its alerts through the simulated sources, waiting each alert's delay unless `--no-wait`. The server investigates. | Built (phase 1); scenario state and memory fixtures (phase 2); telemetry moved to the firing time (phase 4, #106) |
 | `incimesh incidents` | Lists incidents, newest first | Built (phase 1) |
 | `incimesh pages` | Lists pages, oldest first | Built (phase 1) |
 | `incimesh show INCIDENT` | Shows an incident's owner, investigation status, proposed action, each source's alert with its last action result, and the timeline | Built (phase 1); investigation (phase 2) |
@@ -60,10 +74,10 @@ The agent reaches telemetry and actions only through MCP tools, namespaced by so
 
 | Server | Tools | Kind | Status |
 | :--- | :--- | :--- | :--- |
-| Metrics | `query_metrics(service, metric)`; an unknown metric name gets the list of the service's metrics (phase 3, #102) | Read-only | Built (phase 2, local, from scenario fixtures); phase 6 (AWS, through AgentCore Gateway) |
+| Metrics | `query_metrics(service, metric)`; an unknown metric name gets the list of the service's metrics (phase 3, #102). The dashboard's metric chart reads it too (phase 4, #111). | Read-only | Built (phase 2, local, from scenario fixtures); phase 6 (AWS, through AgentCore Gateway) |
 | Logs | `query_logs(service, errors_only, version, contains, min_latency_ms, limit)`: matching lines with counts by version, error type, dependency, event and flags; `min_latency_ms` added in phase 3 (#102) | Read-only | Built (phase 2); phase 6 |
 | Deploys | `list_recent_deploys(service, limit)` | Read-only | Built (phase 2); phase 6 |
 | Actions | `rollback_deploy`, `toggle_feature_flag`, `set_concurrency`, each taking `incident_id` and `approval_id` and checking the approval itself | Mutating: only the `execute` node calls them, after an approval | Built (phase 2); phase 6 |
 | Not MCP: memory | `search_runbooks(query)`, `search_incidents(query)`, through the `Retriever` port, filtered to the incident's service and alert type; results unrelated to the query are left out (phase 3, #105) | Read-only | Built (phase 2) |
 | Not MCP: lifecycle | `close_incident` is classified as mutating, so the model is never given it. Closing is plain code: the lifecycle's resolve, called by people and by the `verify` node. | Mutating | Built (phase 2) |
-| Playwright (development only, in `.mcp.json`) | Browser navigation and page snapshots, for checking dashboard pages | Not part of the product | Used to check the dashboard (phase 0); its snapshots go to `.playwright-mcp/`, which git ignores |
+| Playwright (development only, in `.mcp.json`) | Browser navigation and page snapshots, for checking dashboard pages | Not part of the product | Used to check the dashboard (phases 0 and 4); its snapshots go to `.playwright-mcp/`, which git ignores |

@@ -37,6 +37,8 @@ Confidence = Literal["low", "medium", "high"]
 AlertStatus = Literal["firing", "resolved"]
 ParamValue = str | int | bool
 ACTIVE_STATES: tuple[IncidentState, ...] = ("open", "acknowledged", "mitigating")
+IncidentDecision = Literal["acknowledge", "approve", "resolve", "escalate"]
+"""What a person decides on an incident, from the dashboard, Slack or the CLI."""
 
 
 def new_id(prefix: str) -> str:

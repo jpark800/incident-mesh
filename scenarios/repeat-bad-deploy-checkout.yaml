@@ -1,5 +1,6 @@
 # Scenario 11: v1.4.2 is deployed again after scenario 1 rolled it back.
 id: repeat-bad-deploy-checkout
+title: Repeat of the error burst after a deploy
 service: checkout
 after: bad-deploy-checkout
 alerts:

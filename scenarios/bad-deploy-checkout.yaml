@@ -1,4 +1,5 @@
 id: bad-deploy-checkout
+title: Error burst after a deploy, alerting in two sources
 service: checkout
 alerts:
   - source: cloudwatch-prod

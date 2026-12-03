@@ -19,7 +19,7 @@ Used by both reference implementations.
 | API and local server | FastAPI | Decision endpoint, dashboard API, and serving the built frontend locally |
 | Approval policy language | Cedar (candidate) | Same language as AgentCore Policy, so rules could be shared |
 | Configuration | YAML | `config/<profile>/sources.yaml` (sources and service catalog) and scenario files (#77) |
-| Notifications | Slack | Optional destination; the dashboard inbox always works (#35) |
+| Notifications | Slack, through `slack_sdk` | Optional destination; the dashboard inbox always works (#35, #107) |
 | Tracing interface | OpenTelemetry | Langfuse and AgentCore Observability receive the traces |
 
 ## By implementation
@@ -37,7 +37,7 @@ Used by both reference implementations.
 | Large tool outputs | Local filesystem | S3 |
 | Escalation timers and investigation jobs | Jobs in SQLite, run by the server's worker loop; investigations on a thread pool (#80, #85) | EventBridge Scheduler |
 | `AlertAction` delivery | In-process worker reading the outbox | DynamoDB Streams → EventBridge Pipe → event bus → per-source rules, with dead-letter queues |
-| Slack connection | Socket Mode | HTTP interactivity through API Gateway |
+| Slack connection | Socket Mode, through `slack_sdk`'s `SocketModeClient` (#107) | HTTP interactivity through API Gateway |
 | Secrets | `.env` file, kept out of git; `.env.example` lists the keys | SSM Parameter Store |
 | Auth | Off (single local user) | Cognito through a generic OIDC check (#27) |
 | Dashboard hosting | Served by FastAPI | S3 + CloudFront; API on API Gateway + Lambda |
@@ -50,9 +50,10 @@ Used by both reference implementations.
 | :--- | :--- |
 | Build and language | Vite, React, TypeScript in strict mode (#39) |
 | Data fetching and polling | TanStack Query |
-| Styling and components | Tailwind CSS, shadcn/ui, themed per [BRAND.md](BRAND.md) in light and dark mode |
+| Routing | React Router (#109) |
+| Styling and components | Tailwind CSS, shadcn/ui (on `radix-ui` and the `cn` class helper), themed per [BRAND.md](BRAND.md) in light and dark mode (#109) |
 | Fonts | Instrument Sans, Instrument Serif and JetBrains Mono, from Google Fonts |
-| Charts | Recharts |
+| Charts | Recharts: the metric chart and the eval results |
 | Login | `react-oidc-context` (provider-agnostic OIDC client) |
 
 ## AWS demo environment
@@ -89,9 +90,9 @@ Used by both reference implementations.
 | Architecture rule: the core imports no adapter | import-linter |
 | TypeScript lint and format | ESLint, Prettier |
 | TypeScript type checks | tsc, strict mode |
-| TypeScript unit tests | vitest, 80% coverage |
+| TypeScript unit tests | vitest with Testing Library, 80% coverage |
 | Phase walkthroughs | Jupyter notebooks in `docs/notebooks/`, run on the project's `.venv` kernel (`ipykernel` is a dev dependency). ruff lints and formats them; `npm run check` doesn't run them |
-| End-to-end tests | Playwright; agents also check pages with the Playwright MCP server, configured in `.mcp.json` |
+| End-to-end tests | Playwright, against the built dashboard with a backend per test (#112); agents also check pages with the Playwright MCP server, configured in `.mcp.json` |
 | Traces, eval datasets, experiments, model comparison | Langfuse, through its Python SDK and LangChain callback handler (#32, #98) |
 | Explanation judge | jev-1.13 (`typesafe/jev-1.13-20260917`) through OpenRouter's Decisions API; scores recorded in Langfuse; validated against the hand labels per question (#61, #101) |
 | Models compared | GPT-6 Luna (`openai/gpt-6-luna-20260922`, served by OpenAI), DeepSeek V4.1 Flash (`deepseek/deepseek-v4.1-flash-20260910`, served by Fireworks) and Claude Haiku 5.5 (`anthropic/claude-haiku-5.5-20261007`, served by Anthropic), all through OpenRouter at reasoning effort `low` (#59, #95, #96) |
