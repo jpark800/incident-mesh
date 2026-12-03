@@ -57,7 +57,7 @@ flowchart LR
 | Source status updates | own: per-source `AlertAction` adapter | adapters for the two simulated sources | CloudWatch adapter; simulated legacy source adapter |
 | Telemetry tools (metrics, logs, deploys) | MCP, namespaced by source | local MCP servers reading scenario data files | AgentCore Gateway → Lambdas calling CloudWatch and the demo service's deploy history |
 | Remediation actions | MCP | simulated actions that change the simulated service's state | AgentCore Gateway → Lambdas acting on the demo service |
-| Model | LangChain chat model | scripted fake model (default); OpenRouter for development and the model comparison (#93); Ollama (optional) | GPT-6 Luna on Bedrock, chosen by the model comparison (#103); OpenRouter or other endpoints where policy allows |
+| Model | LangChain chat model | scripted fake model (default); OpenRouter for development and the model comparison (#93); Ollama (optional) | GPT-6 Luna on Bedrock, chosen by the model comparison (#103), through OpenRouter until the account's Bedrock quota is raised (#120); OpenRouter or other endpoints where policy allows |
 | Retrieval | own: `Retriever` | BM25 (default); embeddings with fastembed and a cross-encoder that drops unrelated results, selectable in config (#92, #97, #105) | Bedrock embeddings + S3 Vectors |
 | Workflow state | LangGraph checkpointer | SQLite | DynamoDB, with S3 offload for large checkpoints |
 | Event log, approvals and outbox | own: `EventStore` | SQLite | DynamoDB |
@@ -68,7 +68,7 @@ flowchart LR
 | Notifications | own: `Notifier` | dashboard inbox (always); Slack via Socket Mode (optional) | dashboard inbox (always); Slack via HTTP interactivity |
 | Tracing and evals | OpenTelemetry / Langfuse | off by default; Langfuse optional | Langfuse Cloud; AgentCore Observability |
 | Hosting | thin entry points | one Python process (FastAPI) | AgentCore Runtime for the agent; Lambda for intake, API, decisions, actions and tools |
-| Auth | OIDC token check | off (single local user) | Cognito |
+| Auth | OIDC token check | off (single local user) | Cognito, with one-time email codes (#119) |
 
 ## Multiple sources
 
@@ -316,7 +316,7 @@ A scenario's retrieval counts as a hit when one of its documents appears in the 
 - Configuration selects the model:
   - **Scripted:** local default. Returns predetermined tool calls and answers per scenario, so the whole flow is deterministic. Every test uses it. Its script comes from the scenario running on the incident's simulated service, and it counts its earlier replies to know its step, so it resumes correctly from a checkpoint (#88).
   - **Ollama:** local option with real reasoning and no account. Small models are weaker at multi-step tool calling.
-  - **Bedrock:** AWS reference. It runs GPT-6 Luna, chosen by the model comparison (#103).
+  - **Bedrock:** AWS reference. It runs GPT-6 Luna, chosen by the model comparison (#103). Until the account's Bedrock quota for it is raised, the agent on AWS calls the same model through OpenRouter, and AgentCore Identity holds the OpenRouter key (#120).
   - **OpenRouter or other hosted endpoints:** used for development and model comparisons, and usable in any deployment where the customer's policy allows sending data to that provider.
 - **Settings:** `INCIMESH_MODEL` is `scripted`, `openrouter:<model ID>` or `ollama:<model>`; `INCIMESH_REASONING_EFFORT` sets the reasoning effort, and `INCIMESH_MODEL_PROVIDER` names the one OpenRouter provider to serve the model. OpenRouter requests require every parameter they send (#93, #95).
 - **Structured output:** the diagnosis uses JSON-schema output, not a forced tool call. Every object in the schema is closed and lists every field as required, with optional fields nullable, which OpenAI's, Anthropic's and Bedrock's structured output all accept (#94).
@@ -371,7 +371,7 @@ Managed in the dashboard and stored through `SettingsStore`.
 
 - The backend verifies OIDC JWTs, and the issuer is configuration.
 - **Local:** auth is off, with a single local user. The dashboard's "Acting as" picker names the roster member that decisions and notes come from, as the CLI's `--as` does (#110).
-- **AWS:** a Cognito user pool with Google sign-in or one-time email codes, and two groups, `admin` and `demo`.
+- **AWS:** a Cognito user pool with one-time email codes, and two groups, `admin` and `demo`. Google sign-in comes in phase 6 (#119).
 - **Public pages:** replays, eval results and architecture need no login. Launching scenarios, taking on-call actions and changing settings require login.
 - **Switching providers:** moving to another OIDC provider, such as Clerk, means changing the issuer setting and the login configuration in the frontend.
 
@@ -449,9 +449,9 @@ The AWS reference is defined in Terraform, split into separate stacks so parts c
 
 | Stack | Contents | Safe to destroy? |
 | :--- | :--- | :--- |
-| `bootstrap` | S3 bucket for Terraform state, using S3's native state locking | Last, and only for a full teardown |
+| `bootstrap` | S3 bucket for Terraform state, using S3's native state locking; the AWS Budgets alarm (#118) | Last, and only for a full teardown |
 | `data` | DynamoDB tables (with streams), S3 buckets, S3 Vectors index, Cognito user pool, SSM parameters | Loses incidents, memory and users unless `retain_data = true` |
-| `agent` | AgentCore Runtime, Gateway and Policy, S3 bucket for the agent's zip, intake, decision, action-adapter and tool Lambdas, SNS topic, EventBridge Pipe, bus and rules, scheduler roles | Yes; redeploy rebuilds it |
+| `agent` | AgentCore Runtime, Gateway and Policy, S3 bucket for the agent's zip, the OpenRouter key in AgentCore Identity (#120), intake, decision, action-adapter and tool Lambdas, SNS topic, EventBridge Pipe, bus and rules, scheduler roles | Yes; redeploy rebuilds it |
 | `web` | API Gateway, API Lambdas, dashboard bucket, CloudFront distribution | Yes |
 | `demo-env` | Demo service, simulated legacy monitor, CloudWatch alarms, traffic generator | Yes; removing it stops the per-alarm monthly charge |
 
@@ -473,7 +473,7 @@ For a clean full teardown, buckets set `force_destroy`, and DynamoDB deletion pr
 ## Cost controls (AWS)
 
 - Only signed-in users can launch scenarios, with per-user and global daily limits.
-- An AWS Budgets alarm watches total spend.
+- An AWS Budgets alarm, in the `bootstrap` stack, watches total spend and emails the address in `.env` (#118).
 - Replays cost nothing.
 - The traffic generator runs only during scenarios.
 - Idle cost is close to zero. Everything is pay-per-use except a small monthly charge per CloudWatch alarm, which `make pause` removes.

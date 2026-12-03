@@ -148,10 +148,10 @@ Measure how well the agent works, and compare models.
 
 The same core on AWS, passing the same contract tests.
 
-- [ ] Spike: a minimal agent on AgentCore Runtime, deployed as a zip (#116), calling one Lambda tool through AgentCore Gateway. Confirm the session limits and MCP behavior the design relies on. Fall back to a container image only if the zip hits a blocker.
-- [ ] Terraform stacks `bootstrap`, `data`, `agent` and `web`, and the Make targets.
-- [ ] Adapters: DynamoDB `EventStore` and `SettingsStore`; DynamoDB checkpointer with S3 offload; S3 `BlobStore`; the Bedrock model chosen in phase 3; Bedrock embeddings with S3 Vectors; EventBridge Scheduler; outbox delivery through DynamoDB Streams, EventBridge Pipe and per-source rules; Slack over HTTP interactivity.
-- [ ] Cognito login through the generic OIDC check.
+- [ ] Spike: a minimal agent on AgentCore Runtime, deployed as a zip (#116), calling one Lambda tool through AgentCore Gateway. Confirm the session limits and MCP behavior the design relies on, and that the agent can read the OpenRouter key from AgentCore Identity (#120). Fall back to a container image only if the zip hits a blocker.
+- [ ] Terraform stacks `bootstrap`, `data`, `agent` and `web`, and the Make targets, with the AWS Budgets alarm in `bootstrap`, emailing the address in `.env` (#118).
+- [ ] Adapters: DynamoDB `EventStore` and `SettingsStore`; DynamoDB checkpointer with S3 offload; S3 `BlobStore`; the model chosen in phase 3, on Bedrock, or through OpenRouter until the account's Bedrock quota is raised (#120); Bedrock embeddings with S3 Vectors; EventBridge Scheduler; outbox delivery through DynamoDB Streams, EventBridge Pipe and per-source rules; Slack over HTTP interactivity.
+- [ ] Cognito login with one-time email codes, through the generic OIDC check (#119).
 - [ ] Phase 2 notebook: show the investigation graph as a diagram next to its list of edges. Draw it from the compiled graph, so it stays in step with the code, and render it locally, not through an outside service.
 
 **Success criteria:**
@@ -168,7 +168,8 @@ The same core on AWS, passing the same contract tests.
 - [ ] Scenario launch: fault injection plus `SetAlarmState`.
 - [ ] AgentCore Policy rules as the second guardrail layer.
 - [ ] Dashboard on S3 and CloudFront: public replays, eval results and architecture; login for launches, on-call actions and settings.
-- [ ] Cost controls: per-user and global daily scenario limits, an AWS Budgets alarm, and `make pause`, `make down` and `make nuke`.
+- [ ] Google sign-in in the Cognito user pool, beside the email codes (#119). It needs a Google OAuth client ID and secret in `.env`.
+- [ ] Cost controls: per-user and global daily scenario limits, and `make pause`, `make down` and `make nuke`.
 - [ ] Reliability: idempotent intake, dead-letter queues with an alarm, the stuck-run sweeper and the health page.
 
 **Success criteria:**

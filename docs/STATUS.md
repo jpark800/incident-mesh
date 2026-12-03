@@ -22,7 +22,7 @@ Updated 2026-12-03.
     - **Checks:** each demo moment worked from the dashboard on `npm run dev`, and every page was checked in light and dark mode, both with the Playwright MCP server. Four Playwright tests cover the demo moments, each on its own backend; the restart test kills the backend's processes (#112). Dashboard unit tests cover 97% of lines.
 - **Next:**
   - Phase 5: the AWS adapters, starting with the AgentCore spike, with the agent deployed as a zip (#116).
-  - **Waiting on AWS:** the AWS account is verified, but Bedrock throttles every call, since its own Bedrock quotas are 0 for GPT-6 Luna through Converse and for the embedding and rerank models, where AWS's defaults are, for example, 4,000,000 tokens a minute for GPT-6 Luna and 6,000 requests a minute for Titan Text Embeddings V2. Its Lambda concurrency limit is 10, against a usual 1,000 (checked 2026-12-03).
+  - **Waiting on AWS:** the AWS account is verified, but Bedrock throttles every call, since its own Bedrock quotas are 0 for GPT-6 Luna through Converse and for the embedding and rerank models, where AWS's defaults are, for example, 4,000,000 tokens a minute for GPT-6 Luna and 6,000 requests a minute for Titan Text Embeddings V2. Its Lambda concurrency limit is 10, against a usual 1,000 (checked 2026-12-03). Until the GPT-6 Luna quota is raised, the agent uses it through OpenRouter (#120); Bedrock embeddings still need their quota.
 - **Open decisions:** how the AWS retriever leaves out unrelated results (by phase 5), under Open decisions in [ARCHITECTURE.md](ARCHITECTURE.md).
 
 ## HTTP API

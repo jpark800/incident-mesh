@@ -30,7 +30,7 @@ Used by both reference implementations.
 | Telemetry and action tools | Local MCP servers reading scenario fixtures | AgentCore Gateway → Lambda tools |
 | Agent hosting | One Python process | AgentCore Runtime, deployed as a zip of code and dependencies, without a container image (#12, #116) |
 | Other compute | Same process | Lambda for intake, API, decisions, action adapters and tools |
-| Model | Scripted fake model (default), scripted in the scenario file (#88); OpenRouter through `langchain-openrouter` (#93); Ollama through `langchain-ollama` (optional) | GPT-6 Luna on Bedrock, chosen by the model comparison (#59, #103); OpenRouter or other endpoints where policy allows (#20, #31) |
+| Model | Scripted fake model (default), scripted in the scenario file (#88); OpenRouter through `langchain-openrouter` (#93); Ollama through `langchain-ollama` (optional) | GPT-6 Luna on Bedrock, chosen by the model comparison (#59, #103), through OpenRouter until the account's Bedrock quota is raised (#120); OpenRouter or other endpoints where policy allows (#20, #31) |
 | Retrieval | BM25, written in-house (default) (#40, #83); embeddings with fastembed running `jinaai/jina-embeddings-v2-small-en`, with the cross-encoder `Xenova/ms-marco-MiniLM-L-6-v2` dropping unrelated results, selectable and used by the model comparison, in an optional dependency group (#92, #97, #105) | Bedrock embeddings + S3 Vectors (#21); how it drops unrelated results is to decide |
 | Workflow checkpoints | SQLite (`langgraph-checkpoint-sqlite`) | DynamoDB via `DynamoDBSaver` (`langgraph-checkpoint-aws`), S3 offload for large checkpoints (#17) |
 | Event log, approvals, outbox, settings | SQLite | DynamoDB |
@@ -38,8 +38,8 @@ Used by both reference implementations.
 | Escalation timers and investigation jobs | Jobs in SQLite, run by the server's worker loop; investigations on a thread pool (#80, #85) | EventBridge Scheduler |
 | `AlertAction` delivery | In-process worker reading the outbox | DynamoDB Streams → EventBridge Pipe → event bus → per-source rules, with dead-letter queues |
 | Slack connection | Socket Mode, through `slack_sdk`'s `SocketModeClient` (#107) | HTTP interactivity through API Gateway |
-| Secrets | `.env` file, kept out of git; `.env.example` lists the keys | SSM Parameter Store |
-| Auth | Off (single local user) | Cognito through a generic OIDC check (#27) |
+| Secrets | `.env` file, kept out of git; `.env.example` lists the keys | SSM Parameter Store for the Lambdas; AgentCore Identity for the agent's OpenRouter key (#120) |
+| Auth | Off (single local user) | Cognito through a generic OIDC check, with one-time email codes; Google sign-in in phase 6 (#27, #119) |
 | Dashboard hosting | Served by FastAPI | S3 + CloudFront; API on API Gateway + Lambda |
 | Tracing | Off by default; Langfuse optional | Langfuse Cloud; AgentCore Observability (traces to CloudWatch) |
 | Second guardrail layer | — | AgentCore Policy (#16) |
@@ -64,7 +64,6 @@ Used by both reference implementations.
 | Faults and feature flags | SSM Parameter Store |
 | Metrics | CloudWatch embedded metric format, high resolution |
 | Traffic generator | Lambda, started and stopped by EventBridge Scheduler |
-| Cost alarm | AWS Budgets |
 
 ## Infrastructure and delivery
 
@@ -72,6 +71,7 @@ Used by both reference implementations.
 | :--- | :--- |
 | Infrastructure as code | Terraform, split into `bootstrap`, `data`, `agent`, `web` and `demo-env` stacks (#38) |
 | Terraform state | S3 with native state locking |
+| Cost alarm | AWS Budgets, in the `bootstrap` stack (#118) |
 | AgentCore Policy | Terraform's AgentCore Policy resources, with Cedar policies (#117) |
 | Agent package | A zip in S3, its dependencies built for arm64 Linux by `uv pip install --python-platform aarch64-manylinux2014` (#116) |
 | Local setup and development | `uv sync` and `npm install`; `npm run dev` starts the backend and the dashboard. macOS or Linux; Windows isn't supported for local dev (#69) |
