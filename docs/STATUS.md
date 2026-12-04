@@ -2,7 +2,7 @@
 
 Updated 2026-12-03.
 
-- **Stage:** phases 0 to 4 of [PLAN.md](PLAN.md) are done, so the local reference implementation is complete. Phase 5 is built, deployed in us-east-2 and passes the deploy check; two of its checks remain, under Next.
+- **Stage:** phases 0 to 4 of [PLAN.md](PLAN.md) are done, so the local reference implementation is complete. Phase 5 is built, deployed in us-east-2 and passes the deploy check; one of its checks remains, under Next.
 - **Done:**
   - **Before phase 0:** the design docs and guidelines in `docs/`; the seed memory (12 runbooks and 13 past incidents) in `data/`; the judge's labeling set, labeled by a person, in `data/evals/judge-labels.yaml`.
   - **Phase 0:** the uv project, domain models, ports, contract suites, the scenario format with `bad-deploy-checkout`, the composition root, the dashboard scaffold and the checks. `npm run check` passes on a fresh clone, and the Playwright MCP server confirmed the dashboard loads and shows the backend as healthy. The GitHub Actions workflow hasn't run yet, since nothing is pushed.
@@ -25,12 +25,12 @@ Updated 2026-12-03.
     - **Adapters:** DynamoDB event store, settings store and simulated sources' state; the DynamoDB checkpointer with S3 offload; the S3 blob store; S3 Vectors with Titan Text Embeddings V2 through OpenRouter and the local cross-encoder (#121, #122); EventBridge Scheduler and the SQS FIFO jobs queue (#124); outbox delivery through the stream, the Pipe and one rule per source; Slack over HTTP; the generic OIDC check against Cognito (#119, #127).
     - **Infrastructure:** the `bootstrap`, `data`, `agent` and `web` stacks (#125), the Make targets, the budget alarm (#118) and `infra/package.sh` for the zips (#129).
     - **Checks:** every contract suite passes against moto in `npm run check`, and against AWS with `make contract-aws` (61 passed; the 2 skipped are the same as locally). `make check-aws` ran `bad-deploy-checkout` end to end on AWS: launched through the API, alerts through the intake webhook, GPT-6 Luna proposed the rollback to v1.4.1, and once approved, the rollback was verified, the incident closed and written back, and both sources got their status.
+    - **Sign-in:** a real email code signed in to Cognito, and the API accepted its ID token (200) and refused a request without one (401). Codes from the Gmail sender land in spam, so a code can be used for 15 minutes (#131).
     - **Notebook:** the phase 2 notebook draws the investigation graph from the compiled graph, laid out locally (#130).
 - **Next:**
-  - **To finish phase 5:**
-    - A sign-in with a real email code. Cognito's ID tokens pass the generic check (the deploy check signs in with admin password sign-in), but no code has been sent yet. While SES is in the sandbox, codes reach only verified addresses, such as the `.env` address.
-    - The phase 2 notebook's diagram, opened in VS Code. It shows in JupyterLab.
+  - **To finish phase 5:** the phase 2 notebook's diagram, opened in VS Code. It shows in JupyterLab.
   - **Slack on AWS:** the HTTP interactivity route is built and tested with a fake Slack client, but isn't set up on AWS. It needs Slack's signing secret in `.env`, the Slack app's interactivity URL set to `<api_url>/api/slack/interactions`, and the bot token and signing secret in SSM.
+  - **For phase 6:** a sender address on a domain we own, so SES signs the codes for that domain and they reach the inbox. The API Lambda's first request after a while idle takes about 7 s (6.3 s of it starting up; checked 2026-12-03), which the dashboard should allow for.
   - Phase 6: the demo environment, the CloudWatch source through the Gateway, AgentCore Policy, the dashboard on S3 and CloudFront, and the cost controls.
   - **Waiting on AWS:** the account's Bedrock quotas are still 0 for GPT-6 Luna and Titan Text Embeddings V2 in us-east-2 (checked 2026-12-03), so both run through OpenRouter (#120, #121). Moving each to Bedrock is a configuration change.
 - **Open decisions:** none for now. #122 settled how the AWS retriever leaves out unrelated results.

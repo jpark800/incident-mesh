@@ -372,7 +372,7 @@ Managed in the dashboard and stored through `SettingsStore`.
 
 - The backend verifies OIDC JWTs, and the issuer is configuration.
 - **Local:** auth is off, with a single local user. The dashboard's "Acting as" picker names the roster member that decisions and notes come from, as the CLI's `--as` does (#110).
-- **AWS:** a Cognito user pool with one-time email codes, and two groups, `admin` and `demo`. Google sign-in comes in phase 6 (#119). The API checks the Cognito ID token itself through the generic check, so API Gateway has no authorizer. SES sends the codes from the `.env` address; while the SES account is in the sandbox, codes reach only verified addresses (#127).
+- **AWS:** a Cognito user pool with one-time email codes, and two groups, `admin` and `demo`. Google sign-in comes in phase 6 (#119). The API checks the Cognito ID token itself through the generic check, so API Gateway has no authorizer. SES sends the codes from the `.env` address; while the SES account is in the sandbox, codes reach only verified addresses (#127). A code can be used for 15 minutes (#131).
 - **Public pages:** replays, eval results and architecture need no login. Launching scenarios, taking on-call actions and changing settings require login.
 - **Switching providers:** moving to another OIDC provider, such as Clerk, means changing the issuer setting and the login configuration in the frontend.
 

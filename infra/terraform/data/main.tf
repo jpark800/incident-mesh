@@ -184,6 +184,9 @@ resource "aws_cognito_user_pool_client" "dashboard" {
   id_token_validity             = 60
   access_token_validity         = 60
   refresh_token_validity        = 30
+  # How long an emailed code can be used, at most: codes sent from the SES sandbox can land in spam,
+  # and finding one took longer than the default 3 minutes (#131).
+  auth_session_validity = 15
   token_validity_units {
     id_token      = "minutes"
     access_token  = "minutes"
