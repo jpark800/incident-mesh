@@ -158,7 +158,7 @@ The same core on AWS, passing the same contract tests.
 
 - [x] Every contract suite passes against both implementations.
 - [x] A scenario runs end to end on AWS with alerts sent to the intake webhook, checked through the API.
-- [ ] The phase 2 notebook runs from top to bottom and shows the investigation graph as a diagram, in JupyterLab and in the editor.
+- [x] The phase 2 notebook runs from top to bottom and shows the investigation graph as a diagram, in JupyterLab and in the editor.
 
 ## Phase 6: AWS demo environment
 
