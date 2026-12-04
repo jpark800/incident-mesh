@@ -616,7 +616,7 @@ incimesh/        Python package (CLI: incimesh)
                    investigation job runner, Lambda handlers (aws.py), the agent (agent.py)
 dashboard/         Vite + React + TypeScript frontend
 scenarios/         scenario YAML, with fixtures in scenarios/fixtures/<id>/
-config/            per-profile configuration: config/local/ and config/aws/sources.yaml
+config/            per-profile configuration: config/local/ (sources, the Slack app manifest) and config/aws/sources.yaml
 data/
   runbooks/        seed runbooks
   incidents/       seed past incidents

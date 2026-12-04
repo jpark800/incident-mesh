@@ -1,0 +1,20 @@
+# The Slack app for the local profile. It uses Socket Mode, so Slack needs no public URL (#107).
+# Create it at https://api.slack.com/apps with "Create New App", then "From a manifest", and paste
+# this file. The app-level token isn't part of a manifest: generate it under Basic Information, with
+# the connections:write scope (checked 2026-12-03). .env.example lists the values to copy.
+_metadata:
+  major_version: 1
+display_information:
+  name: IncidentMesh
+features:
+  bot_user:
+    display_name: IncidentMesh
+oauth_config:
+  scopes:
+    bot:
+      # Covers chat.postMessage, chat.update and chat.postEphemeral, the only calls IncidentMesh makes.
+      - chat:write
+settings:
+  interactivity:
+    is_enabled: true
+  socket_mode_enabled: true
