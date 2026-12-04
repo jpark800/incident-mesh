@@ -53,21 +53,21 @@ flowchart LR
 
 | Seam | Interface | Local reference | AWS reference |
 | :--- | :--- | :--- | :--- |
-| Alert intake | own: per-source adapter → `AlertEvent` | two simulated sources, plus a CLI that fires scenario alerts | CloudWatch Alarm → SNS → Lambda; simulated legacy source → webhook → Lambda |
+| Alert intake | own: per-source adapter → `AlertEvent` | two simulated sources, plus a CLI that fires scenario alerts | CloudWatch Alarm → SNS → Lambda; simulated legacy source → webhook → Lambda. In phase 5, the two simulated sources send their alerts to the intake webhook (#126) |
 | Source status updates | own: per-source `AlertAction` adapter | adapters for the two simulated sources | CloudWatch adapter; simulated legacy source adapter |
 | Telemetry tools (metrics, logs, deploys) | MCP, namespaced by source | local MCP servers reading scenario data files | AgentCore Gateway → Lambdas calling CloudWatch and the demo service's deploy history |
 | Remediation actions | MCP | simulated actions that change the simulated service's state | AgentCore Gateway → Lambdas acting on the demo service |
 | Model | LangChain chat model | scripted fake model (default); OpenRouter for development and the model comparison (#93); Ollama (optional) | GPT-6 Luna on Bedrock, chosen by the model comparison (#103), through OpenRouter until the account's Bedrock quota is raised (#120); OpenRouter or other endpoints where policy allows |
-| Retrieval | own: `Retriever` | BM25 (default); embeddings with fastembed and a cross-encoder that drops unrelated results, selectable in config (#92, #97, #105) | Bedrock embeddings + S3 Vectors |
+| Retrieval | own: `Retriever` | BM25 (default); embeddings with fastembed and a cross-encoder that drops unrelated results, selectable in config (#92, #97, #105) | Titan Text Embeddings V2 + S3 Vectors, with the local cross-encoder dropping unrelated results; Titan through OpenRouter until the account's Bedrock quota is raised (#121, #122) |
 | Workflow state | LangGraph checkpointer | SQLite | DynamoDB, with S3 offload for large checkpoints |
 | Event log, approvals and outbox | own: `EventStore` | SQLite | DynamoDB |
 | Settings (roster, escalation timeout) | own: `SettingsStore` | SQLite | DynamoDB |
 | Large tool outputs | own: `BlobStore` | local filesystem | S3 |
-| Timers (escalation) | own: `Scheduler` | jobs in SQLite, run by the server's worker loop | EventBridge Scheduler one-time schedules |
+| Timers (escalation) | own: `Scheduler` | jobs in SQLite, run by the server's worker loop | EventBridge Scheduler one-time schedules, which send their job to the jobs queue (#124) |
 | Event delivery (`AlertAction`) | own: outbox dispatcher | in-process worker reading the SQLite outbox | DynamoDB Streams → EventBridge Pipe → event bus → per-source rules |
 | Notifications | own: `Notifier` | dashboard inbox (always); Slack via Socket Mode (optional) | dashboard inbox (always); Slack via HTTP interactivity |
 | Tracing and evals | OpenTelemetry / Langfuse | off by default; Langfuse optional | Langfuse Cloud; AgentCore Observability |
-| Hosting | thin entry points | one Python process (FastAPI) | AgentCore Runtime for the agent; Lambda for intake, API, decisions, actions and tools |
+| Hosting | thin entry points | one Python process (FastAPI) | AgentCore Runtime for the agent; Lambda for the API (with the intake webhook, decisions and Slack's clicks), jobs, action adapters and, from phase 6, tools (#125) |
 | Auth | OIDC token check | off (single local user) | Cognito, with one-time email codes (#119) |
 
 ## Multiple sources
@@ -87,7 +87,7 @@ Sources are configured in `sources.yaml`, alongside a small service catalog that
 sources:
   - id: cloudwatch-prod
     type: cloudwatch
-    region: us-east-1
+    region: us-east-2
   - id: legacy-monitor
     type: sim_legacy_monitor
     endpoint: https://legacy.example.internal
@@ -107,7 +107,7 @@ services:
 
 `owner` is optional. The incident shows the owning team and a link to its on-call rotation in the dashboard and the Slack message, so the incident commander can bring that team in quickly. IncidentMesh never calls the link or pages the team. A service with no owner shows "no owner listed".
 
-Each profile has its own sources file, starting with `config/local/sources.yaml`. Scenario files use the AWS profile's source IDs, so a simulated source declares the ID it stands in for: the local Alertmanager-style source has `simulates: cloudwatch-prod` and fires the scenario alerts written for CloudWatch.
+Each profile has its own sources file: `config/local/sources.yaml` and `config/aws/sources.yaml`. In phase 5 the AWS file lists the same two simulated sources as the local one (#126). Scenario files use the AWS profile's source IDs, so a simulated source declares the ID it stands in for: the local Alertmanager-style source has `simulates: cloudwatch-prod` and fires the scenario alerts written for CloudWatch.
 
 ### Events
 
@@ -257,6 +257,7 @@ Levels are set per action type and service. A low-risk action, such as switching
 - At `await_decision`, the run ends. When the on-call engineer acts, the decision endpoint writes the decision and resumes the graph with the same thread ID.
 - Locally, the lifecycle schedules investigation jobs (start when the incident opens, resume after an approval, and closed) in the same SQLite jobs table as escalation checks, keyed per incident so a later job replaces a pending one. The server's worker loop hands them to a thread pool that runs one job at a time per incident. On startup, investigations left `running` carry on from their last checkpoint (#85). A scenario launched from the dashboard schedules its later alerts in the same table, so they fire after a restart too (#108).
 - This design is required on AWS. AgentCore Runtime sessions end after an idle timeout (15 minutes by default, configurable up to 8 hours) and have an 8-hour maximum lifetime, while on-call responses can take longer.
+- On AWS, the same jobs go through an SQS FIFO queue, one message group per incident, so each incident's jobs still run one at a time. Escalation checks and a scenario's later alerts are EventBridge Scheduler one-time schedules that send their job to the queue. A jobs Lambda runs plain-code jobs itself and sends investigation jobs to the agent with `InvokeAgentRuntime`, in a session per incident, waiting for the result. The request may wait up to 15 minutes for the agent's first byte (checked 2026-12-03). A job that fails or is cut off is retried by SQS and carries on from its checkpoint, and after three tries it goes to a dead-letter queue (#124). The retry comes once the message's visibility timeout, 16 minutes, has passed, since that must be longer than the jobs Lambda may run.
 
 ## State hygiene
 
@@ -270,7 +271,7 @@ Levels are set per action type and service. A low-risk action, such as switching
 - **Two collections:**
   - `runbooks`: chunked documents with metadata for service and alert type.
   - `incidents`: resolution summaries with metadata for service, alert type, sources involved, root cause and action taken.
-- **Retrieval:** search pre-filtered by service and alert type; documents with `service: "*"` match every service. Results unrelated to the query are left out, so a search can find nothing (#105). Locally the default is BM25, which needs no model download; embeddings with fastembed can be selected in config (`INCIMESH_RETRIEVER=embeddings`), and the model comparison uses them (#92). On AWS, Bedrock embeddings with S3 Vectors.
+- **Retrieval:** search pre-filtered by service and alert type; documents with `service: "*"` match every service. Results unrelated to the query are left out, so a search can find nothing (#105). Locally the default is BM25, which needs no model download; embeddings with fastembed can be selected in config (`INCIMESH_RETRIEVER=embeddings`), and the model comparison uses them (#92). On AWS, Titan Text Embeddings V2 at 1,024 dimensions with S3 Vectors, and the same cross-encoder as locally, bundled in the agent's zip (#121, #122). Only the agent searches; the Lambdas only add documents.
 - **Local embeddings:** fastembed runs `jinaai/jina-embeddings-v2-small-en` on the CPU (#97). A search embeds the query and returns each document's best chunk by cosine similarity. Each process loads the model once and keeps the vectors of the documents it has embedded. Embedding similarity alone would return the nearest documents even when nothing in them matches the query. So a fastembed cross-encoder, `Xenova/ms-marco-MiniLM-L-6-v2`, then reads the query with each ranked document's best chunk and drops those it scores at or below 0, its even odds of relevance. The embedding ranking is kept (#105). The cross-encoder judges topic, not cause: for an alert-only query such as "checkout latency_p99 above 1500", every past checkout latency incident stays.
 - **Local BM25:** written in-house (#83). Runbooks are chunked at `##` headings and a search returns each document's best chunk. Tokens keep compound words whole as well as split, so a query for `error_rate` also matches `error` and `rate`, and a document naming `v1.4.2` scores higher than one naming `v1.4.1`.
 - **BM25's known limitation:** it only matches words, so different wording for the same fact can hide a relevant document. Write-back records "Ran `rollback_deploy`", while people write "rolled back". After scenario 1 has run once, searching past incidents for "checkout errors after a deploy" returns the written-back resolution first. Adding ", rolled back" to the query drops it from the top three. The scripted queries avoid that wording, so criterion 6 in phase 2 holds for them only. Embedding search, which the AWS profile uses and which can be selected locally, is the standard fix for wording differences, so the model comparison runs on local embeddings (#92). Write-back isn't reworded to suit BM25. A BM25 run in the evals shows how often this happens with model-written queries.
@@ -371,7 +372,7 @@ Managed in the dashboard and stored through `SettingsStore`.
 
 - The backend verifies OIDC JWTs, and the issuer is configuration.
 - **Local:** auth is off, with a single local user. The dashboard's "Acting as" picker names the roster member that decisions and notes come from, as the CLI's `--as` does (#110).
-- **AWS:** a Cognito user pool with one-time email codes, and two groups, `admin` and `demo`. Google sign-in comes in phase 6 (#119).
+- **AWS:** a Cognito user pool with one-time email codes, and two groups, `admin` and `demo`. Google sign-in comes in phase 6 (#119). The API checks the Cognito ID token itself through the generic check, so API Gateway has no authorizer. SES sends the codes from the `.env` address; while the SES account is in the sandbox, codes reach only verified addresses (#127).
 - **Public pages:** replays, eval results and architecture need no login. Launching scenarios, taking on-call actions and changing settings require login.
 - **Switching providers:** moving to another OIDC provider, such as Clerk, means changing the issuer setting and the login configuration in the frontend.
 
@@ -445,17 +446,17 @@ At demo volume, the added AWS cost would be a few dollars a month (Route 53 host
 
 ## Infrastructure (Terraform)
 
-The AWS reference is defined in Terraform, split into separate stacks so parts can be torn down independently. The AWS provider has resources for AgentCore Runtime, Gateway, Policy and Memory, and the runtime takes the agent as a zip, so no step needs Docker or the AgentCore CLI (provider 6.75.0, checked 2026-12-03; #116, #117).
+The AWS reference is defined in Terraform, split into separate stacks so parts can be torn down independently. The AWS provider has resources for AgentCore Runtime, Gateway, Policy and Memory, and the runtime takes the agent as a zip, so no step needs Docker or the AgentCore CLI (provider 6.75.0, checked 2026-12-03; #116, #117). Every stack is in us-east-2 (#121).
 
 | Stack | Contents | Safe to destroy? |
 | :--- | :--- | :--- |
 | `bootstrap` | S3 bucket for Terraform state, using S3's native state locking; the AWS Budgets alarm (#118) | Last, and only for a full teardown |
-| `data` | DynamoDB tables (with streams), S3 buckets, S3 Vectors index, Cognito user pool, SSM parameters | Loses incidents, memory and users unless `retain_data = true` |
-| `agent` | AgentCore Runtime, Gateway and Policy, S3 bucket for the agent's zip, the OpenRouter key in AgentCore Identity (#120), intake, decision, action-adapter and tool Lambdas, SNS topic, EventBridge Pipe, bus and rules, scheduler roles | Yes; redeploy rebuilds it |
-| `web` | API Gateway, API Lambdas, dashboard bucket, CloudFront distribution | Yes |
+| `data` | DynamoDB tables (the main table with a stream, the simulated sources' table, the checkpoints), the S3 bucket, the S3 Vectors index, the Cognito user pool and its SES sender, SSM parameters | Loses incidents, memory and users unless `retain_data = true` |
+| `agent` | AgentCore Runtime with the bucket for its zip, the OpenRouter key in AgentCore Identity (#120) and the Lambdas' workload identity (#123), the jobs queue, the schedule group and its role, and the IAM policy every process shares (#125). From phase 6: Gateway, Policy, tool Lambdas and the SNS topic | Yes; redeploy rebuilds it |
+| `web` | API Gateway, the API, jobs and action adapter Lambdas, and outbox delivery: the EventBridge Pipe, the bus, one rule per source and the dead-letter queues (#125). From phase 6: the dashboard bucket and the CloudFront distribution | Yes |
 | `demo-env` | Demo service, simulated legacy monitor, CloudWatch alarms, traffic generator | Yes; removing it stops the per-alarm monthly charge |
 
-Stacks read each other's outputs through `terraform_remote_state`. Make targets wrap the order:
+Stacks read each other's outputs through `terraform_remote_state`. `bootstrap` keeps its own state in its folder, since the bucket it creates holds the other stacks' state. Make targets wrap the order, reading the AWS profile, the region, the budget address and the OpenRouter key from `.env`:
 
 | Command | What it does |
 | :--- | :--- |
@@ -465,7 +466,11 @@ Stacks read each other's outputs through `terraform_remote_state`. Make targets 
 | `make pause` | Destroys `demo-env` and turns off the scenario launcher; data and the dashboard stay up |
 | `make down` | Destroys everything except `bootstrap` and `data` |
 | `make nuke` | Destroys everything, including data and state, after a typed confirmation |
-| `make deploy-agent` | Builds the agent's zip for arm64 Linux and applies the `agent` stack, which uploads it and updates the runtime (#116) |
+| `make package` | Builds the Lambda and agent zips for arm64 Linux into `dist/` (#129) |
+| `make deploy-agent` | Builds the zips and applies the `agent` stack, which uploads the agent's zip and updates the runtime (#116) |
+| `make seed-memory` | Adds the seed memory to S3 Vectors, from this machine. Documents keep their IDs, so running it again replaces them |
+| `make check-aws` | The deploy check: one scenario end to end through the HTTP API (#128). It calls the deployed model |
+| `make contract-aws` | Runs the contract suites against AWS. Each test creates its own resources, and the run deletes them |
 | `make deploy-dashboard` | Builds the frontend, uploads it and invalidates the CloudFront cache |
 
 For a clean full teardown, buckets set `force_destroy`, and DynamoDB deletion protection is off unless `retain_data = true`.
@@ -602,16 +607,16 @@ incimesh/        Python package (CLI: incimesh)
   adapters/
     local/         SQLite, filesystem, simulator, BM25, fastembed embeddings, scripted model,
                    Socket Mode Slack
-    aws/           DynamoDB, S3, S3 Vectors, Bedrock, EventBridge
+    aws/           DynamoDB, S3, S3 Vectors, SQS, EventBridge Scheduler
     slack/         Slack message building and click handling
-    openrouter/    model adapter
+    openrouter/    model and embedding adapters
     mcp_tools.py   MCP tools as LangChain tools, namespaced by source
   mcp_servers/     metrics, logs, deploys, actions (backends come from sources and adapters)
-  app/             composition root, configuration, FastAPI app, CLI, investigation job
-                   runner, Lambda handlers
+  app/             composition root, configuration, FastAPI app, CLI, sign-in check,
+                   investigation job runner, Lambda handlers (aws.py), the agent (agent.py)
 dashboard/         Vite + React + TypeScript frontend
 scenarios/         scenario YAML, with fixtures in scenarios/fixtures/<id>/
-config/            per-profile configuration: config/local/sources.yaml
+config/            per-profile configuration: config/local/ and config/aws/sources.yaml
 data/
   runbooks/        seed runbooks
   incidents/       seed past incidents
@@ -620,6 +625,8 @@ data/
 evals/             eval runner, scores, judge, Langfuse experiments, comparison report,
                    embedding model comparison and the judge labeling page
 infra/terraform/   bootstrap, data, agent, web and demo-env stacks
+infra/package.sh   builds the Lambda and agent zips for arm64 Linux
+infra/check_aws.py the deploy check (make check-aws)
 tests/             unit tests
 tests/contract/    contract tests per interface
 tests/e2e/         Playwright end-to-end tests
@@ -637,4 +644,3 @@ Makefile           deploy and teardown targets
 ## Open decisions
 
 - Revisit if the demo exposes problems with Lambda as the demo service or with polling in the dashboard.
-- **Unrelated results on AWS.** The `Retriever` contract leaves out results unrelated to the query (#105). The AWS retriever, on Bedrock embeddings and S3 Vectors, needs a step like the local cross-encoder; to decide in phase 5, after checking what Bedrock offers. In us-east-1, Bedrock lists Cohere Rerank 3.5 (`cohere.rerank-v3-5:0`) on demand, and not Amazon Rerank 1.0 (checked 2026-12-03).

@@ -23,6 +23,7 @@ from tests.helpers import (
     events,
     fire,
     local_runtime,
+    memory,
     scenario,
     settle,
     types,
@@ -98,7 +99,7 @@ def test_bad_deploy_runs_from_alerts_to_write_back(tmp_path: Path):
     ]
     log = types(runtime, incident.id)
     assert log.index("action_started") < log.index("verified") < log.index("written_back")
-    written = runtime.retriever.documents[incident.id]
+    written = memory(runtime)[incident.id]
     assert written.collection == "incidents" and "Root cause: bad_deploy" in written.text
     assert runtime.store.pending_actions() == []
 
@@ -180,7 +181,7 @@ def test_resolving_mid_investigation_stops_it_and_keeps_its_findings(tmp_path: P
     assert "diagnosis" not in types(runtime, incident.id)
     assert len(events(runtime, incident.id, "tool_called")) == 2
     assert types(runtime, incident.id).count("written_back") == 1
-    written = runtime.retriever.documents[incident.id].text
+    written = memory(runtime)[incident.id].text
     assert "ended without a diagnosis" in written and "alertmanager.query_metrics" in written
     runtime.runner.shutdown()
 
@@ -219,7 +220,7 @@ def test_a_model_failure_fails_the_investigation_but_not_the_incident(tmp_path: 
     runtime.lifecycle.resolve(incident.id, Actor(type="human", id="Ana"))
     settle(runtime)
     assert current(runtime, incident.id).investigation_status == "failed"
-    assert incident.id in runtime.retriever.documents
+    assert incident.id in memory(runtime)
 
 
 def test_an_action_that_does_not_fix_it_goes_back_to_await_decision(tmp_path: Path):
@@ -238,7 +239,7 @@ def test_an_action_that_does_not_fix_it_goes_back_to_await_decision(tmp_path: Pa
 
     runtime.lifecycle.resolve(incident.id, Actor(type="human", id="Ana"))
     settle(runtime)
-    written = runtime.retriever.documents[incident.id].text
+    written = memory(runtime)[incident.id].text
     assert "Recovery wasn't verified. Closed by Ana." in written
 
 
@@ -286,7 +287,7 @@ def test_an_incident_closed_before_its_investigation_starts_is_still_written_bac
 
     assert current(runtime, incident.id).investigation_status is None
     assert "investigation_started" not in types(runtime, incident.id)
-    assert incident.id in runtime.retriever.documents
+    assert incident.id in memory(runtime)
     runtime.investigator.start(incident.id)
     assert "investigation_started" not in types(runtime, incident.id)
 

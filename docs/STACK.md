@@ -29,16 +29,16 @@ Used by both reference implementations.
 | Alert sources | Two simulated sources (Alertmanager-style, legacy monitor) | CloudWatch alarms → SNS → Lambda; simulated legacy monitor on Lambda (#47) |
 | Telemetry and action tools | Local MCP servers reading scenario fixtures | AgentCore Gateway → Lambda tools |
 | Agent hosting | One Python process | AgentCore Runtime, deployed as a zip of code and dependencies, without a container image (#12, #116) |
-| Other compute | Same process | Lambda for intake, API, decisions, action adapters and tools |
+| Other compute | Same process | Lambda for the API (with the intake webhook, decisions and Slack's clicks), jobs and action adapters; tools from phase 6 (#125) |
 | Model | Scripted fake model (default), scripted in the scenario file (#88); OpenRouter through `langchain-openrouter` (#93); Ollama through `langchain-ollama` (optional) | GPT-6 Luna on Bedrock, chosen by the model comparison (#59, #103), through OpenRouter until the account's Bedrock quota is raised (#120); OpenRouter or other endpoints where policy allows (#20, #31) |
-| Retrieval | BM25, written in-house (default) (#40, #83); embeddings with fastembed running `jinaai/jina-embeddings-v2-small-en`, with the cross-encoder `Xenova/ms-marco-MiniLM-L-6-v2` dropping unrelated results, selectable and used by the model comparison, in an optional dependency group (#92, #97, #105) | Bedrock embeddings + S3 Vectors (#21); how it drops unrelated results is to decide |
+| Retrieval | BM25, written in-house (default) (#40, #83); embeddings with fastembed running `jinaai/jina-embeddings-v2-small-en`, with the cross-encoder `Xenova/ms-marco-MiniLM-L-6-v2` dropping unrelated results, selectable and used by the model comparison, in an optional dependency group (#92, #97, #105) | Titan Text Embeddings V2 at 1,024 dimensions + S3 Vectors (#21), with Titan through OpenRouter, served by Amazon Bedrock, until the account's Bedrock quota is raised (#121); the local cross-encoder, bundled in the agent's zip, drops unrelated results (#122) |
 | Workflow checkpoints | SQLite (`langgraph-checkpoint-sqlite`) | DynamoDB via `DynamoDBSaver` (`langgraph-checkpoint-aws`), S3 offload for large checkpoints (#17) |
 | Event log, approvals, outbox, settings | SQLite | DynamoDB |
 | Large tool outputs | Local filesystem | S3 |
-| Escalation timers and investigation jobs | Jobs in SQLite, run by the server's worker loop; investigations on a thread pool (#80, #85) | EventBridge Scheduler |
+| Escalation timers and investigation jobs | Jobs in SQLite, run by the server's worker loop; investigations on a thread pool (#80, #85) | An SQS FIFO queue, one message group per incident, read by a jobs Lambda that sends investigations to the agent; EventBridge Scheduler one-time schedules send timers to the queue (#124) |
 | `AlertAction` delivery | In-process worker reading the outbox | DynamoDB Streams → EventBridge Pipe → event bus → per-source rules, with dead-letter queues |
 | Slack connection | Socket Mode, through `slack_sdk`'s `SocketModeClient` (#107) | HTTP interactivity through API Gateway |
-| Secrets | `.env` file, kept out of git; `.env.example` lists the keys | SSM Parameter Store for the Lambdas; AgentCore Identity for the agent's OpenRouter key (#120) |
+| Secrets | `.env` file, kept out of git; `.env.example` lists the keys | SSM Parameter Store for Slack's secrets and the intake webhook's token; AgentCore Identity for the OpenRouter key, which the agent and the Lambdas each read with their own workload identity (#120, #123) |
 | Auth | Off (single local user) | Cognito through a generic OIDC check, with one-time email codes; Google sign-in in phase 6 (#27, #119) |
 | Dashboard hosting | Served by FastAPI | S3 + CloudFront; API on API Gateway + Lambda |
 | Tracing | Off by default; Langfuse optional | Langfuse Cloud; AgentCore Observability (traces to CloudWatch) |
@@ -73,9 +73,10 @@ Used by both reference implementations.
 | Terraform state | S3 with native state locking |
 | Cost alarm | AWS Budgets, in the `bootstrap` stack (#118) |
 | AgentCore Policy | Terraform's AgentCore Policy resources, with Cedar policies (#117) |
-| Agent package | A zip in S3, its dependencies built for arm64 Linux by `uv pip install --python-platform aarch64-manylinux2014` (#116) |
+| AWS region | us-east-2 (#121) |
+| Lambda and agent packages | Zips in S3, built by `infra/package.sh`: dependencies for arm64 Linux by `uv pip install --python-platform aarch64-manylinux_2_28` (#116, #129). The agent's zip adds fastembed and the cross-encoder (#122) |
 | Local setup and development | `uv sync` and `npm install`; `npm run dev` starts the backend and the dashboard. macOS or Linux; Windows isn't supported for local dev (#69) |
-| Deploy and teardown | Make targets (`make up`, `make pause`, `make down`, `make nuke`) |
+| Deploy and teardown | Make targets (`make up`, `make pause`, `make down`, `make nuke`, plus `make package`, `make deploy-agent`, `make seed-memory`, `make check-aws` and `make contract-aws`) |
 | CI | GitHub Actions runs `npm run check` on every push and pull request (#76) |
 | Editor (VS Code or Cursor) | Workspace settings in `.vscode/`: the Ruff extension formats on save and lints, and Pylance or Cursor's pyright checks types, all from `pyproject.toml`. Pylint, mypy and Black are off for this project (#79) |
 
@@ -86,12 +87,12 @@ Used by both reference implementations.
 | Every check | `npm run check` at the repo root; a git pre-commit hook, which `npm install` sets up, runs the format, lint, type and unit test checks ([PROCESS.md](PROCESS.md), #67) |
 | Python lint and format | ruff |
 | Python type checks | pyright |
-| Python tests (contracts, lifecycle, approval gate, adversarial cases, restart, eval code) | pytest, 80% coverage |
+| Python tests (contracts, lifecycle, approval gate, adversarial cases, restart, eval code) | pytest, 80% coverage. The AWS adapters' contract suites run against moto by default, and against AWS with `make contract-aws`; moto has no S3 Vectors queries, so a fake following the documented rules stands in |
 | Architecture rule: the core imports no adapter | import-linter |
 | TypeScript lint and format | ESLint, Prettier |
 | TypeScript type checks | tsc, strict mode |
 | TypeScript unit tests | vitest with Testing Library, 80% coverage |
-| Phase walkthroughs | Jupyter notebooks in `docs/notebooks/`, run on the project's `.venv` kernel (`ipykernel` is a dev dependency). ruff lints and formats them; `npm run check` doesn't run them |
+| Phase walkthroughs | Jupyter notebooks in `docs/notebooks/`, run on the project's `.venv` kernel (`ipykernel` is a dev dependency). ruff lints and formats them; `npm run check` doesn't run them. The phase 2 notebook lays out the investigation graph with grandalf, a dev dependency (#130) |
 | End-to-end tests | Playwright, against the built dashboard with a backend per test (#112); agents also check pages with the Playwright MCP server, configured in `.mcp.json` |
 | Traces, eval datasets, experiments, model comparison | Langfuse, through its Python SDK and LangChain callback handler (#32, #98) |
 | Explanation judge | jev-1.13 (`typesafe/jev-1.13-20260917`) through OpenRouter's Decisions API; scores recorded in Langfuse; validated against the hand labels per question (#61, #101) |
@@ -99,7 +100,7 @@ Used by both reference implementations.
 
 ## To decide
 
-- How the AWS retriever drops unrelated results, by phase 5 (#105).
+Nothing at the moment.
 
 ## Considered and not used
 

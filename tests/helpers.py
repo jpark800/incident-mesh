@@ -4,9 +4,10 @@ from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
+from incimesh.adapters.local.bm25 import StoredMemory
 from incimesh.app.composition import Runtime, build
 from incimesh.app.config import Config
-from incimesh.core.models import Incident, IncidentEvent, RosterEntry, Settings
+from incimesh.core.models import Incident, IncidentEvent, MemoryDocument, RosterEntry, Settings
 from incimesh.core.scenario import Scenario, load_scenario
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -81,3 +82,9 @@ def events(runtime: Runtime, incident_id: str, type: str | None = None) -> list[
 
 def types(runtime: Runtime, incident_id: str) -> list[str]:
     return [e.type for e in runtime.store.events(incident_id)]
+
+
+def memory(runtime: Runtime) -> dict[str, MemoryDocument]:
+    """The documents in a local runtime's memory, by ID."""
+    assert isinstance(runtime.retriever, StoredMemory)
+    return runtime.retriever.documents

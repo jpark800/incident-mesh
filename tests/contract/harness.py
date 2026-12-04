@@ -1,4 +1,5 @@
-"""Contract test harness: every port's suite runs against each implementation registered here.
+"""Contract test harness: every port's suite runs against each implementation registered here
+and, for AWS, in `tests/contract/aws.py`.
 
 To register an implementation, add a factory to IMPLEMENTATIONS under its port. A factory takes
 pytest's tmp_path and returns a fresh instance, or a harness for ports whose effects can't be
@@ -22,7 +23,12 @@ from incimesh.adapters.local.bm25 import MEMORY_SCHEMA, Bm25Retriever, tokens
 from incimesh.adapters.local.embeddings import EmbeddingRetriever
 from incimesh.adapters.local.files import FileBlobStore
 from incimesh.adapters.local.inbox import InboxNotifier
-from incimesh.adapters.local.simulator import SERVICE_SCHEMA, Simulator, scenario_time
+from incimesh.adapters.local.simulator import (
+    SERVICE_SCHEMA,
+    Simulator,
+    SqliteServiceStates,
+    scenario_time,
+)
 from incimesh.adapters.local.sqlite import (
     Database,
     LocalScheduler,
@@ -33,11 +39,11 @@ from incimesh.app.composition import service_tools
 from incimesh.app.config import load_sources
 from incimesh.core.approvals import use_action_approval
 from incimesh.core.models import ProposedAction
-from incimesh.core.ports import ActionAdapter, IntakeAdapter, Notifier, Scheduler
+from incimesh.core.ports import ActionAdapter, EventStore, IntakeAdapter, Notifier, Scheduler
 from incimesh.core.scenario import ScenarioAlert, load_scenario
 from incimesh.sources.sim_alertmanager import SimAlertmanager
 from incimesh.sources.sim_legacy_monitor import SimLegacyMonitor
-from incimesh.sources.sim_system import SIM_SCHEMA, SimSource, SimSystem
+from incimesh.sources.sim_system import SIM_SCHEMA, SimSource, SqliteSimSystem
 
 AT = datetime(2026, 11, 24, 14, 5, tzinfo=UTC)
 ROOT = Path(__file__).resolve().parent.parent.parent
@@ -83,7 +89,7 @@ class CheckpointerHarness:
 class ToolServerHarness:
     tools: list[BaseTool]
     """The checkout service's tools, running the bad-deploy-checkout scenario."""
-    store: SqliteEventStore
+    store: EventStore
     """Where approvals for the mutating tools are kept."""
     live_version: Callable[[], str | None]
 
@@ -111,7 +117,7 @@ def inbox_notifier(tmp: Path) -> NotifierHarness:
 
 
 def simulated[S: SimSource](cls: type[S], tmp: Path) -> S:
-    system = SimSystem(Database(tmp / "sim.db", SIM_SCHEMA), "source-1")
+    system = SqliteSimSystem(Database(tmp / "sim.db", SIM_SCHEMA), "source-1")
     return cls("source-1", system, approve_silence=lambda action: False)
 
 
@@ -194,7 +200,9 @@ def sqlite_checkpointer(tmp: Path) -> CheckpointerHarness:
 
 def local_tool_servers(tmp: Path) -> ToolServerHarness:
     store = sqlite_event_store(tmp)
-    simulator = Simulator(Database(tmp / "sim.db", SERVICE_SCHEMA))
+    simulator = Simulator(
+        SqliteServiceStates(Database(tmp / "sim.db", SERVICE_SCHEMA)), ROOT / "scenarios"
+    )
     loaded = load_scenario(ROOT / "scenarios" / "bad-deploy-checkout.yaml")
     simulator.start(loaded, scenario_time(loaded))
 

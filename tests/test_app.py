@@ -12,7 +12,7 @@ from langfuse.langchain import CallbackHandler
 from pydantic import ValidationError
 
 from incimesh.app.composition import Runtime, build, chat_model, tracers
-from incimesh.app.config import Config, load_sources
+from incimesh.app.config import AwsResources, Config, load_sources
 from incimesh.app.main import app, create_app, run_worker
 from incimesh.core.models import Actor, AlertEvent
 from tests.helpers import current, events, fire, local_runtime, settle
@@ -53,12 +53,17 @@ def test_source_ids_must_be_unique(tmp_path: Path):
 
 def test_config_reads_the_environment():
     assert Config.from_env({}) == Config()
+    resources = {name: f"{name}-value" for name in AwsResources.model_fields}
     config = Config.from_env(
         {
             "INCIMESH_PROFILE": "aws",
             "INCIMESH_SOURCES": "aws.yaml",
             "INCIMESH_DATA": "/tmp/incimesh",
             "INCIMESH_AUTO_CLOSE": "true",
+            "INCIMESH_AUTH": "oidc",
+            "INCIMESH_OIDC_ISSUER": "https://issuer.example",
+            "INCIMESH_OIDC_CLIENT_ID": "client-1",
+            **{f"INCIMESH_AWS_{name.upper()}": value for name, value in resources.items()},
         }
     )
     assert config == Config(
@@ -66,6 +71,10 @@ def test_config_reads_the_environment():
         sources_file=Path("aws.yaml"),
         data_dir=Path("/tmp/incimesh"),
         auto_close=True,
+        auth="oidc",
+        oidc_issuer="https://issuer.example",
+        oidc_client_id="client-1",
+        aws=AwsResources.model_validate(resources),
     )
     config = Config.from_env(
         {

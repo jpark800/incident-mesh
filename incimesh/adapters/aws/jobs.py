@@ -1,0 +1,83 @@
+"""Jobs on AWS: one SQS FIFO queue, which the jobs Lambda reads, and EventBridge Scheduler for the
+jobs that wait, such as escalation checks.
+
+Each job carries a message group, so jobs for one incident's investigation run one at a time and
+in order, while timers never wait behind an investigation. A schedule is named after its key,
+which makes replacing and cancelling it a call by name.
+"""
+
+import contextlib
+import hashlib
+import json
+import re
+import uuid
+from collections.abc import Mapping
+from datetime import UTC, datetime
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from types_boto3_scheduler.client import EventBridgeSchedulerClient
+    from types_boto3_scheduler.type_defs import CreateScheduleInputTypeDef
+    from types_boto3_sqs.client import SQSClient
+
+
+def schedule_name(key: str) -> str:
+    """A schedule name for the key: its allowed characters, with a hash so names stay unique."""
+    readable = re.sub(r"[^0-9A-Za-z_.-]", "-", key)[:55]
+    return f"{readable}-{hashlib.sha256(key.encode()).hexdigest()[:8]}"
+
+
+def at_expression(run_at: datetime) -> str:
+    return f"at({run_at.astimezone(UTC):%Y-%m-%dT%H:%M:%S})"
+
+
+class JobQueue:
+    def __init__(self, client: "SQSClient", url: str):
+        self.client = client
+        self.url = url
+
+    def send(self, job: Mapping[str, str], group: str) -> None:
+        self.client.send_message(
+            QueueUrl=self.url,
+            MessageBody=json.dumps(dict(job)),
+            MessageGroupId=group,
+            MessageDeduplicationId=uuid.uuid4().hex,
+        )
+
+
+class EventBridgeScheduler:
+    """One-time schedules in one group, each sending its job to the jobs queue when due, then
+    deleting itself."""
+
+    def __init__(
+        self, client: "EventBridgeSchedulerClient", group: str, queue_arn: str, role_arn: str
+    ):
+        self.client = client
+        self.group = group
+        self.queue_arn = queue_arn
+        self.role_arn = role_arn
+
+    def schedule(self, key: str, run_at: datetime, payload: Mapping[str, str]) -> None:
+        name = schedule_name(key)
+        request: CreateScheduleInputTypeDef = {
+            "Name": name,
+            "GroupName": self.group,
+            "ScheduleExpression": at_expression(run_at),
+            "ScheduleExpressionTimezone": "UTC",
+            "FlexibleTimeWindow": {"Mode": "OFF"},
+            "ActionAfterCompletion": "DELETE",
+            "Target": {
+                "Arn": self.queue_arn,
+                "RoleArn": self.role_arn,
+                "Input": json.dumps(dict(payload)),
+                "SqsParameters": {"MessageGroupId": f"timer-{name}"},
+            },
+        }
+        try:
+            self.client.create_schedule(**request)
+        except self.client.exceptions.ConflictException:
+            self.client.update_schedule(**request)
+
+    def cancel(self, key: str) -> None:
+        with contextlib.suppress(self.client.exceptions.ResourceNotFoundException):
+            self.client.delete_schedule(Name=schedule_name(key), GroupName=self.group)

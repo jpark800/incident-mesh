@@ -1,9 +1,12 @@
-"""What simulated monitoring systems share: their own state in SQLite, and applying actions."""
+"""What simulated monitoring systems share: their own state, and applying actions.
+
+The state is kept in SQLite locally (`SqliteSimSystem`) and in DynamoDB on AWS.
+"""
 
 import json
 from collections.abc import Callable
 from datetime import datetime
-from typing import Any, Literal
+from typing import Any, Literal, Protocol
 
 from incimesh.adapters.local.sqlite import Database
 from incimesh.core.models import AlertAction, AlertActionResult, SourceAction, utc_now
@@ -35,9 +38,25 @@ def apply_effect(state: dict[str, Any], action: AlertAction) -> dict[str, Any]:
             return state | {"notes": [*state.get("notes", []), action.note]}
 
 
-class SimSystem:
+class SimSystem(Protocol):
     """One simulated system's alerts and the actions it has applied."""
 
+    def remember(self, alert_id: str, details: dict[str, Any]) -> None:
+        """Merge the details into the alert's state."""
+        ...
+
+    def alert(self, alert_id: str) -> dict[str, Any]: ...
+
+    def apply(self, action: AlertAction, allowed: Callable[[AlertAction], bool]) -> Outcome:
+        """Apply once per action ID, never older than the last applied, and only if `allowed`."""
+        ...
+
+    def applied(self) -> list[str]:
+        """The IDs of the actions applied, in order."""
+        ...
+
+
+class SqliteSimSystem:
     def __init__(self, database: Database, source_id: str):
         self.db = database
         self.source_id = source_id
@@ -65,7 +84,6 @@ class SimSystem:
         return json.loads(row[0]) if row else {}
 
     def apply(self, action: AlertAction, allowed: Callable[[AlertAction], bool]) -> Outcome:
-        """Apply once per action ID, never older than the last applied, and only if `allowed`."""
         with self.db.transaction() as db:
             if db.execute(
                 "SELECT 1 FROM sim_applied WHERE source = ? AND action_id = ?",

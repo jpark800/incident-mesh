@@ -148,16 +148,16 @@ Measure how well the agent works, and compare models.
 
 The same core on AWS, passing the same contract tests.
 
-- [ ] Spike: a minimal agent on AgentCore Runtime, deployed as a zip (#116), calling one Lambda tool through AgentCore Gateway. Confirm the session limits and MCP behavior the design relies on, and that the agent can read the OpenRouter key from AgentCore Identity (#120). Fall back to a container image only if the zip hits a blocker.
-- [ ] Terraform stacks `bootstrap`, `data`, `agent` and `web`, and the Make targets, with the AWS Budgets alarm in `bootstrap`, emailing the address in `.env` (#118).
-- [ ] Adapters: DynamoDB `EventStore` and `SettingsStore`; DynamoDB checkpointer with S3 offload; S3 `BlobStore`; the model chosen in phase 3, on Bedrock, or through OpenRouter until the account's Bedrock quota is raised (#120); Bedrock embeddings with S3 Vectors; EventBridge Scheduler; outbox delivery through DynamoDB Streams, EventBridge Pipe and per-source rules; Slack over HTTP interactivity.
+- [x] Spike: a minimal agent on AgentCore Runtime, deployed as a zip (#116), calling one Lambda tool through AgentCore Gateway. Confirm the session limits and MCP behavior the design relies on, and that the agent can read the OpenRouter key from AgentCore Identity (#120). Fall back to a container image only if the zip hits a blocker.
+- [x] Terraform stacks `bootstrap`, `data`, `agent` and `web`, and the Make targets, with the AWS Budgets alarm in `bootstrap`, emailing the address in `.env` (#118).
+- [x] Adapters: DynamoDB `EventStore` and `SettingsStore`; DynamoDB checkpointer with S3 offload; S3 `BlobStore`; the model chosen in phase 3, on Bedrock, or through OpenRouter until the account's Bedrock quota is raised (#120); Titan embeddings, on Bedrock or through OpenRouter until the quota is raised (#121), with S3 Vectors; EventBridge Scheduler; outbox delivery through DynamoDB Streams, EventBridge Pipe and per-source rules; Slack over HTTP interactivity.
 - [ ] Cognito login with one-time email codes, through the generic OIDC check (#119).
-- [ ] Phase 2 notebook: show the investigation graph as a diagram next to its list of edges. Draw it from the compiled graph, so it stays in step with the code, and render it locally, not through an outside service.
+- [x] Phase 2 notebook: show the investigation graph as a diagram next to its list of edges. Draw it from the compiled graph, so it stays in step with the code, and render it locally, not through an outside service.
 
 **Success criteria:**
 
-- [ ] Every contract suite passes against both implementations.
-- [ ] A scenario runs end to end on AWS with alerts sent to the intake webhook, checked through the API.
+- [x] Every contract suite passes against both implementations.
+- [x] A scenario runs end to end on AWS with alerts sent to the intake webhook, checked through the API.
 - [ ] The phase 2 notebook runs from top to bottom and shows the investigation graph as a diagram, in JupyterLab and in the editor.
 
 ## Phase 6: AWS demo environment

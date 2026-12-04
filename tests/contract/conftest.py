@@ -1,15 +1,37 @@
+from collections.abc import Iterator
 from typing import Any
 
 import pytest
+from moto import mock_aws
 
+from tests.contract.aws import AWS_IMPLEMENTATIONS, REAL, delete_created
 from tests.contract.harness import IMPLEMENTATIONS
 
 
 def pytest_generate_tests(metafunc: pytest.Metafunc) -> None:
-    for port, factories in IMPLEMENTATIONS.items():
+    for port, local in IMPLEMENTATIONS.items():
+        factories = [*local, *AWS_IMPLEMENTATIONS.get(port, [])]
         if port in metafunc.fixturenames:
             ids = [factory.__name__ for factory in factories]
             metafunc.parametrize(port, factories, ids=ids, indirect=True)
+
+
+@pytest.fixture(autouse=True)
+def fake_aws(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
+    """Every contract test runs inside moto's fake AWS, unless the run is against AWS."""
+    if REAL:
+        yield
+        return
+    monkeypatch.delenv("AWS_PROFILE", raising=False)
+    monkeypatch.setenv("AWS_ACCESS_KEY_ID", "testing")
+    monkeypatch.setenv("AWS_SECRET_ACCESS_KEY", "testing")
+    with mock_aws():
+        yield
+
+
+@pytest.fixture(scope="session", autouse=True)
+def cleanup() -> Iterator[None]:
+    yield from delete_created()
 
 
 def build(request: pytest.FixtureRequest) -> Any:

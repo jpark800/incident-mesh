@@ -2,7 +2,7 @@
 
 Updated 2026-12-03.
 
-- **Stage:** phases 0 to 4 of [PLAN.md](PLAN.md) are done, so the local reference implementation is complete.
+- **Stage:** phases 0 to 4 of [PLAN.md](PLAN.md) are done, so the local reference implementation is complete. Phase 5 is built, deployed in us-east-2 and passes the deploy check; two of its checks remain, under Next.
 - **Done:**
   - **Before phase 0:** the design docs and guidelines in `docs/`; the seed memory (12 runbooks and 13 past incidents) in `data/`; the judge's labeling set, labeled by a person, in `data/evals/judge-labels.yaml`.
   - **Phase 0:** the uv project, domain models, ports, contract suites, the scenario format with `bad-deploy-checkout`, the composition root, the dashboard scaffold and the checks. `npm run check` passes on a fresh clone, and the Playwright MCP server confirmed the dashboard loads and shows the backend as healthy. The GitHub Actions workflow hasn't run yet, since nothing is pushed.
@@ -20,12 +20,24 @@ Updated 2026-12-03.
     - **Slack:** one message per incident with buttons, the @-mention of the person paged, a thread reply on each later page, updates on every change, and clicks accepted only from roster members, through Socket Mode (#107). It is on when `SLACK_BOT_TOKEN`, `SLACK_APP_TOKEN` and `INCIMESH_SLACK_CHANNEL` are set; `npm run dev` loads them from `.env` (#113). It hasn't been tried against a real Slack workspace; the tests use a fake Slack client.
     - **Scenario time:** fixture times are moved to the moment a scenario is fired (#106), which settles that open decision. Scenarios launched from the dashboard schedule their later alerts, so they survive a restart (#108).
     - **Checks:** each demo moment worked from the dashboard on `npm run dev`, and every page was checked in light and dark mode, both with the Playwright MCP server. Four Playwright tests cover the demo moments, each on its own backend; the restart test kills the backend's processes (#112). Dashboard unit tests cover 97% of lines.
+  - **Phase 5:** the AWS profile, deployed in us-east-2 (#121).
+    - **Spike (2026-12-03):** the agent runs on AgentCore Runtime from a zip, with no container image (#116). An `InvokeAgentRuntime` request may wait 15 minutes for the agent's first byte. A process outside AgentCore can read the OpenRouter key from AgentCore Identity with its own workload identity (#123).
+    - **Adapters:** DynamoDB event store, settings store and simulated sources' state; the DynamoDB checkpointer with S3 offload; the S3 blob store; S3 Vectors with Titan Text Embeddings V2 through OpenRouter and the local cross-encoder (#121, #122); EventBridge Scheduler and the SQS FIFO jobs queue (#124); outbox delivery through the stream, the Pipe and one rule per source; Slack over HTTP; the generic OIDC check against Cognito (#119, #127).
+    - **Infrastructure:** the `bootstrap`, `data`, `agent` and `web` stacks (#125), the Make targets, the budget alarm (#118) and `infra/package.sh` for the zips (#129).
+    - **Checks:** every contract suite passes against moto in `npm run check`, and against AWS with `make contract-aws` (61 passed; the 2 skipped are the same as locally). `make check-aws` ran `bad-deploy-checkout` end to end on AWS: launched through the API, alerts through the intake webhook, GPT-6 Luna proposed the rollback to v1.4.1, and once approved, the rollback was verified, the incident closed and written back, and both sources got their status.
+    - **Notebook:** the phase 2 notebook draws the investigation graph from the compiled graph, laid out locally (#130).
 - **Next:**
-  - Phase 5: the AWS adapters, starting with the AgentCore spike, with the agent deployed as a zip (#116).
-  - **Waiting on AWS:** the AWS account is verified, but Bedrock throttles every call, since its own Bedrock quotas are 0 for GPT-6 Luna through Converse and for the embedding and rerank models, where AWS's defaults are, for example, 4,000,000 tokens a minute for GPT-6 Luna and 6,000 requests a minute for Titan Text Embeddings V2. Its Lambda concurrency limit is 10, against a usual 1,000 (checked 2026-12-03). Until the GPT-6 Luna quota is raised, the agent uses it through OpenRouter (#120); Bedrock embeddings still need their quota.
-- **Open decisions:** how the AWS retriever leaves out unrelated results (by phase 5), under Open decisions in [ARCHITECTURE.md](ARCHITECTURE.md).
+  - **To finish phase 5:**
+    - A sign-in with a real email code. Cognito's ID tokens pass the generic check (the deploy check signs in with admin password sign-in), but no code has been sent yet. While SES is in the sandbox, codes reach only verified addresses, such as the `.env` address.
+    - The phase 2 notebook's diagram, opened in VS Code. It shows in JupyterLab.
+  - **Slack on AWS:** the HTTP interactivity route is built and tested with a fake Slack client, but isn't set up on AWS. It needs Slack's signing secret in `.env`, the Slack app's interactivity URL set to `<api_url>/api/slack/interactions`, and the bot token and signing secret in SSM.
+  - Phase 6: the demo environment, the CloudWatch source through the Gateway, AgentCore Policy, the dashboard on S3 and CloudFront, and the cost controls.
+  - **Waiting on AWS:** the account's Bedrock quotas are still 0 for GPT-6 Luna and Titan Text Embeddings V2 in us-east-2 (checked 2026-12-03), so both run through OpenRouter (#120, #121). Moving each to Bedrock is a configuration change.
+- **Open decisions:** none for now. #122 settled how the AWS retriever leaves out unrelated results.
 
 ## HTTP API
+
+With `INCIMESH_AUTH=oidc`, as on AWS, a request carries an OIDC ID token as a bearer token (#119). Launching scenarios, decisions, notes, the inbox and settings need one, or get 401. Decisions and notes act as the roster member with the token's email, or as the email itself. `PUT /api/settings` needs the `admin` group, or gets 403. Reading incidents and scenarios needs no sign-in. With auth off, as locally, requests name their `actor`.
 
 | Endpoint | What it does | Status |
 | :--- | :--- | :--- |
@@ -41,7 +53,8 @@ Updated 2026-12-03.
 | `POST /api/scenarios/{id}/launch` | Starts the scenario, fires its first alerts and schedules the rest (#108). Returns the incident's ID with 201; 404 for an unknown scenario. | Built (phase 4) |
 | `GET /api/evals` | `comparison.json` and `judge-validation.json` from `data/evals/`, each null when missing | Built (phase 4) |
 | Other paths outside `/api` | The built dashboard from `dashboard/dist/`, with `index.html` for page addresses (#109). An unknown `/api` path is 404. | Built (phase 4) |
-| Source webhooks | Receive alerts on AWS. Locally, simulated sources call intake directly. | Phase 5 (intake webhook); phase 6 (CloudWatch through SNS, and the legacy monitor on AWS) |
+| `POST /api/intake/{source}` | The intake webhook: takes a source's own alert payload and returns each `AlertEvent` with the incident it joined or opened. When a token is set, as on AWS, it needs `Authorization: Bearer <token>`: 401 without it. 404 for an unknown source. Locally, the simulated sources call intake directly. | Built (phase 5); phase 6 adds CloudWatch through SNS and the legacy monitor on AWS |
+| `POST /api/slack/interactions` | Slack's button clicks over HTTP, on AWS. 401 unless Slack's signature checks out against the signing secret. Each click is queued as a job, so Slack gets its reply within 3 seconds; a refused click gets a reply only the clicker sees. | Built (phase 5) |
 
 ## CLI
 
@@ -63,11 +76,27 @@ Run with `uv run incimesh`. Every command reads and writes `.incimesh/`, or `INC
 | `incimesh approve INCIDENT [--as NAME]` | Approves the proposed action as the named person; the server runs it | Built (phase 2) |
 | `incimesh ack`, `escalate` or `resolve INCIDENT [--as NAME]` | Acts on an incident as the named person | Built (phase 1) |
 | `incimesh roster [NAME ...]` | Shows the roster, or replaces it in escalation order | Built (phase 1) |
+| `incimesh seed-memory` | Adds the seed memory to the AWS profile's S3 Vectors index. Documents keep their IDs, so running it again replaces them. The local profile refuses: it reads the seed memory at startup. Run it through `make seed-memory`. | Built (phase 5) |
 | `uv run evals/labeling.py` | Opens the judge labeling page | Built |
 | `uv run --group embeddings evals/compare.py --model M [--provider P] [--reasoning-effort E] [--retriever R] [--runs N] [--scenario ID ...]` | Runs the scenario suite on one model configuration, 5 times by default, as a Langfuse experiment (offline without Langfuse keys), and adds every run to `data/evals/runs/`. Calls real models; run only when asked | Built (phase 3) |
 | `uv run evals/report.py [--baseline]` | Writes `data/evals/comparison.json` and `comparison.md` from each configuration's latest batch, with changes from the baseline; `--baseline` records a new one | Built (phase 3) |
 | `uv run evals/validate_judge.py` | Runs the judge on the hand-labeled explanations and writes each question's kappa to `data/evals/judge-validation.json` | Built (phase 3) |
 | `uv run --group embeddings evals/embedding_models.py MODEL ... [--relevance-model M]` | Compares embedding models and BM25 on the retrieval ground truth, and checks that unrelated searches find nothing | Built (phase 3) |
+
+## Make targets (AWS)
+
+They read the AWS profile, the region, the budget address and the OpenRouter key from `.env`. See "Infrastructure (Terraform)" in [ARCHITECTURE.md](ARCHITECTURE.md).
+
+| Target | What it does | Status |
+| :--- | :--- | :--- |
+| `make up [STACK=name]` | Applies `bootstrap`, `data`, `agent` and `web` in order, or one stack. Builds the zips first if `dist/` has none. | Built (phase 5) |
+| `make down STACK=name` | Destroys one stack, refusing while a stack that reads its outputs exists. Without `STACK`, destroys `web` and `agent`. | Built (phase 5) |
+| `make package` | Builds `dist/lambda.zip` and `dist/agent.zip` for arm64 Linux (#129) | Built (phase 5) |
+| `make deploy-agent` | Builds the zips and applies `agent` | Built (phase 5) |
+| `make seed-memory` | Runs `incimesh seed-memory` from this machine, with the settings the `agent` stack outputs | Built (phase 5) |
+| `make check-aws` | The deploy check: one scenario end to end through the HTTP API, as a temporary user. It calls the deployed model (#128). | Built (phase 5) |
+| `make contract-aws` | The contract suites against AWS, each test with resources of its own, deleted at the end | Built (phase 5) |
+| `make pause`, `make nuke` | Destroy the demo environment; destroy everything, data and state included | Phase 6 |
 
 ## MCP servers and tools
 

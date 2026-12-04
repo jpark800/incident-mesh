@@ -24,3 +24,8 @@ test-results/
 .incimesh/
 
 .DS_Store
+
+# Packaging and Terraform
+.terraform/
+*.tfstate
+*.tfstate.backup

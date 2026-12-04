@@ -1,10 +1,12 @@
 """The FastAPI app. Run with: uv run uvicorn --factory incimesh.app.main:app
 
-It serves the dashboard API and, once built, the dashboard itself. It also runs the worker loop
-once a second: escalation checks, investigation jobs and outbox delivery. Investigations run on the
-runner's threads, so they never hold up the loop.
+It serves the dashboard API, the intake webhook and, once built, the dashboard itself. Locally it
+also runs the worker loop once a second: escalation checks, investigation jobs and outbox delivery.
+Investigations run on the runner's threads, so they never hold up the loop. On AWS the same app runs
+on Lambda without the loop, since queues and schedules do that work (`incimesh.app.aws`).
 """
 
+import hmac
 import json
 import logging
 import os
@@ -13,20 +15,25 @@ from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
 from datetime import datetime, timedelta
 from pathlib import Path
-from typing import Any
+from typing import Annotated, Any
+from urllib.parse import parse_qs
 
-from fastapi import FastAPI, HTTPException
+import jwt
+from fastapi import Depends, FastAPI, Header, HTTPException, Request, Response
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import Field
+from slack_sdk.signature import SignatureVerifier
 
 from incimesh.adapters.local import slack_socket
+from incimesh.app.auth import Caller, OidcVerifier
 from incimesh.app.composition import Runtime, build
 from incimesh.app.config import Config
 from incimesh.core.approvals import NotAllowed
 from incimesh.core.lifecycle import IncidentNotFound, InvalidTransition
 from incimesh.core.models import (
     Actor,
+    AlertEvent,
     Incident,
     IncidentDecision,
     IncidentEvent,
@@ -48,8 +55,8 @@ class Health(Model):
 
 class DecisionRequest(Model):
     decision: IncidentDecision
-    actor: str
-    """Who is deciding. Auth is off locally, so the request names them."""
+    actor: str | None = None
+    """Who is deciding, when auth is off. With auth on, the signed-in caller is."""
 
 
 class IncidentDetail(Model):
@@ -65,8 +72,16 @@ class MetricSeries(Model):
 
 
 class NoteRequest(Model):
-    actor: str
+    actor: str | None = None
+    """Who is writing, when auth is off. With auth on, the signed-in caller is."""
     text: str = Field(min_length=1)
+
+
+class Received(Model):
+    """One alert from a webhook, and the incident it opened or joined, or None for a duplicate."""
+
+    event: AlertEvent
+    incident_id: str | None
 
 
 class Page(Model):
@@ -133,11 +148,15 @@ def run_worker(runtime: Runtime, stop: threading.Event, interval: float) -> None
         stop.wait(interval)
 
 
-def create_app(runtime: Runtime, tick_seconds: float = 1.0) -> FastAPI:
+def create_app(runtime: Runtime, tick_seconds: float = 1.0, background: bool = True) -> FastAPI:
+    """The app. With `background` off, as on Lambda, it starts no worker loop or Socket Mode."""
     config = runtime.config
 
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncGenerator[None]:
+        if not background:
+            yield
+            return
         runtime.recover()
         stop = threading.Event()
         worker = threading.Thread(target=run_worker, args=(runtime, stop, tick_seconds))
@@ -154,6 +173,32 @@ def create_app(runtime: Runtime, tick_seconds: float = 1.0) -> FastAPI:
         runtime.runner.shutdown()
 
     api = FastAPI(title="IncidentMesh", lifespan=lifespan)
+    verifier = (
+        OidcVerifier(
+            config.oidc_issuer or "", config.oidc_client_id or "", config.oidc_groups_claim
+        )
+        if config.auth == "oidc"
+        else None
+    )
+
+    def signed_in(authorization: Annotated[str | None, Header()] = None) -> Caller | None:
+        """The caller, when auth is on; None when it is off."""
+        if verifier is None:
+            return None
+        scheme, _, token = (authorization or "").partition(" ")
+        if scheme.lower() != "bearer" or not token:
+            raise HTTPException(401, "sign in first", {"WWW-Authenticate": "Bearer"})
+        try:
+            return verifier.caller(token, runtime.settings.load().roster)
+        except jwt.PyJWTError as error:
+            raise HTTPException(401, f"invalid token: {error}") from error
+
+    def actor_of(caller: Caller | None, named: str | None) -> str:
+        if caller is not None:
+            return caller.actor
+        if not named:
+            raise HTTPException(422, "auth is off, so the request names its actor")
+        return named
 
     def incident_or_404(incident_id: str) -> Incident:
         incident = runtime.store.get_incident(incident_id)
@@ -191,10 +236,15 @@ def create_app(runtime: Runtime, tick_seconds: float = 1.0) -> FastAPI:
         return metric_series(runtime, incident_or_404(incident_id))
 
     @api.post("/api/incidents/{incident_id}/decisions")
-    def decision(incident_id: str, request: DecisionRequest) -> Incident:
+    def decision(
+        incident_id: str,
+        request: DecisionRequest,
+        caller: Annotated[Caller | None, Depends(signed_in)],
+    ) -> Incident:
         """Acknowledge, approve, escalate or resolve, from the dashboard or Slack."""
+        actor = actor_of(caller, request.actor)
         try:
-            return runtime.decide(incident_id, request.decision, request.actor)
+            return runtime.decide(incident_id, request.decision, actor)
         except IncidentNotFound as error:
             raise HTTPException(404, str(error)) from error
         except NotAllowed as error:
@@ -203,14 +253,16 @@ def create_app(runtime: Runtime, tick_seconds: float = 1.0) -> FastAPI:
             raise HTTPException(409, str(error)) from error
 
     @api.post("/api/incidents/{incident_id}/notes", status_code=201)
-    def note(incident_id: str, request: NoteRequest) -> Incident:
+    def note(
+        incident_id: str, request: NoteRequest, caller: Annotated[Caller | None, Depends(signed_in)]
+    ) -> Incident:
         """Add a note to the incident. Notes are written back to memory when it closes."""
         incident_or_404(incident_id)
-        actor = Actor(type="human", id=request.actor)
+        actor = Actor(type="human", id=actor_of(caller, request.actor))
         return runtime.lifecycle.record(incident_id, "note", actor, {"text": request.text})
 
     @api.get("/api/inbox")
-    def inbox() -> list[Page]:
+    def inbox(_: Annotated[Caller | None, Depends(signed_in)]) -> list[Page]:
         """Every page, newest first."""
         found = [
             Page(id=event.id, at=event.at, to=event.data["to"], incident=incident)
@@ -221,7 +273,7 @@ def create_app(runtime: Runtime, tick_seconds: float = 1.0) -> FastAPI:
         return sorted(found, key=lambda page: page.at, reverse=True)
 
     @api.get("/api/settings")
-    def settings() -> SettingsBody:
+    def settings(_: Annotated[Caller | None, Depends(signed_in)]) -> SettingsBody:
         saved = runtime.settings.load()
         return SettingsBody(
             roster=saved.roster,
@@ -229,7 +281,11 @@ def create_app(runtime: Runtime, tick_seconds: float = 1.0) -> FastAPI:
         )
 
     @api.put("/api/settings")
-    def save_settings(body: SettingsBody) -> SettingsBody:
+    def save_settings(
+        body: SettingsBody, caller: Annotated[Caller | None, Depends(signed_in)]
+    ) -> SettingsBody:
+        if caller is not None and config.admin_group not in caller.groups:
+            raise HTTPException(403, f"only the {config.admin_group} group can change settings")
         runtime.settings.save(
             Settings(
                 roster=body.roster, escalation_timeout=timedelta(minutes=body.escalation_minutes)
@@ -252,7 +308,9 @@ def create_app(runtime: Runtime, tick_seconds: float = 1.0) -> FastAPI:
         ]
 
     @api.post("/api/scenarios/{scenario_id}/launch", status_code=201)
-    def launch_scenario(scenario_id: str) -> Launch:
+    def launch_scenario(
+        scenario_id: str, _: Annotated[Caller | None, Depends(signed_in)]
+    ) -> Launch:
         """Start the scenario on the simulated service and fire its alerts."""
         return Launch(incident_id=runtime.launch(scenario_or_404(scenario_id))[0].id)
 
@@ -263,6 +321,51 @@ def create_app(runtime: Runtime, tick_seconds: float = 1.0) -> FastAPI:
             comparison=read_json(config.evals_dir / "comparison.json"),
             judge_validation=read_json(config.evals_dir / "judge-validation.json"),
         )
+
+    @api.post("/api/intake/{source_id}")
+    def intake(
+        source_id: str,
+        payload: dict[str, Any],
+        authorization: Annotated[str | None, Header()] = None,
+    ) -> list[Received]:
+        """A source's webhook. When an intake token is set, it must come as a bearer token."""
+        if config.intake_token is not None:
+            expected = f"Bearer {config.intake_token.get_secret_value()}"
+            if not hmac.compare_digest((authorization or "").encode(), expected.encode()):
+                raise HTTPException(401, "wrong or missing intake token")
+        if source_id not in runtime.sims:
+            raise HTTPException(404, f"no source {source_id}")
+        return [
+            Received(event=event, incident_id=incident.id if incident else None)
+            for event, incident in runtime.receive_webhook(source_id, payload)
+        ]
+
+    @api.post("/api/slack/interactions")
+    async def slack_interactions(request: Request) -> Response:
+        """Slack's button clicks over HTTP, as on AWS. Slack wants an answer within three
+        seconds, so each click is queued as a job and answered at once."""
+        secret = config.slack_signing_secret
+        if runtime.slack is None or secret is None:
+            raise HTTPException(404, "Slack isn't set up for HTTP interactivity")
+        body = await request.body()
+        if not SignatureVerifier(secret.get_secret_value()).is_valid(
+            body,
+            request.headers.get("X-Slack-Request-Timestamp", ""),
+            request.headers.get("X-Slack-Signature", ""),
+        ):
+            raise HTTPException(401, "invalid Slack signature")
+        payload: dict[str, Any] = json.loads(parse_qs(body.decode())["payload"][0])
+        if payload.get("type") == "block_actions":
+            for action in payload["actions"]:
+                runtime.enqueue(
+                    {
+                        "slack_user": payload["user"]["id"],
+                        "slack_action": action["action_id"],
+                        "slack_channel": payload["channel"]["id"],
+                        "incident_id": action["value"],
+                    }
+                )
+        return Response()
 
     serve_dashboard(api, config.dashboard_dir)
     return api

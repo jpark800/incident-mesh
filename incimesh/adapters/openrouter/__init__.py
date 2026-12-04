@@ -8,17 +8,25 @@ must also take the diagnosis's JSON-schema output. Each response's cost is in it
 `response_metadata["cost"]`.
 """
 
+from typing import Any
+
 from langchain_core.language_models import BaseChatModel
 from langchain_openrouter import ChatOpenRouter
+from pydantic import SecretStr
 
 
 def chat_model(
-    model: str, reasoning_effort: str | None = None, provider: str | None = None
+    model: str,
+    reasoning_effort: str | None = None,
+    provider: str | None = None,
+    api_key: SecretStr | None = None,
 ) -> BaseChatModel:
     """A model by its OpenRouter ID, such as `anthropic/claude-haiku-5.5-20261007`, served by
-    `provider` only when one is named. The API key comes from `OPENROUTER_API_KEY`."""
+    `provider` only when one is named. Without `api_key`, it comes from `OPENROUTER_API_KEY`."""
     pinned = {} if provider is None else {"only": [provider], "allow_fallbacks": False}
+    key: dict[str, Any] = {} if api_key is None else {"api_key": api_key}
     return ChatOpenRouter(
+        **key,
         model=model,
         reasoning=None if reasoning_effort is None else {"effort": reasoning_effort},
         openrouter_provider={"require_parameters": True, **pinned},

@@ -11,6 +11,7 @@ from incimesh.app.composition import Runtime, build
 from incimesh.app.config import Config
 from incimesh.core.approvals import NotAllowed
 from incimesh.core.lifecycle import IncidentNotFound, InvalidTransition
+from incimesh.core.memory import seed_documents
 from incimesh.core.models import Actor, Incident, IncidentEvent, Principal, RosterEntry
 from incimesh.core.ports import ConflictError
 from incimesh.core.scenario import Scenario, load_scenario
@@ -240,10 +241,26 @@ def parser() -> argparse.ArgumentParser:
     command.add_argument("--as", dest="actor", default="local-user", help="who is approving")
     command.set_defaults(run=approve)
 
+    commands.add_parser(
+        "seed-memory", help="add the seed memory to the AWS profile's memory (S3 Vectors)"
+    ).set_defaults(run=seed_memory)
+
     command = commands.add_parser("roster", help="show the roster, or replace it")
     command.add_argument("names", nargs="*", help="names in escalation order")
     command.set_defaults(run=roster)
     return root
+
+
+def seed_memory(runtime: Runtime, _: argparse.Namespace) -> None:
+    """The local profile loads the seed memory from its files at startup; on AWS the memory is
+    kept in S3 Vectors, so each deploy adds the seed memory once. Documents keep their IDs, so
+    adding them again replaces them."""
+    if runtime.config.profile == "local":
+        sys.exit("incimesh: the local profile loads the seed memory at startup")
+    documents = seed_documents(runtime.config.memory_dir)
+    for document in documents:
+        runtime.retriever.add(document)
+    print(f"added {len(documents)} memory documents")
 
 
 def main(argv: Sequence[str] | None = None) -> None:

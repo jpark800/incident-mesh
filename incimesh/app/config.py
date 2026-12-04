@@ -52,6 +52,43 @@ def load_sources(path: Path) -> SourcesFile:
     return SourcesFile.model_validate(yaml.safe_load(path.read_text()))
 
 
+class AwsResources(Model):
+    """Where the AWS profile keeps things: Terraform sets these as `INCIMESH_AWS_*` variables."""
+
+    region: str
+    table: str
+    """The event log, incidents, approvals, outbox and settings."""
+    sim_table: str
+    """The simulator's and simulated sources' state."""
+    checkpoint_table: str
+    bucket: str
+    """Large tool outputs, and checkpoints too large for DynamoDB."""
+    vector_bucket: str
+    vector_index: str
+    jobs_queue_url: str
+    jobs_queue_arn: str
+    schedule_group: str
+    scheduler_role_arn: str
+    """The role EventBridge Scheduler sends jobs to the queue with."""
+    agent_runtime_arn: str | None = None
+    """The agent on AgentCore Runtime, which the jobs Lambda runs investigations on."""
+    intake_url: str | None = None
+    """The intake webhook, where the simulated sources send their alerts. The agent fires no
+    alerts, so it has none."""
+    key_provider: str
+    """The AgentCore Identity API key provider holding the OpenRouter key (#120)."""
+    workload_name: str | None = None
+    """The workload identity a Lambda reads the OpenRouter key with. The agent uses its own."""
+    ssm_prefix: str
+    """SSM parameters under this path hold the Slack secrets and the intake token."""
+
+    @classmethod
+    def from_env(cls, env: Mapping[str, str]) -> Self:
+        prefix = "INCIMESH_AWS_"
+        values = {k[len(prefix) :].lower(): v for k, v in env.items() if k.startswith(prefix)}
+        return cls.model_validate(values)
+
+
 class Config(Model):
     profile: Literal["local", "aws"] = "local"
     sources_file: Path = Path("config/local/sources.yaml")
@@ -63,8 +100,10 @@ class Config(Model):
     """The model comparison and judge validation that the dashboard shows."""
     dashboard_dir: Path = Path("dashboard/dist")
     """The built dashboard, which the server serves once it exists."""
-    model: str = Field(default="scripted", pattern=r"^(scripted|openrouter:.+|ollama:.+)$")
-    """`scripted`, `openrouter:<model ID>` or `ollama:<model>`."""
+    model: str = Field(
+        default="scripted", pattern=r"^(scripted|openrouter:.+|ollama:.+|bedrock:.+)$"
+    )
+    """`scripted`, `openrouter:<model ID>`, `ollama:<model>` or `bedrock:<model or profile ID>`."""
     reasoning_effort: Literal["minimal", "low", "medium", "high"] | None = None
     """For a real model; None leaves the provider's default."""
     model_provider: str | None = None
@@ -72,7 +111,10 @@ class Config(Model):
     retriever: Literal["bm25", "embeddings"] = "bm25"
     """`embeddings` needs the optional `embeddings` dependency group."""
     embedding_model: str = "jinaai/jina-embeddings-v2-small-en"
-    """The fastembed model the `embeddings` retriever runs (#97)."""
+    """The fastembed model the `embeddings` retriever runs (#97), or a hosted one:
+    `openrouter:<model ID>` or `bedrock:<model ID>`."""
+    embedding_provider: str | None = None
+    """For an OpenRouter embedding model: the one provider to serve it."""
     relevance_model: str = "Xenova/ms-marco-MiniLM-L-6-v2"
     """The fastembed cross-encoder that drops unrelated `embeddings` search results (#105)."""
     tracing: Literal["off", "langfuse"] = "off"
@@ -87,12 +129,27 @@ class Config(Model):
     """For Socket Mode, which receives button clicks."""
     slack_channel: str | None = None
     """The channel for incident messages. Slack is on when it and both tokens are set (#107)."""
+    slack_signing_secret: SecretStr | None = None
+    """On AWS, Slack sends clicks over HTTP, signed with this secret, instead of Socket Mode."""
+    openrouter_api_key: SecretStr | None = None
+    intake_token: SecretStr | None = None
+    """Required as a bearer token on the intake webhook, when set."""
+    auth: Literal["off", "oidc"] = "off"
+    oidc_issuer: str | None = None
+    oidc_client_id: str | None = None
+    """The ID tokens' audience."""
+    oidc_groups_claim: str = "cognito:groups"
+    """The ID token claim that lists the caller's groups."""
+    admin_group: str = "admin"
+    """Only its members can change settings when auth is on."""
+    aws: AwsResources | None = None
 
     @classmethod
     def from_env(cls, env: Mapping[str, str]) -> Self:
         values = {
             "profile": env.get("INCIMESH_PROFILE"),
             "sources_file": env.get("INCIMESH_SOURCES"),
+            "scenarios_dir": env.get("INCIMESH_SCENARIOS"),
             "data_dir": env.get("INCIMESH_DATA"),
             "auto_close": env.get("INCIMESH_AUTO_CLOSE"),
             "model": env.get("INCIMESH_MODEL"),
@@ -103,5 +160,12 @@ class Config(Model):
             "slack_bot_token": env.get("SLACK_BOT_TOKEN") or None,
             "slack_app_token": env.get("SLACK_APP_TOKEN") or None,
             "slack_channel": env.get("INCIMESH_SLACK_CHANNEL") or None,
+            "openrouter_api_key": env.get("OPENROUTER_API_KEY") or None,
+            "embedding_model": env.get("INCIMESH_EMBEDDING_MODEL"),
+            "embedding_provider": env.get("INCIMESH_EMBEDDING_PROVIDER"),
+            "auth": env.get("INCIMESH_AUTH"),
+            "oidc_issuer": env.get("INCIMESH_OIDC_ISSUER"),
+            "oidc_client_id": env.get("INCIMESH_OIDC_CLIENT_ID"),
+            "aws": AwsResources.from_env(env) if env.get("INCIMESH_PROFILE") == "aws" else None,
         }
         return cls.model_validate({k: v for k, v in values.items() if v is not None})

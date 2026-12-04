@@ -1,13 +1,18 @@
 """Slack with a fake Slack client: no test calls Slack."""
 
+import dataclasses
+import json
+import time
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
+from urllib.parse import urlencode
 
 import pytest
 from fastapi.testclient import TestClient
 from pydantic import SecretStr
 from slack_sdk.errors import SlackApiError
+from slack_sdk.signature import SignatureVerifier
 
 from incimesh.adapters.local import slack_socket
 from incimesh.adapters.slack import REFUSED, escape
@@ -236,3 +241,49 @@ def test_the_server_opens_socket_mode_when_slack_is_on(
         assert client.get("/api/health").status_code == 200
 
     assert opened == ["xapp-test"] and closed == [True]
+
+
+def signed_click(
+    secret: str, user: str, action: str, incident_id: str
+) -> tuple[bytes, dict[str, str]]:
+    """A block_actions request as Slack sends it over HTTP, signed with the signing secret."""
+    payload = {
+        "type": "block_actions",
+        "user": {"id": user},
+        "channel": {"id": "C0INCIDENTS"},
+        "actions": [{"action_id": action, "value": incident_id}],
+    }
+    body = urlencode({"payload": json.dumps(payload)}).encode()
+    timestamp = str(int(time.time()))
+    signature = SignatureVerifier(secret).generate_signature(timestamp=timestamp, body=body)
+    assert signature is not None
+    return body, {
+        "X-Slack-Request-Timestamp": timestamp,
+        "X-Slack-Signature": signature,
+        "Content-Type": "application/x-www-form-urlencoded",
+    }
+
+
+def test_clicks_over_http_are_queued_then_carried_out(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    fake = FakeSlack()
+    runtime = slack_runtime(tmp_path, monkeypatch, fake)
+    config = runtime.config.model_copy(update={"slack_signing_secret": SecretStr("s3cret")})
+    runtime = dataclasses.replace(runtime, config=config)
+    client = TestClient(main.create_app(runtime, background=False))
+    incident = fire(runtime, "bad-deploy-checkout")
+
+    body, headers = signed_click("s3cret", "U0ANA", "acknowledge", incident.id)
+    assert client.post("/api/slack/interactions", content=body, headers=headers).status_code == 200
+    assert current(runtime, incident.id).state == "open"
+    settle(runtime)
+    assert current(runtime, incident.id).state == "acknowledged"
+
+    body, headers = signed_click("s3cret", "U0STRANGER", "resolve", incident.id)
+    client.post("/api/slack/interactions", content=body, headers=headers)
+    settle(runtime)
+    assert fake.ephemeral[-1]["text"] == REFUSED
+
+    body, headers = signed_click("wrong", "U0ANA", "resolve", incident.id)
+    assert client.post("/api/slack/interactions", content=body, headers=headers).status_code == 401

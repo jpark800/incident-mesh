@@ -1,0 +1,20 @@
+# AWS profile, phase 5: the same two simulated sources as the local profile, with their state in
+# DynamoDB, so the AWS adapters run the same scenarios. Each simulated source sends its webhook to
+# the intake webhook over HTTP. Phase 6 adds the CloudWatch source and the demo service.
+# Terraform reads the source IDs from this file for the outbox's per-source EventBridge rules.
+sources:
+  - id: alertmanager
+    type: sim_alertmanager
+    simulates: cloudwatch-prod
+  - id: legacy-monitor
+    type: sim_legacy_monitor
+
+services:
+  checkout:
+    owner:
+      team: payments
+      rotation: https://oncall.example.internal/teams/payments
+    metrics: [alertmanager, legacy-monitor]
+    logs: [alertmanager]
+    deploys: [platform]
+    actions: [platform]

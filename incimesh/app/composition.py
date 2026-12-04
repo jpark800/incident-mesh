@@ -1,21 +1,32 @@
 """The composition root: the one place that reads configuration and picks implementations."""
 
+import importlib
 import sqlite3
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from functools import cache
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
+import boto3
+import httpx
+from langchain_aws import BedrockEmbeddings, ChatBedrockConverse
 from langchain_core.callbacks import BaseCallbackHandler
+from langchain_core.embeddings import Embeddings
 from langchain_core.language_models import BaseChatModel
 from langchain_core.tools import BaseTool
 from langchain_ollama import ChatOllama
 from langfuse.langchain import CallbackHandler
+from langgraph.checkpoint.base import BaseCheckpointSaver
 from langgraph.checkpoint.sqlite import SqliteSaver
 from slack_sdk import WebClient
 
 from incimesh.adapters import openrouter
+from incimesh.adapters.aws.dynamodb import DynamoEventStore, DynamoSettingsStore, Table
+from incimesh.adapters.aws.jobs import EventBridgeScheduler, JobQueue
+from incimesh.adapters.aws.s3 import S3BlobStore
+from incimesh.adapters.aws.sim import DynamoServiceStates, DynamoSimSystem
+from incimesh.adapters.aws.vectors import S3VectorsRetriever
 from incimesh.adapters.local.bm25 import MEMORY_SCHEMA, Bm25Retriever
 from incimesh.adapters.local.embeddings import (
     EmbeddingRetriever,
@@ -25,7 +36,12 @@ from incimesh.adapters.local.embeddings import (
 from incimesh.adapters.local.files import FileBlobStore
 from incimesh.adapters.local.inbox import InboxNotifier
 from incimesh.adapters.local.scripted_model import ScriptedModel
-from incimesh.adapters.local.simulator import SERVICE_SCHEMA, Simulator
+from incimesh.adapters.local.simulator import (
+    SERVICE_SCHEMA,
+    ServiceStates,
+    Simulator,
+    SqliteServiceStates,
+)
 from incimesh.adapters.local.sqlite import (
     Database,
     LocalScheduler,
@@ -33,8 +49,16 @@ from incimesh.adapters.local.sqlite import (
     SqliteSettingsStore,
 )
 from incimesh.adapters.mcp_tools import load_tools
+from incimesh.adapters.openrouter.embeddings import OpenRouterEmbeddings
 from incimesh.adapters.slack import SlackNotifier, click
-from incimesh.app.config import Config, Service, SourceConfig, SourcesFile, load_sources
+from incimesh.app.config import (
+    AwsResources,
+    Config,
+    Service,
+    SourceConfig,
+    SourcesFile,
+    load_sources,
+)
 from incimesh.app.worker import Runner
 from incimesh.core.approvals import use_action_approval, use_silence_approval
 from incimesh.core.investigation import Investigator
@@ -51,17 +75,37 @@ from incimesh.core.models import (
     ProposedAction,
     Resolution,
     RosterEntry,
+    new_id,
     utc_now,
 )
-from incimesh.core.outbox import deliver_pending
-from incimesh.core.ports import Notifier
+from incimesh.core.outbox import deliver, deliver_pending
+from incimesh.core.ports import (
+    BlobStore,
+    EventStore,
+    Notifier,
+    Retriever,
+    Scheduler,
+    SettingsStore,
+)
 from incimesh.core.scenario import Scenario, ScenarioAlert, load_scenario
 from incimesh.mcp_servers import actions, deploys, logs, metrics
 from incimesh.sources.sim_alertmanager import SimAlertmanager
 from incimesh.sources.sim_legacy_monitor import SimLegacyMonitor
-from incimesh.sources.sim_system import SIM_SCHEMA, SimSystem
+from incimesh.sources.sim_system import SIM_SCHEMA, SimSystem, SqliteSimSystem
+
+if TYPE_CHECKING:
+    from types_boto3_dynamodb.client import DynamoDBClient
+    from types_boto3_s3.client import S3Client
+    from types_boto3_s3vectors.client import S3VectorsClient
+    from types_boto3_scheduler.client import EventBridgeSchedulerClient
+    from types_boto3_sqs.client import SQSClient
 
 SIMULATED_SOURCES = {"sim_alertmanager": SimAlertmanager, "sim_legacy_monitor": SimLegacyMonitor}
+
+Webhook = Callable[[str, Mapping[str, Any]], list[tuple[AlertEvent, Incident | None]]]
+"""A source's webhook, by source ID: the incident each of its alerts opened or joined, or None for
+a duplicate."""
+Job = Mapping[str, str]
 
 NO_SCRIPT = Diagnosis(
     summary="No scenario is running for this service",
@@ -94,18 +138,29 @@ class Runtime:
     config: Config
     sources: tuple[SourceConfig, ...]
     services: dict[str, Service]
-    store: SqliteEventStore
-    settings: SqliteSettingsStore
-    scheduler: LocalScheduler
+    store: EventStore
+    settings: SettingsStore
+    scheduler: Scheduler
+    due: Callable[[datetime], list[dict[str, str]]]
+    """Removes and returns the scheduled jobs due by a time, for the local worker to run. On AWS,
+    EventBridge Scheduler sends them to the jobs queue instead."""
     lifecycle: Lifecycle
     sims: dict[str, SimAlertmanager | SimLegacyMonitor]
     simulator: Simulator
-    retriever: Bm25Retriever | EmbeddingRetriever
-    blobs: FileBlobStore
+    retriever: Retriever
+    blobs: BlobStore
     investigator: Investigator
     runner: Runner
     clock: Callable[[], datetime]
     slack: SlackNotifier | None
+    receive_webhook: Webhook
+    """Intake: a source's webhook payload, turned into alerts and received."""
+    send_webhook: Webhook
+    """How the simulated sources send their webhooks: straight to intake locally, and over HTTP to
+    the intake webhook on AWS."""
+    enqueue: Callable[[Job], None]
+    """Runs a job soon, in the background: in the worker loop locally, from the jobs queue on
+    AWS."""
 
     def sim_for(self, scenario_source: str) -> SimAlertmanager | SimLegacyMonitor:
         """The simulated source that fires a scenario's alerts for this source ID."""
@@ -150,25 +205,43 @@ class Runtime:
         """Fire one of the scenario's alerts through its source, into intake. Each event comes with
         the incident it opened or joined, or None for a duplicate."""
         sim = self.sim_for(alert.source)
-        events = sim.to_events(sim.fire(alert, scenario.service, self.clock()))
-        return [(event, self.lifecycle.receive(event)) for event in events]
+        return self.send_webhook(sim.source_id, sim.fire(alert, scenario.service, self.clock()))
+
+    def run_job(self, job: Job) -> None:
+        """Run a job: an investigation step, a Slack click, a scenario's later alert or a timer."""
+        if "job" in job:
+            self.runner.submit(job)
+        elif "slack_action" in job:
+            user = job["slack_user"]
+            refused = self.slack_click(user, job["slack_action"], job["incident_id"])
+            if refused is not None and self.slack is not None:
+                self.slack.client.chat_postEphemeral(
+                    channel=job["slack_channel"], user=user, text=refused
+                )
+        elif "scenario" in job:
+            scenario = load_scenario(self.config.scenarios_dir / f"{job['scenario']}.yaml")
+            self.fire_alert(scenario, scenario.alerts[int(job["alert"])])
+        else:
+            self.lifecycle.on_timer(job)
 
     def tick(self) -> None:
         """Run the jobs that are due, then deliver the outbox. Each incident whose sources
         reported a result is announced as changed, so Slack shows each source's status."""
-        for job in self.scheduler.run_due(self.clock()):
-            if "job" in job:
-                self.runner.submit(job)
-            elif "scenario" in job:
-                scenario = load_scenario(self.config.scenarios_dir / f"{job['scenario']}.yaml")
-                self.fire_alert(scenario, scenario.alerts[int(job["alert"])])
-            else:
-                self.lifecycle.on_timer(job)
+        for job in self.due(self.clock()):
+            self.run_job(job)
         delivered = deliver_pending(self.store, self.sims, self.clock)
         for incident_id in dict.fromkeys(action.incident_id for action in delivered):
-            incident = self.store.get_incident(incident_id)
-            if incident is not None:
-                self.lifecycle.notifier.incident_changed(incident)
+            self._changed(incident_id)
+
+    def deliver(self, action: AlertAction) -> None:
+        """Deliver one outbox action, as the action adapters on AWS do for each new one."""
+        deliver(self.store, self.sims, action, self.clock)
+        self._changed(action.incident_id)
+
+    def _changed(self, incident_id: str) -> None:
+        incident = self.store.get_incident(incident_id)
+        if incident is not None:
+            self.lifecycle.notifier.incident_changed(incident)
 
     def decide(self, incident_id: str, decision: IncidentDecision, actor: str) -> Incident:
         """A person's decision on an incident, from the dashboard or Slack."""
@@ -195,6 +268,103 @@ class Runtime:
                 self.runner.submit({"job": "investigate", "incident_id": incident.id})
 
 
+@dataclass(frozen=True)
+class Parts:
+    """What differs between the profiles: where state is kept, and how jobs run."""
+
+    store: EventStore
+    settings: SettingsStore
+    scheduler: Scheduler
+    due: Callable[[datetime], list[dict[str, str]]]
+    investigation_jobs: Callable[[Job], None]
+    enqueue: Callable[[Job], None]
+    sim_system: Callable[[str], SimSystem]
+    service_states: ServiceStates
+    retriever: Retriever
+    blobs: BlobStore
+    checkpointer: BaseCheckpointSaver[Any]
+
+
+def local_parts(config: Config, clock: Callable[[], datetime]) -> Parts:
+    """SQLite and files under `config.data_dir`, with the seed memory loaded from its files."""
+    database = Database(config.data_dir / "incimesh.db")
+    scheduler = LocalScheduler(database)
+    sim_database = Database(config.data_dir / "sim.db", SIM_SCHEMA + SERVICE_SCHEMA)
+    retriever = memory(config)
+    retriever.load(seed_documents(config.memory_dir))
+    checkpoints = sqlite3.connect(config.data_dir / "checkpoints.db", check_same_thread=False)
+
+    def investigation_job(job: Job) -> None:
+        scheduler.schedule(f"investigation:{job['incident_id']}", clock(), job)
+
+    def enqueue(job: Job) -> None:
+        scheduler.schedule(new_id("job"), clock(), job)
+
+    return Parts(
+        store=SqliteEventStore(database),
+        settings=SqliteSettingsStore(database),
+        scheduler=scheduler,
+        due=scheduler.run_due,
+        investigation_jobs=investigation_job,
+        enqueue=enqueue,
+        sim_system=lambda source_id: SqliteSimSystem(sim_database, source_id),
+        service_states=SqliteServiceStates(sim_database),
+        retriever=retriever,
+        blobs=FileBlobStore(config.data_dir / "blobs"),
+        checkpointer=SqliteSaver(checkpoints),
+    )
+
+
+def aws_parts(config: Config, aws: AwsResources) -> Parts:
+    """DynamoDB, S3, S3 Vectors, SQS and EventBridge Scheduler. The seed memory is loaded into
+    S3 Vectors once, by `incimesh seed-memory` at deploy time, not by each process."""
+    session = boto3.Session(region_name=aws.region)
+    dynamodb: DynamoDBClient = session.client("dynamodb")
+    s3: S3Client = session.client("s3")
+    vectors: S3VectorsClient = session.client("s3vectors")
+    schedules: EventBridgeSchedulerClient = session.client("scheduler")
+    sqs: SQSClient = session.client("sqs")
+    table, sim_table = Table(dynamodb, aws.table), Table(dynamodb, aws.sim_table)
+    queue = JobQueue(sqs, aws.jobs_queue_url)
+
+    def investigation_job(job: Job) -> None:
+        queue.send(job, f"investigation-{job['incident_id']}")
+
+    def enqueue(job: Job) -> None:
+        queue.send(job, f"job-{job.get('incident_id', 'none')}")
+
+    retriever = S3VectorsRetriever(
+        vectors,
+        aws.vector_bucket,
+        aws.vector_index,
+        hosted_embeddings(config),
+        lambda: relevance_model(config.relevance_model),
+    )
+    # langgraph-checkpoint-aws has no type information, so it is loaded as fastembed is.
+    saver = importlib.import_module("langgraph_checkpoint_aws").DynamoDBSaver
+    checkpointer: BaseCheckpointSaver[Any] = saver(
+        table_name=aws.checkpoint_table,
+        session=session,
+        s3_offload_config={"bucket_name": aws.bucket, "key_prefix": "checkpoints"},
+        consistent_read=True,
+    )
+    return Parts(
+        store=DynamoEventStore(table),
+        settings=DynamoSettingsStore(table),
+        scheduler=EventBridgeScheduler(
+            schedules, aws.schedule_group, aws.jobs_queue_arn, aws.scheduler_role_arn
+        ),
+        due=lambda _: [],
+        investigation_jobs=investigation_job,
+        enqueue=enqueue,
+        sim_system=lambda source_id: DynamoSimSystem(sim_table, source_id),
+        service_states=DynamoServiceStates(sim_table),
+        retriever=retriever,
+        blobs=S3BlobStore(s3, aws.bucket),
+        checkpointer=checkpointer,
+    )
+
+
 def build(
     config: Config,
     clock: Callable[[], datetime] = utc_now,
@@ -206,27 +376,26 @@ def build(
     unavailable = {s.type for s in catalog.sources} - SIMULATED_SOURCES.keys()
     if unavailable:
         raise ValueError(f"the {config.profile} profile has no adapter for {sorted(unavailable)}")
-
-    database = Database(config.data_dir / "incimesh.db")
-    store = SqliteEventStore(database)
-    settings = SqliteSettingsStore(database)
-    scheduler = LocalScheduler(database)
-
-    def investigation_job(job: Mapping[str, str]) -> None:
-        scheduler.schedule(f"investigation:{job['incident_id']}", clock(), job)
+    if config.profile == "aws":
+        if config.aws is None:
+            raise ValueError("the aws profile needs its resources, from INCIMESH_AWS_*")
+        parts = aws_parts(config, config.aws)
+    else:
+        parts = local_parts(config, clock)
+    store = parts.store
 
     slack = slack_notifier(config, store, clock)
     inbox = InboxNotifier(store, clock)
     lifecycle = Lifecycle(
         store=store,
-        settings=settings,
-        scheduler=scheduler,
+        settings=parts.settings,
+        scheduler=parts.scheduler,
         notifier=inbox if slack is None else Notifiers((inbox, slack)),
         owners={name: service.owner for name, service in catalog.services.items()},
         clock=clock,
         grouping_window=config.grouping_window,
         auto_close=config.auto_close,
-        investigation_jobs=investigation_job,
+        investigation_jobs=parts.investigation_jobs,
     )
 
     def approve_silence(action: AlertAction) -> bool:
@@ -235,21 +404,21 @@ def build(
     def approve_action(incident_id: str, action: ProposedAction, approval_id: str) -> bool:
         return use_action_approval(store, approval_id, incident_id, action, clock())
 
-    sim_database = Database(config.data_dir / "sim.db", SIM_SCHEMA + SERVICE_SCHEMA)
-    sims: dict[str, SimAlertmanager | SimLegacyMonitor] = {}
-    for source in catalog.sources:
-        sim = SIMULATED_SOURCES[source.type](
-            source.id, SimSystem(sim_database, source.id), approve_silence, clock
+    sims: dict[str, SimAlertmanager | SimLegacyMonitor] = {
+        source.id: SIMULATED_SOURCES[source.type](
+            source.id, parts.sim_system(source.id), approve_silence, clock
         )
+        for source in catalog.sources
+    }
+    receive = intake(sims, lifecycle)
+    intake_url = config.aws.intake_url if config.aws else None
+    send = receive if intake_url is None else http_intake(config, intake_url, store)
+    for sim in sims.values():
         if isinstance(sim, SimLegacyMonitor):
-            sim.on_notify = notify_intake(lifecycle, sim)
-        sims[source.id] = sim
+            sim.on_notify = notify(send, sim.source_id)
 
-    simulator = Simulator(sim_database)
+    simulator = Simulator(parts.service_states, config.scenarios_dir)
     tools = service_tools(catalog, simulator, approve_action)
-    retriever = memory(config)
-    retriever.load(seed_documents(config.memory_dir))
-    blobs = FileBlobStore(config.data_dir / "blobs")
 
     def scripted(incident: Incident) -> BaseChatModel:
         scenario = simulator.scenario(incident.service)
@@ -258,16 +427,14 @@ def build(
         )
 
     model = scripted if config.model == "scripted" else constant(chat_model(config))
-
-    checkpoints = sqlite3.connect(config.data_dir / "checkpoints.db", check_same_thread=False)
     investigator = Investigator(
         store=store,
         lifecycle=lifecycle,
-        retriever=retriever,
-        blobs=blobs,
+        retriever=parts.retriever,
+        blobs=parts.blobs,
         tools=lambda service: tools.get(service, []),
         model=model,
-        checkpointer=SqliteSaver(checkpoints),
+        checkpointer=parts.checkpointer,
         clock=clock,
         callbacks=[*tracers(config), *callbacks],
     )
@@ -276,25 +443,31 @@ def build(
         sources=catalog.sources,
         services=catalog.services,
         store=store,
-        settings=settings,
-        scheduler=scheduler,
+        settings=parts.settings,
+        scheduler=parts.scheduler,
+        due=parts.due,
         lifecycle=lifecycle,
         sims=sims,
         simulator=simulator,
-        retriever=retriever,
-        blobs=blobs,
+        retriever=parts.retriever,
+        blobs=parts.blobs,
         investigator=investigator,
         runner=Runner(investigator.handle, config.investigation_workers),
         clock=clock,
         slack=slack,
+        receive_webhook=receive,
+        send_webhook=send,
+        enqueue=parts.enqueue,
     )
 
 
 def slack_notifier(
-    config: Config, store: SqliteEventStore, clock: Callable[[], datetime]
+    config: Config, store: EventStore, clock: Callable[[], datetime]
 ) -> SlackNotifier | None:
-    """Slack, when its tokens and channel are configured."""
-    if not (config.slack_bot_token and config.slack_app_token and config.slack_channel):
+    """Slack, when its bot token and channel are set, with Socket Mode's app token locally or the
+    signing secret for HTTP interactivity on AWS."""
+    clicks = config.slack_app_token if config.aws is None else config.slack_signing_secret
+    if not (config.slack_bot_token and config.slack_channel and clicks):
         return None
     client = WebClient(token=config.slack_bot_token.get_secret_value())
     return SlackNotifier(client, config.slack_channel, store, clock)
@@ -324,11 +497,35 @@ def relevance_model(name: str) -> FastEmbedRelevance:
 
 
 def chat_model(config: Config) -> BaseChatModel:
-    """A real model: `openrouter:<model ID>` or `ollama:<model>`."""
+    """A real model: `openrouter:<model ID>`, `bedrock:<model ID>` or `ollama:<model>`."""
     provider, name = config.model.split(":", 1)
     if provider == "openrouter":
-        return openrouter.chat_model(name, config.reasoning_effort, config.model_provider)
+        return openrouter.chat_model(
+            name, config.reasoning_effort, config.model_provider, config.openrouter_api_key
+        )
+    if provider == "bedrock":
+        effort = config.reasoning_effort
+        return ChatBedrockConverse(
+            model=name,
+            region_name=config.aws.region if config.aws else None,
+            additional_model_request_fields={"reasoning_effort": effort} if effort else None,
+        )
     return ChatOllama(model=name, reasoning=config.reasoning_effort)
+
+
+def hosted_embeddings(config: Config) -> Embeddings:
+    """`openrouter:<model ID>` or `bedrock:<model ID>`, at 1,024 dimensions."""
+    provider, name = config.embedding_model.split(":", 1)
+    if provider == "openrouter":
+        if config.openrouter_api_key is None or config.embedding_provider is None:
+            raise ValueError("OpenRouter embeddings need the OpenRouter key and a provider")
+        key = config.openrouter_api_key.get_secret_value()
+        return OpenRouterEmbeddings(name, key, config.embedding_provider)
+    return BedrockEmbeddings(
+        model_id=name,
+        region_name=config.aws.region if config.aws else None,
+        model_kwargs={"dimensions": 1024, "normalize": True},
+    )
 
 
 def constant(chat: BaseChatModel) -> Callable[[Incident], BaseChatModel]:
@@ -369,11 +566,40 @@ def service_tools(
     return tools
 
 
-def notify_intake(
-    lifecycle: Lifecycle, sim: SimLegacyMonitor
-) -> Callable[[Mapping[str, Any]], None]:
-    def receive(payload: Mapping[str, Any]) -> None:
-        for event in sim.to_events(payload):
-            lifecycle.receive(event)
+def intake(sims: Mapping[str, SimAlertmanager | SimLegacyMonitor], lifecycle: Lifecycle) -> Webhook:
+    def receive(
+        source_id: str, payload: Mapping[str, Any]
+    ) -> list[tuple[AlertEvent, Incident | None]]:
+        return [(event, lifecycle.receive(event)) for event in sims[source_id].to_events(payload)]
 
     return receive
+
+
+def http_intake(config: Config, url: str, store: EventStore) -> Webhook:
+    """Sends a webhook to the intake webhook, as a monitoring system outside IncidentMesh would."""
+    token = config.intake_token.get_secret_value() if config.intake_token else None
+    headers = {"Authorization": f"Bearer {token}"} if token else {}
+
+    def send(
+        source_id: str, payload: Mapping[str, Any]
+    ) -> list[tuple[AlertEvent, Incident | None]]:
+        response = httpx.post(
+            f"{url.rstrip('/')}/{source_id}", json=payload, headers=headers, timeout=60
+        )
+        response.raise_for_status()
+        return [
+            (
+                AlertEvent.model_validate(received["event"]),
+                store.get_incident(received["incident_id"]) if received["incident_id"] else None,
+            )
+            for received in response.json()
+        ]
+
+    return send
+
+
+def notify(send: Webhook, source_id: str) -> Callable[[Mapping[str, Any]], None]:
+    def notification(payload: Mapping[str, Any]) -> None:
+        send(source_id, payload)
+
+    return notification

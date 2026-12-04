@@ -18,3 +18,14 @@ cp .env.example .env
 - `npm run check` runs every check: see [PROCESS.md](PROCESS.md).
 - `uv run incimesh --help` lists the CLI commands. `uv run incimesh roster Ana` then `uv run incimesh run bad-deploy-checkout` runs a scenario from alerts to write-back with the scripted model. Local state is kept in `.incimesh/`; delete it to start over.
 - [notebooks/phase-2.ipynb](notebooks/phase-2.ipynb) walks through phase 2's tasks and success criteria. Open it with the `.venv` kernel, or run `uv run --with jupyter jupyter lab docs/notebooks/phase-2.ipynb`.
+
+## AWS
+
+Needs Terraform 1.11 or later, the AWS CLI signed in to the profile in `.env`, and jq. The stacks are in us-east-2.
+
+- `make up` applies every stack, building the zips first if `dist/` has none; `make package` rebuilds them after a code change. The first run creates the Terraform state bucket and the budget alarm, and SES emails the address in `.env` a link to verify it; Cognito's user pool waits for that.
+- `make seed-memory` adds the seed memory to S3 Vectors. Run it once after the first `make up`.
+- `make check-aws` runs one scenario end to end through the deployed API. It calls the deployed model.
+- `make down STACK=web` (then `agent`, then `data`) tears the stacks down.
+
+See "Infrastructure (Terraform)" in [ARCHITECTURE.md](ARCHITECTURE.md) for every target.

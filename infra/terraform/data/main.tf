@@ -1,0 +1,271 @@
+# What holds data: DynamoDB tables, the S3 bucket, the S3 Vectors index, the Cognito user pool and
+# the SSM parameters. Destroying it loses incidents, memory and users unless retain_data is true.
+
+terraform {
+  required_version = ">= 1.11"
+  required_providers {
+    aws    = { source = "hashicorp/aws", version = "~> 6.75" }
+    random = { source = "hashicorp/random", version = "~> 3.7" }
+  }
+  backend "s3" {}
+}
+
+provider "aws" {
+  region = var.region
+  default_tags {
+    tags = { project = "incimesh", stack = "data" }
+  }
+}
+
+variable "region" {
+  type = string
+}
+
+variable "email" {
+  description = "The .env address (INCIMESH_BUDGET_EMAIL), which sends the sign-in codes."
+  type        = string
+  sensitive   = true
+}
+
+variable "retain_data" {
+  description = "Protect the tables and buckets from deletion."
+  type        = bool
+  default     = false
+}
+
+variable "ssm_prefix" {
+  type    = string
+  default = "/incimesh"
+}
+
+data "aws_caller_identity" "me" {}
+
+locals {
+  account = data.aws_caller_identity.me.account_id
+}
+
+# DynamoDB: the event log and settings (one table, read with strong consistency), the simulated
+# sources' state, and the checkpoints. The main table's stream feeds the outbox Pipe.
+
+resource "aws_dynamodb_table" "main" {
+  name                        = "incimesh"
+  billing_mode                = "PAY_PER_REQUEST"
+  hash_key                    = "pk"
+  range_key                   = "sk"
+  stream_enabled              = true
+  stream_view_type            = "NEW_IMAGE"
+  deletion_protection_enabled = var.retain_data
+
+  attribute {
+    name = "pk"
+    type = "S"
+  }
+  attribute {
+    name = "sk"
+    type = "S"
+  }
+}
+
+resource "aws_dynamodb_table" "sim" {
+  name                        = "incimesh-sim"
+  billing_mode                = "PAY_PER_REQUEST"
+  hash_key                    = "pk"
+  range_key                   = "sk"
+  deletion_protection_enabled = var.retain_data
+
+  attribute {
+    name = "pk"
+    type = "S"
+  }
+  attribute {
+    name = "sk"
+    type = "S"
+  }
+}
+
+# The key names langgraph-checkpoint-aws uses.
+resource "aws_dynamodb_table" "checkpoints" {
+  name                        = "incimesh-checkpoints"
+  billing_mode                = "PAY_PER_REQUEST"
+  hash_key                    = "PK"
+  range_key                   = "SK"
+  deletion_protection_enabled = var.retain_data
+
+  attribute {
+    name = "PK"
+    type = "S"
+  }
+  attribute {
+    name = "SK"
+    type = "S"
+  }
+}
+
+# S3: large tool outputs (blobs/) and large checkpoints (checkpoints/).
+
+resource "aws_s3_bucket" "data" {
+  bucket        = "incimesh-data-${local.account}-${var.region}"
+  force_destroy = !var.retain_data
+}
+
+resource "aws_s3_bucket_public_access_block" "data" {
+  bucket                  = aws_s3_bucket.data.id
+  block_public_acls       = true
+  block_public_policy     = true
+  ignore_public_acls      = true
+  restrict_public_buckets = true
+}
+
+# The memory: runbooks and past incidents, embedded with Titan Text Embeddings V2.
+
+resource "aws_s3vectors_vector_bucket" "memory" {
+  vector_bucket_name = "incimesh-memory-${local.account}"
+  force_destroy      = !var.retain_data
+}
+
+resource "aws_s3vectors_index" "memory" {
+  vector_bucket_name = aws_s3vectors_vector_bucket.memory.vector_bucket_name
+  index_name         = "memory"
+  data_type          = "float32"
+  dimension          = 1024
+  distance_metric    = "cosine"
+  metadata_configuration {
+    non_filterable_metadata_keys = ["document"]
+  }
+}
+
+# Cognito: sign-in with one-time email codes (#119). Email codes need the Essentials plan and
+# sending through SES. Until the SES account leaves the sandbox, SES sends only to verified
+# addresses, and the sender address must be verified once, from the email SES sends it.
+
+resource "aws_sesv2_email_identity" "sender" {
+  email_identity = var.email
+}
+
+resource "aws_cognito_user_pool" "users" {
+  name                     = "incimesh"
+  user_pool_tier           = "ESSENTIALS"
+  username_attributes      = ["email"]
+  auto_verified_attributes = ["email"]
+  deletion_protection      = var.retain_data ? "ACTIVE" : "INACTIVE"
+
+  admin_create_user_config {
+    allow_admin_create_user_only = true
+  }
+
+  # Cognito requires PASSWORD here (checked 2026-12-03). People have no password: an admin adds
+  # them, and the dashboard offers only email codes.
+  sign_in_policy {
+    allowed_first_auth_factors = ["EMAIL_OTP", "PASSWORD"]
+  }
+
+  email_configuration {
+    email_sending_account = "DEVELOPER"
+    source_arn            = aws_sesv2_email_identity.sender.arn
+    from_email_address    = var.email
+  }
+
+  account_recovery_setting {
+    recovery_mechanism {
+      name     = "verified_email"
+      priority = 1
+    }
+  }
+}
+
+# A public client for the dashboard: choice-based sign-in, offering email codes. Admin password
+# sign-in needs AWS credentials, so no browser can use it; the deploy check signs in with it.
+resource "aws_cognito_user_pool_client" "dashboard" {
+  name                          = "dashboard"
+  user_pool_id                  = aws_cognito_user_pool.users.id
+  generate_secret               = false
+  prevent_user_existence_errors = "ENABLED"
+  explicit_auth_flows           = ["ALLOW_USER_AUTH", "ALLOW_REFRESH_TOKEN_AUTH", "ALLOW_ADMIN_USER_PASSWORD_AUTH"]
+  id_token_validity             = 60
+  access_token_validity         = 60
+  refresh_token_validity        = 30
+  token_validity_units {
+    id_token      = "minutes"
+    access_token  = "minutes"
+    refresh_token = "days"
+  }
+}
+
+resource "aws_cognito_user_group" "admin" {
+  name         = "admin"
+  user_pool_id = aws_cognito_user_pool.users.id
+  description  = "Can change settings."
+}
+
+resource "aws_cognito_user_group" "demo" {
+  name         = "demo"
+  user_pool_id = aws_cognito_user_pool.users.id
+  description  = "Can launch scenarios and act on incidents."
+}
+
+# SSM: the intake webhook's bearer token, generated here and kept out of the state. Slack's
+# parameters are added under the same prefix when Slack is set up on AWS.
+
+ephemeral "random_password" "intake" {
+  length  = 40
+  special = false
+}
+
+resource "aws_ssm_parameter" "intake_token" {
+  name             = "${var.ssm_prefix}/intake-token"
+  type             = "SecureString"
+  value_wo         = ephemeral.random_password.intake.result
+  value_wo_version = 1
+}
+
+output "table" {
+  value = aws_dynamodb_table.main.name
+}
+output "table_arn" {
+  value = aws_dynamodb_table.main.arn
+}
+output "stream_arn" {
+  value = aws_dynamodb_table.main.stream_arn
+}
+output "sim_table" {
+  value = aws_dynamodb_table.sim.name
+}
+output "sim_table_arn" {
+  value = aws_dynamodb_table.sim.arn
+}
+output "checkpoint_table" {
+  value = aws_dynamodb_table.checkpoints.name
+}
+output "checkpoint_table_arn" {
+  value = aws_dynamodb_table.checkpoints.arn
+}
+output "bucket" {
+  value = aws_s3_bucket.data.id
+}
+output "bucket_arn" {
+  value = aws_s3_bucket.data.arn
+}
+output "vector_bucket" {
+  value = aws_s3vectors_vector_bucket.memory.vector_bucket_name
+}
+output "vector_index" {
+  value = aws_s3vectors_index.memory.index_name
+}
+output "vector_index_arn" {
+  value = aws_s3vectors_index.memory.index_arn
+}
+output "user_pool_id" {
+  value = aws_cognito_user_pool.users.id
+}
+output "user_pool_arn" {
+  value = aws_cognito_user_pool.users.arn
+}
+output "client_id" {
+  value = aws_cognito_user_pool_client.dashboard.id
+}
+output "oidc_issuer" {
+  value = "https://cognito-idp.${var.region}.amazonaws.com/${aws_cognito_user_pool.users.id}"
+}
+output "ssm_prefix" {
+  value = var.ssm_prefix
+}
