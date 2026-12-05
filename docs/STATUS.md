@@ -1,6 +1,6 @@
 # Status
 
-Updated 2026-12-03.
+Updated 2026-12-04.
 
 - **Stage:** phases 0 to 5 of [PLAN.md](PLAN.md) are done: the local reference implementation is complete, and the AWS profile is deployed in us-east-2 and passes the deploy check.
 - **Done:**
@@ -27,7 +27,7 @@ Updated 2026-12-03.
     - **Checks:** every contract suite passes against moto in `npm run check`, and against AWS with `make contract-aws` (61 passed; the 2 skipped are the same as locally). `make check-aws` ran `bad-deploy-checkout` end to end on AWS: launched through the API, alerts through the intake webhook, GPT-6 Luna proposed the rollback to v1.4.1, and once approved, the rollback was verified, the incident closed and written back, and both sources got their status.
     - **Slack (2026-12-04):** the local app, made from `config/local/slack-app.yaml`, and the AWS app, made from `config/aws/slack-app.yaml` (#132), each posted `bad-deploy-checkout`'s message with the @-mention, and an Approve click closed the incident. On AWS, Acknowledge and Approve went from Slack to `POST /api/slack/interactions` (200), then through the jobs queue. The API now keeps an access log.
     - **Sign-in:** a real email code signed in to Cognito, and the API accepted its ID token (200) and refused a request without one (401). Codes from the Gmail sender land in spam, so a code can be used for 15 minutes (#131).
-    - **Notebook:** the phase 2 notebook draws the investigation graph from the compiled graph, laid out locally (#130). The diagram shows in JupyterLab and in VS Code.
+    - **Notebooks:** the phase 2 notebook draws the investigation graph from the compiled graph, laid out locally (#130). The diagram shows in JupyterLab and in VS Code. The phase 5 notebook (#133) runs the Make targets in order on the account in `.env`, checks Cognito's settings and who may do what, sets up and tests both Slack apps, and runs the deploy check and the contract suites on AWS. It ran from top to bottom on 2026-12-04, with an Approve click from Slack; its shutdown runs only with `TEAR_DOWN = True`, so it was skipped.
 - **Next:**
   - **For phase 6:** a sender address on a domain we own, so SES signs the codes for that domain and they reach the inbox. The API Lambda's first request after a while idle takes about 7 s (6.3 s of it starting up; checked 2026-12-03), which the dashboard should allow for.
   - Phase 6: the demo environment, the CloudWatch source through the Gateway, AgentCore Policy, the dashboard on S3 and CloudFront, and the cost controls.

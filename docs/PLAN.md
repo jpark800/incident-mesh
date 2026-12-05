@@ -152,6 +152,7 @@ The same core on AWS, passing the same contract tests.
 - [x] Terraform stacks `bootstrap`, `data`, `agent` and `web`, and the Make targets, with the AWS Budgets alarm in `bootstrap`, emailing the address in `.env` (#118).
 - [x] Adapters: DynamoDB `EventStore` and `SettingsStore`; DynamoDB checkpointer with S3 offload; S3 `BlobStore`; the model chosen in phase 3, on Bedrock, or through OpenRouter until the account's Bedrock quota is raised (#120); Titan embeddings, on Bedrock or through OpenRouter until the quota is raised (#121), with S3 Vectors; EventBridge Scheduler; outbox delivery through DynamoDB Streams, EventBridge Pipe and per-source rules; Slack over HTTP interactivity.
 - [x] Cognito login with one-time email codes, through the generic OIDC check (#119).
+- [x] Phase 5 notebook: the Make targets in order, from building the packages to shutting down; how Cognito is set up and used; how each Slack app is set up and tested; and phase 5's success criteria checked on AWS (#133).
 - [x] Phase 2 notebook: show the investigation graph as a diagram next to its list of edges. Draw it from the compiled graph, so it stays in step with the code, and render it locally, not through an outside service.
 
 **Success criteria:**
@@ -171,12 +172,14 @@ The same core on AWS, passing the same contract tests.
 - [ ] Google sign-in in the Cognito user pool, beside the email codes (#119). It needs a Google OAuth client ID and secret in `.env`.
 - [ ] Cost controls: per-user and global daily scenario limits, and `make pause`, `make down` and `make nuke`.
 - [ ] Reliability: idempotent intake, dead-letter queues with an alarm, the stuck-run sweeper and the health page.
+- [ ] Phase 6 notebook, like the phase 5 one (#133): deploy what's built locally to AWS with the Make targets, verify each piece on AWS, including the demo moments, then tear everything down. Have the stacks own the log groups AWS now creates outside Terraform, such as the agent runtime's, so the teardown removes them.
 
 **Success criteria:**
 
 - [ ] Each demo moment works on AWS from the public link, checked with the Playwright MCP server.
 - [ ] After `make pause`, nothing that bills by the hour is left running, checked with the AWS CLI.
 - [ ] After `make down`, `make up` rebuilds the environment from scratch.
+- [ ] The phase 6 notebook runs from top to bottom, from deploying to tearing down, and afterward the AWS CLI finds nothing of the project's that bills, besides the `bootstrap` stack.
 
 ## Demo moments
 

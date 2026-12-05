@@ -29,4 +29,4 @@ Needs Terraform 1.11 or later, the AWS CLI signed in to the profile in `.env`, a
 - Slack is optional. Create the AWS app from `config/aws/slack-app.yaml`, with the web stack's `api_url` in its request URL, add its bot token and signing secret to `.env` as `.env.example` describes, and run `make up`. Each person's Slack member ID goes in the roster.
 - `make down STACK=web` (then `agent`, then `data`) tears the stacks down.
 
-See "Infrastructure (Terraform)" in [ARCHITECTURE.md](ARCHITECTURE.md) for every target.
+See "Infrastructure (Terraform)" in [ARCHITECTURE.md](ARCHITECTURE.md) for every target. [notebooks/phase-5.ipynb](notebooks/phase-5.ipynb) runs the targets in order on your account, with Cognito's and Slack's setup and tests; it shuts the stacks down only with `TEAR_DOWN = True`.
