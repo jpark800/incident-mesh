@@ -165,7 +165,7 @@ The same core on AWS, passing the same contract tests.
 
 - [x] `demo-env` stack: the demo service, `checkout`, on Lambda (alias rollback, feature flags in SSM, reserved concurrency), embedded-metric-format metrics, CloudWatch alarms and the traffic generator.
 - [x] CloudWatch source: intake (alarm → SNS → Lambda), action adapter (disable and enable alarm actions) and telemetry tools through the Gateway.
-- [ ] Simulated legacy monitor on AWS.
+- [x] Simulated legacy monitor on AWS.
 - [x] Scenario launch: fault injection plus `SetAlarmState`.
 - [x] AgentCore Policy rules as the second guardrail layer.
 - [ ] Dashboard on S3 and CloudFront: public replays, eval results and architecture; login for launches, on-call actions and settings.

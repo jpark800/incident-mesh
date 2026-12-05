@@ -314,6 +314,7 @@ class Lifecycle:
             sequence=0 if earlier is None else earlier.sequence,
             metric=alert.metric,
             threshold=alert.threshold,
+            url=alert.url,
         )
 
     def _get(self, incident_id: str, allowed: Sequence[IncidentState], change: str) -> Incident:

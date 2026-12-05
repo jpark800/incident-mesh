@@ -8,6 +8,7 @@ handing each pending outbox item to the action adapter handler.
 import argparse
 import json
 from collections.abc import Iterator
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, cast
 
@@ -17,6 +18,7 @@ from fastapi.testclient import TestClient
 from moto import mock_aws
 from pydantic import SecretStr
 
+from incimesh.adapters.aws.jobs import EventBridgeScheduler, job_from, schedule_name
 from incimesh.adapters.aws.vectors import S3VectorsRetriever
 from incimesh.app import aws as aws_entry
 from incimesh.app import composition
@@ -60,7 +62,7 @@ def resources() -> AwsResources:
     sqs = boto3.client("sqs", region_name=REGION)
     queue = sqs.create_queue(
         QueueName="incimesh-jobs.fifo",
-        Attributes={"FifoQueue": "true", "ContentBasedDeduplication": "true"},
+        Attributes={"FifoQueue": "true", "ContentBasedDeduplication": "true"},  # as deployed (#141)
     )["QueueUrl"]
     arn = sqs.get_queue_attributes(QueueUrl=queue, AttributeNames=["QueueArn"])["Attributes"]
     boto3.client("scheduler", region_name=REGION).create_schedule_group(Name="incimesh")
@@ -210,6 +212,60 @@ def test_later_alerts_and_timers_are_scheduled_in_eventbridge(
     names = [s["Name"] for s in scheduler.list_schedules(GroupName="incimesh")["Schedules"]]
     assert any(name.startswith("scenario-bad-deploy-checkout-1") for name in names)
     assert any(name.startswith("escalation-inc-") for name in names)
+
+
+def deliver_schedules(runtime: Runtime, prefix: str) -> None:
+    """Play EventBridge Scheduler: send each due schedule's message to the jobs queue as it does,
+    with a message group but no deduplication ID."""
+    assert runtime.config.aws is not None
+    scheduler, sqs = boto3.client("scheduler", region_name=REGION), boto3.client("sqs", REGION)
+    for summary in scheduler.list_schedules(GroupName="incimesh")["Schedules"]:
+        if summary["Name"].startswith(prefix):
+            target = scheduler.get_schedule(Name=summary["Name"], GroupName="incimesh")["Target"]
+            sqs.send_message(
+                QueueUrl=runtime.config.aws.jobs_queue_url,
+                MessageBody=target["Input"],
+                MessageGroupId=target["SqsParameters"]["MessageGroupId"],
+            )
+
+
+def test_a_scenarios_later_alert_arrives_through_the_schedule(
+    runtime: Runtime, monkeypatch: pytest.MonkeyPatch
+):
+    """A schedule's message reaches the jobs queue and runs the scenario's later alert (#141)."""
+    client = TestClient(create_app(runtime, background=False))
+    intake_over(client, monkeypatch)
+    monkeypatch.setattr(aws_entry, "lambda_runtime", lambda: runtime)
+    client.post("/api/scenarios/bad-deploy-checkout/launch")
+    [incident] = runtime.store.list_incidents()
+
+    deliver_schedules(runtime, "scenario-bad-deploy-checkout-1")
+    drain(runtime)
+
+    sources = [ref.source for ref in current(runtime, incident.id).alerts]
+    assert sources[1:] == ["legacy-monitor"]
+
+
+def test_the_same_job_due_twice_is_two_messages(runtime: Runtime):
+    """The jobs queue deduplicates by content, so each schedule's message names when it was due."""
+    assert runtime.config.aws is not None
+    scheduler = EventBridgeScheduler(
+        boto3.client("scheduler", region_name=REGION),
+        "incimesh",
+        runtime.config.aws.jobs_queue_arn,
+        runtime.config.aws.scheduler_role_arn,
+    )
+    job = {"scenario": "bad-deploy-checkout", "alert": "1"}
+    scheduler.schedule("first", datetime(2026, 12, 4, 12, 0, tzinfo=UTC), job)
+    scheduler.schedule("second", datetime(2026, 12, 4, 12, 4, tzinfo=UTC), job)
+
+    client = boto3.client("scheduler", region_name=REGION)
+    bodies = [
+        client.get_schedule(Name=schedule_name(key), GroupName="incimesh")["Target"]["Input"]
+        for key in ("first", "second")
+    ]
+    assert bodies[0] != bodies[1]
+    assert [job_from(body) for body in bodies] == [job, job]
 
 
 def test_jobs_run_investigations_on_the_agent(runtime: Runtime, monkeypatch: pytest.MonkeyPatch):

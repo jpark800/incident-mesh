@@ -46,6 +46,7 @@ export const incident: Incident = {
       sequence: 1,
       metric: null,
       threshold: null,
+      url: "https://legacy-monitor.example/checks/chk-1",
     },
   ],
   opened_at: "2026-12-02T21:10:26Z",

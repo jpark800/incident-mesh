@@ -17,7 +17,7 @@ STATE_BUCKET = incimesh-tfstate-$(ACCOUNT)-$(REGION)
 # The stacks that read a stack's outputs, so it can't go while they exist.
 DEPENDENTS_data := agent web demo-env
 DEPENDENTS_agent := web demo-env
-DEPENDENTS_web :=
+DEPENDENTS_web := demo-env
 DEPENDENTS_demo-env :=
 
 # Not the up-, down- and init- pattern targets: make skips pattern rules for phony targets.

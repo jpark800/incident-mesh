@@ -23,6 +23,8 @@ export interface AlertRef {
   sequence: number;
   metric: string | null;
   threshold: number | null;
+  /** Where the alert can be seen in its own system, when the source gives a link. */
+  url?: string | null;
 }
 
 export interface Incident {

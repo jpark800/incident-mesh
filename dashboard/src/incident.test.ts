@@ -1,6 +1,13 @@
 import { expect, test } from "vitest";
 import type { Incident } from "./api";
-import { decisions, describe, paged, sources, stateAfter } from "./incident";
+import {
+  decisions,
+  describe,
+  linkable,
+  paged,
+  sources,
+  stateAfter,
+} from "./incident";
 import { events, incident } from "./test/fixtures";
 
 test("every event reads as a plain sentence", () => {
@@ -69,6 +76,13 @@ test("each source lists the actions sent back to it", () => {
   expect(second.results).toEqual([
     { action: "acknowledge", status: "applied", detail: null },
   ]);
+});
+
+test("only web addresses from a source are opened as links", () => {
+  expect(linkable("https://legacy-monitor.example/checks/chk-1")).toBe(true);
+  expect(linkable("javascript:alert(1)")).toBe(false);
+  expect(linkable(null)).toBe(false);
+  expect(linkable(undefined)).toBe(false);
 });
 
 test("the people paged are those at the latest escalation level", () => {

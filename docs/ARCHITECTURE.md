@@ -53,8 +53,8 @@ flowchart LR
 
 | Seam | Interface | Local reference | AWS reference |
 | :--- | :--- | :--- | :--- |
-| Alert intake | own: per-source adapter → `AlertEvent` | two simulated sources, plus a CLI that fires scenario alerts | CloudWatch Alarm → SNS → Lambda (#136); simulated legacy source → webhook → Lambda. In phase 5, the two simulated sources sent their alerts to the intake webhook (#126) |
-| Source status updates | own: per-source `AlertAction` adapter | adapters for the two simulated sources | CloudWatch adapter; simulated legacy source adapter |
+| Alert intake | own: per-source adapter → `AlertEvent` | two simulated sources, plus a CLI that fires scenario alerts | CloudWatch Alarm → SNS → Lambda (#136); the simulated legacy monitor's own Lambda → webhook → intake (#140). In phase 5, the two simulated sources sent their alerts to the intake webhook (#126) |
+| Source status updates | own: per-source `AlertAction` adapter | adapters for the two simulated sources | CloudWatch adapter; the legacy monitor's API adapter, `sim_legacy_monitor_api` (#140) |
 | Telemetry tools (metrics, logs, deploys) | MCP, namespaced by source | local MCP servers reading scenario data files | AgentCore Gateway → the tools Lambda, running the same MCP servers around the demo service, which reads CloudWatch and the deploy history (#138) |
 | Remediation actions | MCP | simulated actions that change the simulated service's state | AgentCore Gateway → the tools Lambda, acting on the demo service (#138) |
 | Model | LangChain chat model | scripted fake model (default); OpenRouter for development and the model comparison (#93); Ollama (optional) | GPT-6 Luna on Bedrock, chosen by the model comparison (#103), through OpenRouter until the account's Bedrock quota is raised (#120); OpenRouter or other endpoints where policy allows |
@@ -90,7 +90,7 @@ sources:
     topic: incimesh-alarms      # the SNS topic its alarms notify
     alarm_prefix: incimesh-     # alarms are named <prefix><service>-<metric>
   - id: legacy-monitor
-    type: sim_legacy_monitor
+    type: sim_legacy_monitor_api  # on AWS; locally sim_legacy_monitor
 
 services:
   checkout:
@@ -107,7 +107,7 @@ services:
 
 `owner` is optional, and so is its `rotation`. The incident shows the owning team, and a link to its on-call rotation when one is listed, in the dashboard and the Slack message, so the incident commander can bring that team in quickly. IncidentMesh never calls the link or pages the team. A service with no owner shows "no owner listed".
 
-Each profile has its own sources file: `config/local/sources.yaml` and `config/aws/sources.yaml`. In phase 5 the AWS file listed the same two simulated sources as the local one (#126). From phase 6 it lists the CloudWatch source, on the demo service's alarms, and the simulated legacy monitor (#136). Scenario files use the AWS profile's source IDs, so a simulated source declares the ID it stands in for: the local Alertmanager-style source has `simulates: cloudwatch-prod` and fires the scenario alerts written for CloudWatch.
+Each profile has its own sources file: `config/local/sources.yaml` and `config/aws/sources.yaml`. In phase 5 the AWS file listed the same two simulated sources as the local one (#126). From phase 6 it lists the CloudWatch source, on the demo service's alarms (#136), and the simulated legacy monitor, reached through its own API (#140). Scenario files use the AWS profile's source IDs, so a simulated source declares the ID it stands in for: the local Alertmanager-style source has `simulates: cloudwatch-prod` and fires the scenario alerts written for CloudWatch.
 
 ### Events
 
@@ -258,7 +258,7 @@ Levels are set per action type and service. A low-risk action, such as switching
 - At `await_decision`, the run ends. When the on-call engineer acts, the decision endpoint writes the decision and resumes the graph with the same thread ID.
 - Locally, the lifecycle schedules investigation jobs (start when the incident opens, resume after an approval, and closed) in the same SQLite jobs table as escalation checks, keyed per incident so a later job replaces a pending one. The server's worker loop hands them to a thread pool that runs one job at a time per incident. On startup, investigations left `running` carry on from their last checkpoint (#85). A scenario launched from the dashboard schedules its later alerts in the same table, so they fire after a restart too (#108).
 - This design is required on AWS. AgentCore Runtime sessions end after an idle timeout (15 minutes by default, configurable up to 8 hours) and have an 8-hour maximum lifetime, while on-call responses can take longer.
-- On AWS, the same jobs go through an SQS FIFO queue, one message group per incident, so each incident's jobs still run one at a time. Escalation checks and a scenario's later alerts are EventBridge Scheduler one-time schedules that send their job to the queue. A jobs Lambda runs plain-code jobs itself and sends investigation jobs to the agent with `InvokeAgentRuntime`, in a session per incident, waiting for the result. The request may wait up to 15 minutes for the agent's first byte (checked 2026-12-03). A job that fails or is cut off is retried by SQS and carries on from its checkpoint, and after three tries it goes to a dead-letter queue (#124). The retry comes once the message's visibility timeout, 16 minutes, has passed, since that must be longer than the jobs Lambda may run.
+- On AWS, the same jobs go through an SQS FIFO queue, one message group per incident, so each incident's jobs still run one at a time. Escalation checks and a scenario's later alerts are EventBridge Scheduler one-time schedules that send their job to the queue. Scheduler can't give a message a deduplication ID, so the queue deduplicates by content, and each schedule's message carries its due time (#141). A jobs Lambda runs plain-code jobs itself and sends investigation jobs to the agent with `InvokeAgentRuntime`, in a session per incident, waiting for the result. The request may wait up to 15 minutes for the agent's first byte (checked 2026-12-03). A job that fails or is cut off is retried by SQS and carries on from its checkpoint, and after three tries it goes to a dead-letter queue (#124). The retry comes once the message's visibility timeout, 16 minutes, has passed, since that must be longer than the jobs Lambda may run.
 
 ## State hygiene
 
@@ -420,7 +420,19 @@ Lambda keeps the demo smooth: alias rollback is near-instant, while an ECS rollb
 
 ### Simulated legacy monitor
 
-A second alert source that stands in for an older in-house monitoring system. It is a Lambda with its own alert format, a webhook that sends alerts to IncidentMesh, an API that accepts acknowledge, resolve, silence and annotate, and a small status page that the dashboard links to. Scenarios can make it fire alongside CloudWatch, so the demo shows one outage alerting in two systems, grouped into one incident, with each system updated as far as it allows.
+A second alert source that stands in for an older in-house monitoring system. Scenarios can make it fire alongside CloudWatch, so the demo shows one outage alerting in two systems, grouped into one incident, with each system updated as far as it allows.
+
+On AWS it is a system of its own in the `demo-env` stack (#140):
+
+| Part | What it is |
+| :--- | :--- |
+| Lambda | `incimesh/demo/legacy_monitor.py`, stdlib and boto3 only, behind a public function URL |
+| State | Its own DynamoDB table: each check's state, notes and the actions applied to it |
+| Webhook | Its own alert format, sent to IncidentMesh's intake with the intake token, with a link to the check's page |
+| API | `POST /api/checks/<ID>/state` sets a check's state, for testing; `POST /api/checks/<ID>/actions` acknowledges, resolves, silences, unsilences or annotates. Both need its API key, kept in SSM |
+| Status page | `GET /` lists every check; `GET /checks/<ID>` shows one, with its notes and actions. Anyone may read them; the dashboard links each alert to its check |
+
+IncidentMesh reaches it through the `sim_legacy_monitor_api` source. Firing a scenario's alert sets the check to CRITICAL through the API, and the monitor sends its own webhook. Actions go through the API with the key; a ledger in IncidentMesh's simulator table applies each once and in order, and a silence's approval is checked before the monitor is asked, as for CloudWatch. The monitor also applies each action once and in order, and after a resolve it sends its webhook again, which intake recognizes as an echo. Locally the same monitor runs in IncidentMesh's process (`sim_legacy_monitor`) and sends the same webhook, without a page.
 
 ## Reliability and high availability (AWS)
 
@@ -456,7 +468,7 @@ The AWS reference is defined in Terraform, split into separate stacks so parts c
 | `data` | DynamoDB tables (the main table with a stream, the simulated sources' table, the checkpoints), the S3 bucket, the S3 Vectors index, the Cognito user pool and its SES sender, SSM parameters | Loses incidents, memory and users unless `retain_data = true` |
 | `agent` | AgentCore Runtime with the bucket for its zip and the Lambdas' zip, the OpenRouter key in AgentCore Identity (#120) and the Lambdas' workload identity (#123), the jobs queue, the schedule group and its role, the IAM policy every process shares (#125), the CloudWatch alarms' SNS topic (#136), and AgentCore Gateway with a target per source namespace and the tools Lambda (#138), and AgentCore Policy's engine and Cedar policies (#139) | Yes; redeploy rebuilds it |
 | `web` | API Gateway, the API, jobs, action adapter and alarms Lambdas, and outbox delivery: the EventBridge Pipe, the bus, one rule per source and the dead-letter queues (#125), and the API's access log, a line per request. From phase 6: the dashboard bucket and the CloudFront distribution | Yes |
-| `demo-env` | The demo service and its `live` alias, its flags parameter, the traffic generator and its scheduler role, the CloudWatch alarms, and the parameter that tells the other stacks' processes about them (#134). Later in phase 6: the simulated legacy monitor | Yes; removing it stops the alarms' hourly charge and turns off launches |
+| `demo-env` | The demo service and its `live` alias, its flags parameter, the traffic generator and its scheduler role, the CloudWatch alarms, the simulated legacy monitor with its table, API key and function URL (#140), and the parameter that tells the other stacks' processes about them (#134) | Yes; removing it stops the alarms' hourly charge and turns off launches |
 
 Stacks read each other's outputs through `terraform_remote_state`. `bootstrap` keeps its own state in its folder, since the bucket it creates holds the other stacks' state. Make targets wrap the order, reading the AWS profile, the region, the budget address and the OpenRouter key from `.env`:
 
@@ -545,7 +557,7 @@ Other fields:
 
 **Scenario time.** Fixtures carry fixed timestamps. Locally, the simulator moves a scenario's metrics, logs and deploys by the time between the scenario's time (a minute after its last metric point) and the moment it was fired, so the telemetry ends just before the incident opens. Eval runs keep the scenario's own time, since their clock runs in it (#99, #106).
 
-On AWS, launching a scenario is a job (#135). It writes the scenario's history to CloudWatch, moved to the launch time, sets the demo service up to play the scenario and starts its traffic (#134). Then it calls CloudWatch `SetAlarmState`, so the alarm fires at once through the real CloudWatch → SNS → intake path (#136). The incident opens when the notification arrives. The legacy monitor fires its own alert after the configured delay.
+On AWS, launching a scenario is a job (#135). It writes the scenario's history to CloudWatch, moved to the launch time, sets the demo service up to play the scenario and starts its traffic (#134). Then it calls CloudWatch `SetAlarmState`, so the alarm fires at once through the real CloudWatch → SNS → intake path (#136). The incident opens when the notification arrives. After the configured delay, a scheduled job sets the legacy monitor's check to CRITICAL through its API, and the monitor sends its own webhook (#140).
 
 ### Scenario suite
 
@@ -618,8 +630,8 @@ incimesh/        Python package (CLI: incimesh)
   mcp_servers/     metrics, logs, deploys, actions (backends come from sources and adapters)
   app/             composition root, configuration, FastAPI app, CLI, sign-in check,
                    investigation job runner, Lambda handlers (aws.py), the agent (agent.py)
-  demo/            the demo service and traffic generator's own Lambda code (stdlib and
-                   boto3 only), zipped on its own
+  demo/            the demo service, traffic generator and simulated legacy monitor's own
+                   Lambda code (stdlib and boto3 only), zipped on its own
 dashboard/         Vite + React + TypeScript frontend
 scenarios/         scenario YAML, with fixtures in scenarios/fixtures/<id>/
 config/            per-profile configuration: config/local/ and config/aws/, each with its sources and Slack app manifest

@@ -99,6 +99,7 @@ from incimesh.mcp_servers import actions, deploys, logs, metrics
 from incimesh.sources.cloudwatch import CloudWatchSource
 from incimesh.sources.sim_alertmanager import SimAlertmanager
 from incimesh.sources.sim_legacy_monitor import SimLegacyMonitor
+from incimesh.sources.sim_legacy_monitor.remote import Endpoint, LegacyMonitorApi
 from incimesh.sources.sim_system import SIM_SCHEMA, SimSystem, SqliteSimSystem
 
 if TYPE_CHECKING:
@@ -111,9 +112,9 @@ if TYPE_CHECKING:
     from types_boto3_ssm.client import SSMClient
 
 SIMULATED_SOURCES = {"sim_alertmanager": SimAlertmanager, "sim_legacy_monitor": SimLegacyMonitor}
-AWS_SOURCES = {"cloudwatch"}
+AWS_SOURCES = {"cloudwatch", "sim_legacy_monitor_api"}
 """Sources only the AWS profile can run, since they call AWS."""
-Source = SimAlertmanager | SimLegacyMonitor | CloudWatchSource
+Source = SimAlertmanager | SimLegacyMonitor | CloudWatchSource | LegacyMonitorApi
 
 logger = logging.getLogger(__name__)
 
@@ -222,8 +223,8 @@ class Runtime:
         """The simulated source that fires a scenario's alerts for this source ID, for code that
         fires them itself, such as the evals."""
         source = self.sim_for(scenario_source)
-        if isinstance(source, CloudWatchSource):
-            raise TypeError(f"{source.source_id} is a real source, not a simulated one")
+        if isinstance(source, CloudWatchSource | LegacyMonitorApi):
+            raise TypeError(f"{source.source_id} runs outside IncidentMesh, so it fires itself")
         return source
 
     def load(self, scenario: Scenario) -> None:
@@ -355,6 +356,8 @@ class Parts:
     services: Callable[[Path], ServiceBackend]
     """The service backend, given the scenarios directory."""
     cloudwatch: "CloudWatchClient | None" = None
+    legacy_monitor: Callable[[], Endpoint | None] | None = None
+    """Where the legacy monitor's API is, on AWS, while the demo environment is up (#140)."""
     launch_later: bool = False
 
 
@@ -462,6 +465,9 @@ def aws_parts(config: Config, aws: AwsResources) -> Parts:
     def services(scenarios: Path) -> ServiceBackend:
         return aws_services(session, aws, scenarios)
 
+    ssm: SSMClient = session.client("ssm")
+    environment = None if aws.demo_parameter is None else demo_environment(ssm, aws.demo_parameter)
+
     return Parts(
         store=DynamoEventStore(table),
         settings=DynamoSettingsStore(table),
@@ -477,6 +483,7 @@ def aws_parts(config: Config, aws: AwsResources) -> Parts:
         checkpointer=checkpointer,
         services=services,
         cloudwatch=cloudwatch,
+        legacy_monitor=None if environment is None else legacy_monitor(ssm, environment),
         launch_later=aws.demo_parameter is not None,
     )
 
@@ -530,6 +537,10 @@ def build(
             return CloudWatchSource(
                 config.id, system, parts.cloudwatch, prefix, approve_silence, clock
             )
+        if config.type == "sim_legacy_monitor_api":
+            if parts.legacy_monitor is None:
+                raise ValueError("the legacy monitor's API needs the AWS demo environment")
+            return LegacyMonitorApi(config.id, system, parts.legacy_monitor, approve_silence, clock)
         return SIMULATED_SOURCES[config.type](config.id, system, approve_silence, clock)
 
     sims = {config.id: source(config) for config in catalog.sources}
@@ -827,6 +838,28 @@ def notify(send: Webhook, source_id: str) -> Callable[[Mapping[str, Any]], None]
         send(source_id, payload)
 
     return notification
+
+
+def legacy_monitor(
+    ssm: "SSMClient", environment: Callable[[], DemoEnvironment | None]
+) -> Callable[[], Endpoint | None]:
+    """The legacy monitor's address and API key, from the demo environment (#140). The key is read
+    once per process, for each parameter name."""
+    keys: dict[str, str] = {}
+
+    def endpoint() -> Endpoint | None:
+        found = environment()
+        if found is None or found.legacy_monitor_url is None:
+            return None
+        name = found.legacy_monitor_key_parameter
+        if name is None:
+            return None
+        if name not in keys:
+            value = ssm.get_parameter(Name=name, WithDecryption=True)["Parameter"].get("Value")
+            keys[name] = value or ""
+        return Endpoint(found.legacy_monitor_url, keys[name])
+
+    return endpoint
 
 
 def demo_environment(ssm: "SSMClient", name: str) -> Callable[[], DemoEnvironment | None]:

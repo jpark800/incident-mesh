@@ -17,7 +17,7 @@ class SourceConfig(Model):
     model_config = ConfigDict(frozen=True, extra="allow")
 
     id: str
-    type: Literal["sim_alertmanager", "sim_legacy_monitor", "cloudwatch"]
+    type: Literal["sim_alertmanager", "sim_legacy_monitor", "cloudwatch", "sim_legacy_monitor_api"]
     simulates: str | None = None
     """For a simulated source: the source ID whose scenario alerts it fires."""
 

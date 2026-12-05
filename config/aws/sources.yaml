@@ -1,5 +1,6 @@
-# AWS profile, phase 6: CloudWatch alarms on the demo service, and the simulated legacy monitor,
-# with its state in DynamoDB, which sends its webhook to the intake webhook over HTTP (#134).
+# AWS profile, phase 6: CloudWatch alarms on the demo service (#136), and the simulated legacy
+# monitor on a Lambda of its own, reached through its API, which sends its webhook to the intake
+# webhook (#140). The monitor's address and key come from the demo environment.
 # Terraform reads the source IDs from this file for the outbox's per-source EventBridge rules.
 sources:
   - id: cloudwatch-prod
@@ -8,7 +9,7 @@ sources:
     topic: incimesh-alarms
     alarm_prefix: incimesh-
   - id: legacy-monitor
-    type: sim_legacy_monitor
+    type: sim_legacy_monitor_api
 
 services:
   checkout:

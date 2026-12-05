@@ -146,10 +146,13 @@ resource "aws_sqs_queue" "jobs_dead" {
   message_retention_seconds = 1209600
 }
 
+# Deduplicated by content: EventBridge Scheduler can't give a message a deduplication ID, and
+# without one SQS refuses it, so no timer or later scenario alert ran (#141).
 resource "aws_sqs_queue" "jobs" {
-  name                       = "incimesh-jobs.fifo"
-  fifo_queue                 = true
-  visibility_timeout_seconds = 960
+  name                        = "incimesh-jobs.fifo"
+  fifo_queue                  = true
+  content_based_deduplication = true
+  visibility_timeout_seconds  = 960
   redrive_policy = jsonencode({
     deadLetterTargetArn = aws_sqs_queue.jobs_dead.arn
     maxReceiveCount     = 3

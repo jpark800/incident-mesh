@@ -28,6 +28,7 @@ from mcp.types import CallToolResult
 from pydantic import SecretStr
 
 from incimesh.adapters.aws.gateway import SEPARATOR
+from incimesh.adapters.aws.jobs import job_from
 from incimesh.adapters.mcp_tools import blocking, client, list_tools
 from incimesh.app.composition import Job, Runtime, aws_tool_servers, build
 from incimesh.app.config import AwsResources, Config
@@ -130,7 +131,7 @@ def jobs(event: dict[str, Any], context: Any) -> None:
     moves it to the dead-letter queue."""
     runtime = lambda_runtime()
     for record in event["Records"]:
-        job: dict[str, str] = json.loads(record["body"])
+        job = job_from(record["body"])
         if "job" in job and runtime.config.aws is not None:
             run_on_agent(runtime.config.aws, job)
         else:

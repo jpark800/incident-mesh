@@ -8,6 +8,7 @@ from typing import Annotated, Any, Literal, Self, cast
 
 import yaml
 from pydantic import (
+    AnyHttpUrl,
     BaseModel,
     ConfigDict,
     Field,
@@ -89,6 +90,8 @@ class AlertEvent(Model):
     """The metric the alert watches, when the source reports one."""
     threshold: float | None = None
     """The value above which the alert fires."""
+    url: AnyHttpUrl | None = None
+    """Where the alert can be seen in its own system, when the source gives a link."""
     payload_ref: str | None = None
 
 
@@ -210,6 +213,7 @@ class AlertRef(Model):
     """The sequence number of the last AlertAction emitted for this source alert."""
     metric: str | None = None
     threshold: float | None = None
+    url: AnyHttpUrl | None = None
 
     def is_for(self, source: str, source_alert_id: str) -> bool:
         return (self.source, self.source_alert_id) == (source, source_alert_id)

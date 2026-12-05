@@ -1,7 +1,9 @@
 """A simulated legacy monitor: one webhook per check, and an API that supports every action.
 
 After it resolves a check because IncidentMesh asked it to, it sends an OK notification back,
-which intake recognizes as an echo.
+which intake recognizes as an echo. Locally it runs in IncidentMesh's process. On AWS it is a
+Lambda of its own (`incimesh.demo.legacy_monitor`), which `remote.LegacyMonitorApi` reaches
+through its API (#140); both send the same webhook.
 """
 
 from collections.abc import Callable, Mapping
@@ -19,6 +21,25 @@ from incimesh.core.scenario import ScenarioAlert
 from incimesh.sources.sim_system import SimSource
 
 CHECK_KINDS = {"http-5xx": "error_rate", "latency-p99": "latency"}
+
+
+def check_events(source_id: str, payload: Mapping[str, Any]) -> list[AlertEvent]:
+    """The monitor's webhook as an alert. On AWS it links to the check's status page."""
+    kind = next(kind for suffix, kind in CHECK_KINDS.items() if payload["check"].endswith(suffix))
+    return [
+        AlertEvent.model_validate(
+            {
+                "source": source_id,
+                "source_alert_id": payload["check_id"],
+                "status": "firing" if payload["state"] == "CRITICAL" else "resolved",
+                "service": payload["service"],
+                "alert_type": kind,
+                "summary": payload["message"],
+                "fired_at": payload["at"],
+                "url": payload.get("url"),
+            }
+        )
+    ]
 
 
 class SimLegacyMonitor(SimSource):
@@ -42,22 +63,7 @@ class SimLegacyMonitor(SimSource):
         return notification
 
     def to_events(self, payload: Mapping[str, Any]) -> list[AlertEvent]:
-        kind = next(
-            kind for suffix, kind in CHECK_KINDS.items() if payload["check"].endswith(suffix)
-        )
-        return [
-            AlertEvent.model_validate(
-                {
-                    "source": self.source_id,
-                    "source_alert_id": payload["check_id"],
-                    "status": "firing" if payload["state"] == "CRITICAL" else "resolved",
-                    "service": payload["service"],
-                    "alert_type": kind,
-                    "summary": payload["message"],
-                    "fired_at": payload["at"],
-                }
-            )
-        ]
+        return check_events(self.source_id, payload)
 
     def apply(self, action: AlertAction) -> AlertActionResult:
         result = super().apply(action)

@@ -192,6 +192,11 @@ export interface SourceStatus {
   results: { action: string; status: string; detail: string | null }[];
 }
 
+/** Whether a source's link to its alert is safe to open: only web addresses are. */
+export function linkable(url: string | null | undefined): url is string {
+  return typeof url === "string" && /^https?:\/\//.test(url);
+}
+
 /** Each grouped alert, with every action sent back to its source and how it went. */
 export function sources(
   incident: Incident,

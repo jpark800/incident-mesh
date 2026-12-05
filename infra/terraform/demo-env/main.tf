@@ -1,13 +1,14 @@
 # The demo environment (#134): the demo service, `checkout`, on Lambda with its `live` alias, its
 # feature flags in SSM, its traffic generator, and the CloudWatch alarms on its metrics, which notify
-# the agent stack's SNS topic. Destroying it, as `make pause` does, removes every alarm, the only
-# thing here billed by the hour, and turns off the scenario launcher, which reads the environment
-# parameter written here.
+# the agent stack's SNS topic; and the simulated legacy monitor, on a Lambda of its own (#140).
+# Destroying it, as `make pause` does, removes every alarm, the only thing here billed by the hour,
+# and turns off the scenario launcher, which reads the environment parameter written here.
 
 terraform {
   required_version = ">= 1.11"
   required_providers {
-    aws = { source = "hashicorp/aws", version = "~> 6.75" }
+    aws    = { source = "hashicorp/aws", version = "~> 6.75" }
+    random = { source = "hashicorp/random", version = "~> 3.7" }
   }
   backend "s3" {}
 }
@@ -38,6 +39,11 @@ variable "traffic_minutes" {
   default     = 30
 }
 
+variable "sources_file" {
+  type    = string
+  default = "../../../config/aws/sources.yaml"
+}
+
 variable "alarms" {
   description = "An alarm per metric the scenarios alert on, at their thresholds."
   type        = map(number)
@@ -65,12 +71,22 @@ data "terraform_remote_state" "agent" {
   }
 }
 
+data "terraform_remote_state" "web" {
+  backend = "s3"
+  config = {
+    bucket = var.state_bucket
+    key    = "web.tfstate"
+    region = var.region
+  }
+}
+
 data "aws_caller_identity" "me" {}
 
 locals {
   account   = data.aws_caller_identity.me.account_id
   data      = data.terraform_remote_state.data.outputs
   agent     = data.terraform_remote_state.agent.outputs
+  web       = data.terraform_remote_state.web.outputs
   service   = "checkout"
   namespace = "IncidentMesh/Demo"
   play_key  = "demo/${local.service}.json"
@@ -241,6 +257,124 @@ resource "aws_cloudwatch_metric_alarm" "service" {
   ok_actions          = [local.agent.alarms_topic_arn]
 }
 
+# The simulated legacy monitor (#140): a monitoring system outside IncidentMesh, with its own table,
+# its own webhook to IncidentMesh's intake and its own API key. Its function URL is public: anyone
+# may read its status page, and the API needs the key.
+
+locals {
+  monitor_source = one([for source in yamldecode(file(var.sources_file)).sources : source.id if source.type == "sim_legacy_monitor_api"])
+}
+
+resource "aws_dynamodb_table" "monitor" {
+  name         = "incimesh-legacy-monitor"
+  billing_mode = "PAY_PER_REQUEST"
+  hash_key     = "pk"
+  range_key    = "sk"
+  attribute {
+    name = "pk"
+    type = "S"
+  }
+  attribute {
+    name = "sk"
+    type = "S"
+  }
+}
+
+ephemeral "random_password" "monitor_key" {
+  length  = 40
+  special = false
+}
+
+resource "aws_ssm_parameter" "monitor_key" {
+  name             = "${local.data.ssm_prefix}/demo/legacy-monitor-key"
+  type             = "SecureString"
+  value_wo         = ephemeral.random_password.monitor_key.result
+  value_wo_version = 1
+}
+
+resource "aws_iam_role" "monitor" {
+  name = "incimesh-legacy-monitor"
+  assume_role_policy = jsonencode({
+    Version   = "2012-10-17"
+    Statement = [{ Effect = "Allow", Action = "sts:AssumeRole", Principal = { Service = "lambda.amazonaws.com" } }]
+  })
+}
+
+resource "aws_iam_role_policy_attachment" "monitor_logs" {
+  role       = aws_iam_role.monitor.name
+  policy_arn = "arn:aws:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole"
+}
+
+resource "aws_iam_role_policy" "monitor" {
+  role = aws_iam_role.monitor.id
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [
+      {
+        Effect   = "Allow"
+        Action   = ["dynamodb:GetItem", "dynamodb:UpdateItem", "dynamodb:PutItem", "dynamodb:Query", "dynamodb:Scan", "dynamodb:ConditionCheckItem"]
+        Resource = aws_dynamodb_table.monitor.arn
+      },
+      {
+        Effect = "Allow"
+        Action = "ssm:GetParameter"
+        Resource = [
+          aws_ssm_parameter.monitor_key.arn,
+          "arn:aws:ssm:${var.region}:${local.account}:parameter${local.data.ssm_prefix}/intake-token",
+        ]
+      },
+    ]
+  })
+}
+
+resource "aws_cloudwatch_log_group" "monitor" {
+  name              = "/aws/lambda/incimesh-legacy-monitor"
+  retention_in_days = 14
+}
+
+resource "aws_lambda_function" "monitor" {
+  function_name    = "incimesh-legacy-monitor"
+  role             = aws_iam_role.monitor.arn
+  runtime          = "python3.12"
+  architectures    = ["arm64"]
+  handler          = "legacy_monitor.handler"
+  filename         = var.demo_zip
+  source_code_hash = filebase64sha256(var.demo_zip)
+  memory_size      = 128
+  timeout          = 30
+  environment {
+    variables = {
+      TABLE                   = aws_dynamodb_table.monitor.name
+      KEY_PARAMETER           = aws_ssm_parameter.monitor_key.name
+      WEBHOOK_URL             = "${local.web.api_url}/api/intake/${local.monitor_source}"
+      WEBHOOK_TOKEN_PARAMETER = "${local.data.ssm_prefix}/intake-token"
+    }
+  }
+  depends_on = [aws_cloudwatch_log_group.monitor, aws_iam_role_policy_attachment.monitor_logs]
+}
+
+resource "aws_lambda_function_url" "monitor" {
+  function_name      = aws_lambda_function.monitor.function_name
+  authorization_type = "NONE"
+}
+
+# A public function URL needs both permissions; the second applies only through the URL.
+resource "aws_lambda_permission" "monitor_url" {
+  statement_id           = "public-function-url"
+  action                 = "lambda:InvokeFunctionUrl"
+  function_name          = aws_lambda_function.monitor.function_name
+  principal              = "*"
+  function_url_auth_type = "NONE"
+}
+
+resource "aws_lambda_permission" "monitor_invoke" {
+  statement_id             = "public-function-url-invoke"
+  action                   = "lambda:InvokeFunction"
+  function_name            = aws_lambda_function.monitor.function_name
+  principal                = "*"
+  invoked_via_function_url = true
+}
+
 # What the IncidentMesh processes read to act on the demo environment. Destroying this stack deletes
 # it, and with it gone, scenarios don't launch.
 resource "aws_ssm_parameter" "environment" {
@@ -258,11 +392,17 @@ resource "aws_ssm_parameter" "environment" {
     traffic_function_arn = aws_lambda_function.traffic.arn
     traffic_role_arn     = aws_iam_role.traffic_scheduler.arn
     traffic_minutes      = var.traffic_minutes
+    # The function URL ends with a slash; the monitor's links don't.
+    legacy_monitor_url           = trimsuffix(aws_lambda_function_url.monitor.function_url, "/")
+    legacy_monitor_key_parameter = aws_ssm_parameter.monitor_key.name
   })
 }
 
 output "checkout_function" {
   value = aws_lambda_function.checkout.function_name
+}
+output "legacy_monitor_url" {
+  value = aws_lambda_function_url.monitor.function_url
 }
 output "alarms" {
   value = [for alarm in aws_cloudwatch_metric_alarm.service : alarm.alarm_name]

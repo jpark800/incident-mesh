@@ -5,7 +5,8 @@ pool, signs in with admin password sign-in (which needs AWS credentials, so no b
 and puts the user on the roster. Then it launches a scenario on the demo service, waits for the
 incident its CloudWatch alarm opens, waits for the agent's proposal, approves it, and waits for the
 incident to close with the action applied, recovery seen in CloudWatch, and status written back to
-the sources. Last, it reads the incident's metric chart, which the API reads through the Gateway.
+the sources. Last, it reads the incident's metric chart, which the API reads through the Gateway,
+and checks on the legacy monitor's own page that closing the incident resolved its check.
 At the end it restores the roster and deletes the user. It runs the deployed model, so it calls
 OpenRouter and costs a few cents; like the evals, it runs only when asked.
 
@@ -28,6 +29,7 @@ if TYPE_CHECKING:
 
 SCENARIO = "bad-deploy-checkout"
 CHECKER = "Deploy check"
+LEGACY_MONITOR = "legacy-monitor"
 
 
 def wait_for(
@@ -104,6 +106,21 @@ def launch(api: httpx.Client) -> str:
     sys.exit("gave up waiting for the alarm's incident")
 
 
+def check_legacy_monitor(found: dict[str, Any]) -> None:
+    """The legacy monitor's alert joined the incident from its own Lambda, with a link to its
+    check's page, and closing the incident resolved the check there (#140)."""
+    [legacy] = [ref for ref in found["incident"]["alerts"] if ref["source"] == LEGACY_MONITOR]
+    results = {
+        event["data"]["action"]: event["data"]["status"]
+        for event in found["events"]
+        if event["type"] == "alert_action_result" and event["data"]["source"] == LEGACY_MONITOR
+    }
+    assert results.get("resolve") == "applied", results
+    page = httpx.get(legacy["url"], timeout=30).raise_for_status().text
+    assert 'class="OK"' in page or ">OK<" in page, page[:500]
+    print(f"Legacy monitor: {legacy['source_alert_id']} resolved there, {sorted(results)} applied.")
+
+
 def check(api: httpx.Client, email: str) -> None:
     print(f"API: {api.base_url}")
     assert api.get("/api/incidents/none").status_code == 404
@@ -157,6 +174,7 @@ def check(api: httpx.Client, email: str) -> None:
         series = api.get(f"/api/incidents/{incident_id}/metrics").raise_for_status().json()
         assert series and series[0]["points"], series
         print(f"Metric chart: {len(series[0]['points'])} points of {series[0]['metric']}.")
+        check_legacy_monitor(found)
         print(f"Passed: {result['data']['detail']}")
     finally:
         api.put("/api/settings", json={**settings, "roster": roster}).raise_for_status()

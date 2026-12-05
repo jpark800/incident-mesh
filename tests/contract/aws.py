@@ -22,9 +22,11 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any, cast
+from unittest.mock import patch
 
 import anyio
 import boto3
+import httpx
 from langgraph.checkpoint.base import BaseCheckpointSaver
 from langgraph_checkpoint_aws import DynamoDBSaver
 from mcp.server.context import ServerRequestContext
@@ -41,7 +43,7 @@ from mcp.types import (
 from incimesh.adapters.aws.demo import DemoClients, DemoEnvironment, DemoService
 from incimesh.adapters.aws.dynamodb import DynamoEventStore, DynamoSettingsStore, Table
 from incimesh.adapters.aws.gateway import SEPARATOR
-from incimesh.adapters.aws.jobs import EventBridgeScheduler
+from incimesh.adapters.aws.jobs import EventBridgeScheduler, job_from
 from incimesh.adapters.aws.s3 import S3BlobStore
 from incimesh.adapters.aws.sim import DynamoServiceStates, DynamoSimSystem
 from incimesh.adapters.aws.vectors import DOCUMENT, S3VectorsRetriever
@@ -58,9 +60,11 @@ from incimesh.app.config import SourcesFile, load_sources
 from incimesh.core.approvals import use_action_approval
 from incimesh.core.models import ProposedAction, utc_now
 from incimesh.core.scenario import load_scenario
+from incimesh.demo import legacy_monitor as monitor_lambda
 from incimesh.sources.cloudwatch import CloudWatchSource
 from incimesh.sources.sim_alertmanager import SimAlertmanager
 from incimesh.sources.sim_legacy_monitor import SimLegacyMonitor
+from incimesh.sources.sim_legacy_monitor.remote import Endpoint, LegacyMonitorApi
 from incimesh.sources.sim_system import SimSource
 from tests.contract.harness import (
     ALERTS,
@@ -204,7 +208,7 @@ def eventbridge_scheduler(_: Path) -> SchedulerHarness:
     sqs = client("sqs")
     queue = sqs.create_queue(
         QueueName=f"{name('queue')}.fifo",
-        Attributes={"FifoQueue": "true", "ContentBasedDeduplication": "true"},
+        Attributes={"FifoQueue": "true", "ContentBasedDeduplication": "true"},  # as deployed
     )["QueueUrl"]
     CREATED.queues.append(queue)
     arn = sqs.get_queue_attributes(QueueUrl=queue, AttributeNames=["QueueArn"])["Attributes"][
@@ -219,7 +223,7 @@ def eventbridge_scheduler(_: Path) -> SchedulerHarness:
             found = scheduler.get_schedule(Name=summary["Name"], GroupName=group)
             at = datetime.fromisoformat(found["ScheduleExpression"][3:-1]).replace(tzinfo=UTC)
             if at <= now:
-                due.append((at, json.loads(found["Target"]["Input"])))
+                due.append((at, job_from(found["Target"]["Input"])))
                 scheduler.delete_schedule(Name=summary["Name"], GroupName=group)
         return [payload for _, payload in sorted(due, key=lambda pair: pair[0])]
 
@@ -395,6 +399,91 @@ def cloudwatch_intake(_: Path) -> IntakeHarness:
 
 def cloudwatch_actions(_: Path) -> ActionHarness:
     source = cloudwatch_source()[0]
+    return ActionHarness(source, source.ledger.applied)
+
+
+@dataclass
+class LegacyMonitor:
+    """The legacy monitor's Lambda (#140), run in this process behind a stand-in for its function
+    URL, on its own table. Its webhooks are kept in `sent` instead of going to intake."""
+
+    url: str
+    key: str
+    environment: dict[str, str]
+    sent: list[dict[str, Any]] = field(default_factory=list[dict[str, Any]])
+
+    def call(
+        self, method: str, path: str, body: Any = None, key: str | None = None
+    ) -> dict[str, Any]:
+        """What the Lambda answers a request to its function URL."""
+        event = {
+            "rawPath": path,
+            "requestContext": {
+                "http": {"method": method},
+                "domainName": self.url.removeprefix("https://"),
+            },
+            "headers": {"authorization": f"Bearer {self.key if key is None else key}"},
+            "body": None if body is None else json.dumps(body),
+        }
+        with (
+            patch.dict(os.environ, self.environment),
+            patch.object(monitor_lambda, "send_webhook", self.sent.append),
+        ):
+            return monitor_lambda.handler(event, None)
+
+    def transport(self) -> httpx.MockTransport:
+        def answer(request: httpx.Request) -> httpx.Response:
+            key = request.headers.get("Authorization", "").removeprefix("Bearer ")
+            body = json.loads(request.content) if request.content else None
+            found = self.call(request.method, request.url.path, body, key)
+            return httpx.Response(
+                found["statusCode"], headers=found["headers"], content=found["body"]
+            )
+
+        return httpx.MockTransport(answer)
+
+
+def legacy_monitor() -> LegacyMonitor:
+    """The legacy monitor as the demo-env stack makes it: a table, an API key and a webhook."""
+    key, key_parameter, token_parameter = uuid.uuid4().hex, name("key"), name("intake-token")
+    ssm = client("ssm")
+    ssm.put_parameter(Name=key_parameter, Value=key, Type="SecureString")
+    ssm.put_parameter(Name=token_parameter, Value="intake-token", Type="SecureString")
+    CREATED.parameters += [key_parameter, token_parameter]
+    url = "https://legacy-monitor.example"
+    environment = {
+        "TABLE": new_table(),
+        "KEY_PARAMETER": key_parameter,
+        "WEBHOOK_URL": "https://incimesh.example/api/intake/legacy-monitor",
+        "WEBHOOK_TOKEN_PARAMETER": token_parameter,
+        "AWS_DEFAULT_REGION": REGION,
+    }
+    return LegacyMonitor(url, key, environment)
+
+
+def legacy_monitor_api(monitor: LegacyMonitor) -> LegacyMonitorApi:
+    return LegacyMonitorApi(
+        "source-1",
+        DynamoSimSystem(sim_table(), "source-1"),
+        lambda: Endpoint(monitor.url, monitor.key),
+        lambda action: False,
+        http=httpx.Client(transport=monitor.transport()),
+    )
+
+
+def legacy_monitor_api_intake(_: Path) -> IntakeHarness:
+    monitor = legacy_monitor()
+    source = legacy_monitor_api(monitor)
+    alert = ALERTS[SimLegacyMonitor]
+    source.fire(alert, "checkout", AT)
+    check = {"check": alert.check, "service": "checkout"}
+    resolved = check | {"state": "OK", "at": (AT + timedelta(minutes=5)).isoformat()}
+    monitor.call("POST", f"/api/checks/chk-{alert.check}/state", resolved)
+    return IntakeHarness(source, monitor.sent[0], monitor.sent[1])
+
+
+def legacy_monitor_api_actions(_: Path) -> ActionHarness:
+    source = legacy_monitor_api(legacy_monitor())
     return ActionHarness(source, source.ledger.applied)
 
 
@@ -626,11 +715,17 @@ AWS_IMPLEMENTATIONS: dict[str, list[Callable[[Path], Any]]] = {
     "tool_servers": [dynamo_tool_servers, demo_tool_servers, gateway_tool_servers],
     "scheduler": [eventbridge_scheduler],
     "notifier": [dynamo_inbox_notifier],
-    "intake": [dynamo_sim_alertmanager_intake, dynamo_sim_legacy_monitor_intake, cloudwatch_intake],
+    "intake": [
+        dynamo_sim_alertmanager_intake,
+        dynamo_sim_legacy_monitor_intake,
+        cloudwatch_intake,
+        legacy_monitor_api_intake,
+    ],
     "action_adapter": [
         dynamo_sim_alertmanager_actions,
         dynamo_sim_legacy_monitor_actions,
         cloudwatch_actions,
+        legacy_monitor_api_actions,
     ],
 }
 """The AWS implementation of each port, by the port's name in `IMPLEMENTATIONS`."""

@@ -4,8 +4,9 @@
 #   dist/lambda.zip   the API, jobs, action adapter and alarms Lambdas
 #   dist/agent.zip    the agent on AgentCore Runtime, which also holds fastembed and the
 #                     cross-encoder of the relevance step (#105), so the Lambdas stay small
-#   dist/demo.zip     the demo service and its traffic generator (#134): incimesh/demo alone,
-#                     which needs only the boto3 that the Lambda runtime has
+#   dist/demo.zip     the demo service, its traffic generator (#134) and the simulated legacy
+#                     monitor (#140): incimesh/demo alone, which needs only the boto3 that the
+#                     Lambda runtime has
 #
 # and dist/gateway.json, the AgentCore Gateway's targets and tools, and the Cedar policies (#138, #139).
 #
@@ -68,7 +69,7 @@ rm -rf "$build/agent/models/blobs" "$build/agent/models/.locks" "$build/agent/mo
 test -z "$(find "$build/agent" -type l)"
 
 mkdir -p "$build/demo"
-cp incimesh/demo/checkout.py incimesh/demo/traffic.py "$build/demo/"
+cp incimesh/demo/checkout.py incimesh/demo/traffic.py incimesh/demo/legacy_monitor.py "$build/demo/"
 uv run --quiet python infra/gateway_tools.py config/aws/sources.yaml > "$build/gateway.json"
 
 # Fixed timestamps, so an unchanged build gives the same zip and Terraform has nothing to update.

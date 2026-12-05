@@ -65,6 +65,10 @@ class DemoEnvironment(Model):
     traffic_role_arn: str
     """The role EventBridge Scheduler invokes the traffic generator with."""
     traffic_minutes: int = 30
+    legacy_monitor_url: str | None = None
+    """The simulated legacy monitor's function URL (#140)."""
+    legacy_monitor_key_parameter: str | None = None
+    """The SSM SecureString holding the monitor's API key."""
 
 
 @dataclass(frozen=True)

@@ -17,7 +17,14 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { action, dateTime, label } from "@/format";
-import { DECISIONS, decisions, diagnosis, paged, sources } from "@/incident";
+import {
+  DECISIONS,
+  decisions,
+  diagnosis,
+  linkable,
+  paged,
+  sources,
+} from "@/incident";
 
 export function IncidentPage() {
   const { id = "" } = useParams();
@@ -263,6 +270,16 @@ function SourcesCard({
               <p className="font-mono text-xs text-muted-foreground">
                 {alert.source_alert_id}
               </p>
+              {linkable(alert.url) && (
+                <a
+                  href={alert.url}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="text-xs underline underline-offset-2"
+                >
+                  Open in {alert.source}
+                </a>
+              )}
               <ul className="mt-1 space-y-1">
                 {results.map((result, index) => (
                   <li key={index}>

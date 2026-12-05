@@ -11,6 +11,7 @@ from types import SimpleNamespace
 from typing import Any, cast
 
 import boto3
+import httpx
 import pytest
 from fastapi.testclient import TestClient
 from mcp.server.mcpserver import MCPServer
@@ -38,6 +39,7 @@ from incimesh.core.models import (
 from incimesh.core.scenario import load_scenario
 from incimesh.demo import checkout, traffic
 from incimesh.sources.cloudwatch import CloudWatchSource
+from incimesh.sources.sim_legacy_monitor.remote import LegacyMonitorApi
 from tests.contract import aws as contract
 from tests.contract.aws import FakeS3Vectors
 from tests.contract.harness import WordEmbeddings, WordRelevance
@@ -316,9 +318,23 @@ def test_insufficient_data_is_not_an_alert():
 
 
 @pytest.fixture
-def aws_runtime(monkeypatch: pytest.MonkeyPatch, environment: DemoEnvironment) -> Iterator[Runtime]:
+def monitor() -> contract.LegacyMonitor:
+    return contract.legacy_monitor()
+
+
+@pytest.fixture
+def aws_runtime(
+    monkeypatch: pytest.MonkeyPatch, environment: DemoEnvironment, monitor: contract.LegacyMonitor
+) -> Iterator[Runtime]:
     """The AWS profile on the demo environment, as the demo-env stack sets it up, with its tools
-    through a fake Gateway in front of the tools Lambda's servers (#138)."""
+    through a fake Gateway in front of the tools Lambda's servers (#138), and the legacy monitor's
+    Lambda behind a stand-in for its function URL (#140)."""
+    environment = environment.model_copy(
+        update={
+            "legacy_monitor_url": monitor.url,
+            "legacy_monitor_key_parameter": monitor.environment["KEY_PARAMETER"],
+        }
+    )
     monkeypatch.setattr(composition, "hosted_embeddings", lambda config: WordEmbeddings())
     servers: dict[str, MCPServer[Any]] = {}  # the tools Lambda's, once the runtime is built
     catalog = load_sources(ROOT / "config" / "aws" / "sources.yaml")
@@ -353,6 +369,9 @@ def aws_runtime(monkeypatch: pytest.MonkeyPatch, environment: DemoEnvironment) -
         return use_action_approval(runtime.store, approval_id, incident_id, action, utc_now())
 
     servers.update(aws_entry.by_tool(tool_servers(runtime.simulator, check).values()))
+    legacy = runtime.sims["legacy-monitor"]
+    assert isinstance(legacy, LegacyMonitorApi)
+    legacy.http = httpx.Client(transport=monitor.transport())
     runtime.settings.save(Settings(roster=(RosterEntry(name="Ana", email="ana@example.com"),)))
     monkeypatch.setattr(aws_entry, "lambda_runtime", lambda: runtime)
     yield runtime
@@ -390,6 +409,50 @@ def test_a_launch_on_aws_goes_through_the_alarm(aws_runtime: Runtime):
     assert aws_runtime.simulator.live_version("checkout") == "v1.4.1"
     [result] = events(aws_runtime, incident.id, "action_result")
     assert result.data["succeeded"] is True
+
+
+def test_the_legacy_monitor_joins_the_incident_and_hears_back_on_aws(
+    aws_runtime: Runtime, monitor: contract.LegacyMonitor
+):
+    """The legacy monitor's alert fires from its own Lambda, joins the alarm's incident and links
+    to the check's page; closing the incident resolves the check, whose echo intake ignores."""
+    client = TestClient(create_app(aws_runtime, background=False))
+    client.post("/api/scenarios/bad-deploy-checkout/launch")
+    drain(aws_runtime)
+    notify("incimesh-checkout-error_rate")
+    [incident] = aws_runtime.store.list_incidents()
+
+    aws_runtime.run_job({"scenario": "bad-deploy-checkout", "alert": "1"})  # after its delay
+    [firing] = monitor.sent
+    intake = client.post("/api/intake/legacy-monitor", json=firing)
+
+    assert intake.status_code == 200, intake.text
+    joined = current(aws_runtime, incident.id)
+    legacy = next(ref for ref in joined.alerts if ref.source == "legacy-monitor")
+    assert str(legacy.url) == f"{monitor.url}/checks/chk-checkout-http-5xx"
+    drain(aws_runtime)
+    client.post(
+        f"/api/incidents/{incident.id}/decisions", json={"decision": "approve", "actor": "Ana"}
+    )
+    drain(aws_runtime)
+    client.post(
+        f"/api/incidents/{incident.id}/decisions", json={"decision": "resolve", "actor": "Ana"}
+    )
+    for action in aws_runtime.store.pending_actions():
+        aws_runtime.deliver(action)
+
+    results = [
+        (e.data["action"], e.data["status"])
+        for e in events(aws_runtime, incident.id, "alert_action_result")
+        if e.data["source"] == "legacy-monitor"
+    ]
+    assert ("resolve", "applied") in results
+    echo = monitor.sent[-1]
+    assert echo["state"] == "OK"
+    aws_runtime.receive_webhook("legacy-monitor", echo)
+    assert current(aws_runtime, incident.id).state not in ("open", "acknowledged", "mitigating")
+    [ignored] = events(aws_runtime, incident.id, "alert_echo")
+    assert ignored.data["source"] == "legacy-monitor"
 
 
 def test_no_launch_while_paused(aws_runtime: Runtime):

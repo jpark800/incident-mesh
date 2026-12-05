@@ -27,6 +27,18 @@ def schedule_name(key: str) -> str:
     return f"{readable}-{hashlib.sha256(key.encode()).hexdigest()[:8]}"
 
 
+DUE = "_due"
+"""Added to a schedule's message, so two schedules with the same job, due at different times, are
+not taken for duplicates by the jobs queue's content-based deduplication (#141)."""
+
+
+def job_from(body: str) -> dict[str, str]:
+    """The job a jobs-queue message carries, from `JobQueue` or a schedule."""
+    found: dict[str, str] = json.loads(body)
+    found.pop(DUE, None)
+    return found
+
+
 def at_expression(run_at: datetime) -> str:
     return f"at({run_at.astimezone(UTC):%Y-%m-%dT%H:%M:%S})"
 
@@ -47,7 +59,8 @@ class JobQueue:
 
 class EventBridgeScheduler:
     """One-time schedules in one group, each sending its job to the jobs queue when due, then
-    deleting itself."""
+    deleting itself. EventBridge Scheduler can't give a FIFO queue a deduplication ID, so the
+    jobs queue deduplicates by content (#141)."""
 
     def __init__(
         self, client: "EventBridgeSchedulerClient", group: str, queue_arn: str, role_arn: str
@@ -69,7 +82,7 @@ class EventBridgeScheduler:
             "Target": {
                 "Arn": self.queue_arn,
                 "RoleArn": self.role_arn,
-                "Input": json.dumps(dict(payload)),
+                "Input": json.dumps(dict(payload) | {DUE: run_at.astimezone(UTC).isoformat()}),
                 "SqsParameters": {"MessageGroupId": f"timer-{name}"},
             },
         }

@@ -27,6 +27,9 @@ test("shows the diagnosis, sources, people and timeline", async () => {
   const sources = screen.getByRole("list", { name: "Sources" });
   expect(within(sources).getByText("Acknowledge: applied")).toBeInTheDocument();
   expect(
+    within(sources).getByRole("link", { name: "Open in legacy-monitor" }),
+  ).toHaveAttribute("href", "https://legacy-monitor.example/checks/chk-1");
+  expect(
     screen.getByRole("link", { name: "on-call rotation" }),
   ).toHaveAttribute("href", "https://oncall.example.com/payments");
   expect(screen.getByText("Nobody on the roster")).toBeInTheDocument();
