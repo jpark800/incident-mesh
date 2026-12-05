@@ -16,6 +16,7 @@ import { authManager, useSession } from "./auth";
 import { Button } from "./components/ui/button";
 import { ArchitecturePage } from "./pages/architecture";
 import { EvalsPage } from "./pages/evals";
+import { HealthPage } from "./pages/health";
 import { InboxPage } from "./pages/inbox";
 import { IncidentPage } from "./pages/incident";
 import { IncidentsPage } from "./pages/incidents";
@@ -74,6 +75,7 @@ export function App() {
           <Route path="/evals" element={<EvalsPage />} />
           <Route path="/architecture" element={<ArchitecturePage />} />
           <Route path="/settings" element={<SettingsPage />} />
+          <Route path="/health" element={<HealthPage />} />
           <Route path="/auth/callback" element={<SignInCallback />} />
           <Route path="*" element={<p>There is no page here.</p>} />
         </Routes>
@@ -183,14 +185,15 @@ function Backend() {
       ? ["Backend healthy", "bg-sea-green text-midnight"]
       : ["Checking backend", "bg-secondary"];
   return (
-    <span
+    <Link
+      to="/health"
       role="status"
       title={
         health.data ? `Sources: ${health.data.sources.join(", ")}` : undefined
       }
-      className={`rounded-full px-3 py-0.5 font-medium ${style}`}
+      className={`rounded-full px-3 py-0.5 font-medium hover:underline ${style}`}
     >
       {text}
-    </span>
+    </Link>
   );
 }

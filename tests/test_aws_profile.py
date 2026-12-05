@@ -18,7 +18,12 @@ from fastapi.testclient import TestClient
 from moto import mock_aws
 from pydantic import SecretStr
 
-from incimesh.adapters.aws.jobs import EventBridgeScheduler, job_from, schedule_name
+from incimesh.adapters.aws.jobs import (
+    SCHEDULE_RETRIES,
+    EventBridgeScheduler,
+    job_from,
+    schedule_name,
+)
 from incimesh.adapters.aws.vectors import S3VectorsRetriever
 from incimesh.app import aws as aws_entry
 from incimesh.app import composition
@@ -33,6 +38,7 @@ from tests.contract.harness import WordEmbeddings, WordRelevance
 from tests.helpers import LOCAL_SOURCES, ROOT, current, events, local_runtime, simulator
 
 REGION = "us-east-2"
+TIMERS_DEAD = f"arn:aws:sqs:{REGION}:123456789012:incimesh-timers-dead"
 INTAKE = "https://intake.example/api/intake"
 
 
@@ -65,6 +71,7 @@ def resources() -> AwsResources:
         Attributes={"FifoQueue": "true", "ContentBasedDeduplication": "true"},  # as deployed (#141)
     )["QueueUrl"]
     arn = sqs.get_queue_attributes(QueueUrl=queue, AttributeNames=["QueueArn"])["Attributes"]
+    timers_dead = sqs.create_queue(QueueName="incimesh-timers-dead")["QueueUrl"]
     boto3.client("scheduler", region_name=REGION).create_schedule_group(Name="incimesh")
     return AwsResources(
         region=REGION,
@@ -78,6 +85,8 @@ def resources() -> AwsResources:
         jobs_queue_arn=arn["QueueArn"],
         schedule_group="incimesh",
         scheduler_role_arn="arn:aws:iam::123456789012:role/incimesh-scheduler",
+        timers_dead_letter_arn=TIMERS_DEAD,
+        dead_letter_queues=(timers_dead,),
         agent_runtime_arn="arn:aws:bedrock-agentcore:us-east-2:123456789012:runtime/incimesh",
         intake_url=INTAKE,
         key_provider="incimesh-openrouter",
@@ -212,6 +221,32 @@ def test_later_alerts_and_timers_are_scheduled_in_eventbridge(
     names = [s["Name"] for s in scheduler.list_schedules(GroupName="incimesh")["Schedules"]]
     assert any(name.startswith("scenario-bad-deploy-checkout-1") for name in names)
     assert any(name.startswith("escalation-inc-") for name in names)
+    assert any(name.startswith("watchdog-inc-") for name in names)  # the stuck-run sweeper (#144)
+
+
+def test_a_timer_scheduler_cant_send_goes_to_the_dead_letter_queue(
+    runtime: Runtime, monkeypatch: pytest.MonkeyPatch
+):
+    """Each schedule names the dead-letter queue and how long Scheduler keeps trying (#145)."""
+    client = TestClient(create_app(runtime, background=False))
+    intake_over(client, monkeypatch)
+    client.post("/api/scenarios/bad-deploy-checkout/launch")
+
+    scheduler = boto3.client("scheduler", region_name=REGION)
+    for summary in scheduler.list_schedules(GroupName="incimesh")["Schedules"]:
+        target = scheduler.get_schedule(Name=summary["Name"], GroupName="incimesh")["Target"]
+        assert target.get("DeadLetterConfig") == {"Arn": TIMERS_DEAD}
+        assert target.get("RetryPolicy") == SCHEDULE_RETRIES
+
+
+def test_the_health_page_reads_the_dead_letter_queues(runtime: Runtime):
+    client = TestClient(create_app(runtime, background=False))
+
+    [check] = [
+        c for c in client.get("/api/health/details").json()["checks"] if c["kind"] == "dead_letters"
+    ]
+
+    assert (check["status"], check["detail"]) == ("ok", "All 1 are empty.")
 
 
 def deliver_schedules(runtime: Runtime, prefix: str) -> None:

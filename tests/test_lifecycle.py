@@ -1,4 +1,5 @@
 import threading
+from collections.abc import Mapping
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
@@ -12,7 +13,7 @@ from incimesh.adapters.local.sqlite import (
     SqliteSettingsStore,
 )
 from incimesh.core.lifecycle import IncidentNotFound, InvalidTransition, Lifecycle
-from incimesh.core.models import Actor, AlertEvent, Owner, RosterEntry, Settings
+from incimesh.core.models import Actor, AlertEvent, Incident, Owner, RosterEntry, Settings
 from incimesh.core.ports import ConflictError
 
 START = datetime(2026, 11, 24, 14, 5, tzinfo=UTC)
@@ -71,7 +72,10 @@ class World:
 
     def tick(self) -> None:
         for payload in self.scheduler.run_due(self.clock()):
-            self.lifecycle.on_timer(payload)
+            if "watchdog" in payload:
+                self.lifecycle.on_watchdog(payload)
+            else:
+                self.lifecycle.on_timer(payload)
 
 
 @pytest.fixture
@@ -293,3 +297,87 @@ def test_with_nobody_on_the_roster_pages_still_reach_the_inbox(tmp_path: Path):
     world.tick()
 
     assert world.pages(incident.id) == [None, None]
+
+
+AGENT = Actor(type="agent", id="investigator")
+
+
+def stalled(tmp_path: Path) -> tuple[World, Incident, list[Mapping[str, str]]]:
+    """An incident whose investigation started, then its process stopped."""
+    jobs: list[Mapping[str, str]] = []
+    world = World(tmp_path, investigation_jobs=jobs.append)
+    incident = world.open()
+    world.lifecycle.record(
+        incident.id, "investigation_started", AGENT, investigation_status="running"
+    )
+    return world, incident, jobs
+
+
+def types(world: World, incident_id: str) -> list[str]:
+    return [event.type for event in world.store.events(incident_id)]
+
+
+def test_the_sweeper_sends_a_stalled_investigation_again_then_fails_it(tmp_path: Path):
+    world, incident, jobs = stalled(tmp_path)
+    investigate = {"job": "investigate", "incident_id": incident.id}
+    assert jobs == [investigate]
+
+    world.clock.advance(15)
+    world.tick()
+    assert jobs == [investigate] * 2
+    assert types(world, incident.id).count("investigation_resumed") == 1
+
+    world.clock.advance(15)
+    world.tick()
+    assert jobs == [investigate] * 3
+
+    world.clock.advance(15)
+    world.tick()
+    assert jobs == [investigate] * 3
+    assert status(world, incident.id) == "failed"
+    [failed] = [e for e in world.store.events(incident.id) if e.type == "investigation_failed"]
+    assert failed.data == {"error": "stopped without finishing: nothing new for 15 minutes"}
+    # Paging never waited for the investigation.
+    assert world.pages(incident.id)[:2] == ["Ana", "Ben"]
+
+
+def test_the_sweeper_leaves_a_run_alone_while_it_makes_progress(tmp_path: Path):
+    world, incident, jobs = stalled(tmp_path)
+
+    for _ in range(4):
+        world.clock.advance(10)
+        world.lifecycle.record(incident.id, "tool_called", AGENT, {"tool": "query_metrics"})
+        world.tick()
+
+    assert len(jobs) == 1
+    assert "investigation_resumed" not in types(world, incident.id)
+
+
+def test_the_sweeper_leaves_a_run_that_finished_or_awaits_a_decision(tmp_path: Path):
+    world, incident, jobs = stalled(tmp_path)
+    world.lifecycle.record(
+        incident.id, "diagnosis", AGENT, investigation_status="awaiting_decision"
+    )
+
+    world.clock.advance(60)
+    world.tick()
+
+    assert len(jobs) == 1
+    assert status(world, incident.id) == "awaiting_decision"
+
+
+def test_the_sweeper_starts_an_investigation_whose_job_was_lost(tmp_path: Path):
+    jobs: list[Mapping[str, str]] = []
+    world = World(tmp_path, investigation_jobs=jobs.append)
+    incident = world.open()
+
+    world.clock.advance(15)
+    world.tick()
+
+    assert jobs == [{"job": "investigate", "incident_id": incident.id}] * 2
+
+
+def status(world: World, incident_id: str) -> str | None:
+    found = world.store.get_incident(incident_id)
+    assert found is not None
+    return found.investigation_status

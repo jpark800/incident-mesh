@@ -35,7 +35,7 @@ from incimesh.adapters.aws.dynamodb import (
     Table,
 )
 from incimesh.adapters.aws.gateway import gateway, gateway_tools
-from incimesh.adapters.aws.jobs import EventBridgeScheduler, JobQueue
+from incimesh.adapters.aws.jobs import EventBridgeScheduler, JobQueue, SqsDeadLetters
 from incimesh.adapters.aws.s3 import S3BlobStore
 from incimesh.adapters.aws.sim import DynamoServiceStates, DynamoSimSystem
 from incimesh.adapters.aws.vectors import S3VectorsRetriever
@@ -93,6 +93,7 @@ from incimesh.core.models import (
 from incimesh.core.outbox import deliver, deliver_pending
 from incimesh.core.ports import (
     BlobStore,
+    DeadLetters,
     EventStore,
     LaunchQuota,
     Notifier,
@@ -205,6 +206,7 @@ class Runtime:
     runner: Runner
     clock: Callable[[], datetime]
     slack: SlackNotifier | None
+    dead_letters: DeadLetters | None
     receive_webhook: Webhook
     """Intake: a source's webhook payload, turned into alerts and received."""
     send_webhook: Webhook
@@ -282,7 +284,8 @@ class Runtime:
         return self.send_webhook(source.source_id, payload)
 
     def run_job(self, job: Job) -> None:
-        """Run a job: an investigation step, a Slack click, a scenario's later alert or a timer."""
+        """Run a job: an investigation step, a Slack click, a scenario's later alert, or a timer:
+        an escalation check or the stuck-run sweeper's check."""
         if "job" in job:
             self.runner.submit(job)
         elif "slack_action" in job:
@@ -301,6 +304,8 @@ class Runtime:
         elif "scenario" in job:
             scenario = load_scenario(self.config.scenarios_dir / f"{job['scenario']}.yaml")
             self.fire_alert(scenario, scenario.alerts[int(job["alert"])])
+        elif "watchdog" in job:
+            self.lifecycle.on_watchdog(job)
         else:
             self.lifecycle.on_timer(job)
 
@@ -368,6 +373,8 @@ class Parts:
     cloudwatch: "CloudWatchClient | None" = None
     legacy_monitor: Callable[[], Endpoint | None] | None = None
     """Where the legacy monitor's API is, on AWS, while the demo environment is up (#140)."""
+    dead_letters: DeadLetters | None = None
+    """The dead-letter queues, on AWS (#145). Locally a failed job is logged."""
     launch_later: bool = False
 
 
@@ -484,7 +491,11 @@ def aws_parts(config: Config, aws: AwsResources) -> Parts:
         settings=DynamoSettingsStore(table),
         quota=DynamoLaunchQuota(table),
         scheduler=EventBridgeScheduler(
-            schedules, aws.schedule_group, aws.jobs_queue_arn, aws.scheduler_role_arn
+            schedules,
+            aws.schedule_group,
+            aws.jobs_queue_arn,
+            aws.scheduler_role_arn,
+            aws.timers_dead_letter_arn,
         ),
         due=lambda _: [],
         investigation_jobs=investigation_job,
@@ -496,6 +507,9 @@ def aws_parts(config: Config, aws: AwsResources) -> Parts:
         services=services,
         cloudwatch=cloudwatch,
         legacy_monitor=None if environment is None else legacy_monitor(ssm, environment),
+        dead_letters=SqsDeadLetters(sqs, aws.dead_letter_queues)
+        if aws.dead_letter_queues
+        else None,
         launch_later=aws.demo_parameter is not None,
     )
 
@@ -531,6 +545,7 @@ def build(
         clock=clock,
         grouping_window=config.grouping_window,
         auto_close=config.auto_close,
+        stuck_after=config.stuck_after,
         investigation_jobs=parts.investigation_jobs,
     )
 
@@ -545,9 +560,15 @@ def build(
         if config.type == "cloudwatch":
             if parts.cloudwatch is None:
                 raise ValueError("a CloudWatch source needs the AWS profile")
-            prefix = str((config.model_extra or {}).get("alarm_prefix", ""))
+            extra = config.model_extra or {}
             return CloudWatchSource(
-                config.id, system, parts.cloudwatch, prefix, approve_silence, clock
+                config.id,
+                system,
+                parts.cloudwatch,
+                str(extra.get("alarm_prefix", "")),
+                approve_silence,
+                clock,
+                settle=timedelta(seconds=float(extra.get("settle_seconds", 0))),
             )
         if config.type == "sim_legacy_monitor_api":
             if parts.legacy_monitor is None:
@@ -603,6 +624,7 @@ def build(
         runner=Runner(investigator.handle, config.investigation_workers),
         clock=clock,
         slack=slack,
+        dead_letters=parts.dead_letters,
         receive_webhook=receive,
         send_webhook=send,
         enqueue=parts.enqueue,

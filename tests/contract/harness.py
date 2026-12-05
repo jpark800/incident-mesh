@@ -40,7 +40,14 @@ from incimesh.app.composition import service_tools
 from incimesh.app.config import load_sources
 from incimesh.core.approvals import use_action_approval
 from incimesh.core.models import ProposedAction
-from incimesh.core.ports import ActionAdapter, EventStore, IntakeAdapter, Notifier, Scheduler
+from incimesh.core.ports import (
+    ActionAdapter,
+    DeadLetters,
+    EventStore,
+    IntakeAdapter,
+    Notifier,
+    Scheduler,
+)
 from incimesh.core.scenario import ScenarioAlert, load_scenario
 from incimesh.sources.sim_alertmanager import SimAlertmanager
 from incimesh.sources.sim_legacy_monitor import SimLegacyMonitor
@@ -48,6 +55,15 @@ from incimesh.sources.sim_system import SIM_SCHEMA, SimSource, SqliteSimSystem
 
 AT = datetime(2026, 11, 24, 14, 5, tzinfo=UTC)
 ROOT = Path(__file__).resolve().parent.parent.parent
+
+
+@dataclass
+class DeadLettersHarness:
+    dead_letters: DeadLetters
+    queues: Sequence[str]
+    """The queues' names, as `depths` reports them."""
+    put: Callable[[str], None]
+    """Puts a message in the named queue, as a failed job's last try would."""
 
 
 @dataclass
@@ -223,6 +239,7 @@ IMPLEMENTATIONS: dict[str, list[Callable[[Path], Any]]] = {
     "event_store": [sqlite_event_store],
     "settings_store": [sqlite_settings_store],
     "launch_quota": [sqlite_launch_quota],
+    "dead_letters": [],  # locally a failed job is logged; there is no dead-letter queue
     "blob_store": [file_blob_store],
     "retriever": [bm25_retriever, embedding_retriever],
     "checkpointer": [sqlite_checkpointer],

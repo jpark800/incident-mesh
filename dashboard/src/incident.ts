@@ -157,6 +157,12 @@ export function describe(event: IncidentEvent): Step {
         detail: text(event, "reason"),
         tone: "agent",
       };
+    case "investigation_resumed":
+      return {
+        title: "Investigation sent again",
+        detail: `Nothing new for ${String(event.data.quiet_minutes)} minutes, so the sweeper restarted it from its last step.`,
+        tone: "system",
+      };
     case "investigation_failed":
       return {
         title: "Investigation failed",

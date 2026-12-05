@@ -8,6 +8,10 @@ sources:
     # The SNS topic the alarms notify, and how alarms are named: <prefix><service>-<metric>.
     topic: incimesh-alarms
     alarm_prefix: incimesh-
+    # How long a launch waits, with the alarm's actions off, before setting it to ALARM (#147):
+    # the demo service reads its scenario again after 5 s, and two of the alarms' 10 s periods
+    # then hold only the new scenario's data, with time to spare.
+    settle_seconds: 30
   - id: legacy-monitor
     type: sim_legacy_monitor_api
 

@@ -11,13 +11,17 @@ import hashlib
 import json
 import re
 import uuid
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
     from types_boto3_scheduler.client import EventBridgeSchedulerClient
-    from types_boto3_scheduler.type_defs import CreateScheduleInputTypeDef
+    from types_boto3_scheduler.type_defs import (
+        CreateScheduleInputTypeDef,
+        RetryPolicyTypeDef,
+        TargetTypeDef,
+    )
     from types_boto3_sqs.client import SQSClient
 
 
@@ -57,21 +61,62 @@ class JobQueue:
         )
 
 
+SCHEDULE_RETRIES: "RetryPolicyTypeDef" = {
+    "MaximumRetryAttempts": 20,
+    "MaximumEventAgeInSeconds": 3600,
+}
+"""How long Scheduler keeps trying to send a due job before it gives the job to the dead-letter
+queue (#145)."""
+
+
+class SqsDeadLetters:
+    """The dead-letter queues' depths. SQS counts are approximate and can lag by a minute."""
+
+    def __init__(self, client: "SQSClient", urls: Sequence[str]):
+        self.client = client
+        self.urls = tuple(urls)
+
+    def depths(self) -> dict[str, int]:
+        depths: dict[str, int] = {}
+        for url in self.urls:
+            attributes = self.client.get_queue_attributes(
+                QueueUrl=url, AttributeNames=["ApproximateNumberOfMessages"]
+            )["Attributes"]
+            depths[url.rsplit("/", 1)[-1]] = int(attributes["ApproximateNumberOfMessages"])
+        return depths
+
+
 class EventBridgeScheduler:
     """One-time schedules in one group, each sending its job to the jobs queue when due, then
     deleting itself. EventBridge Scheduler can't give a FIFO queue a deduplication ID, so the
-    jobs queue deduplicates by content (#141)."""
+    jobs queue deduplicates by content (#141). A job Scheduler can't send goes to the dead-letter
+    queue, which must be a standard queue (checked 2026-12-04)."""
 
     def __init__(
-        self, client: "EventBridgeSchedulerClient", group: str, queue_arn: str, role_arn: str
+        self,
+        client: "EventBridgeSchedulerClient",
+        group: str,
+        queue_arn: str,
+        role_arn: str,
+        dead_letter_arn: str | None = None,
     ):
         self.client = client
         self.group = group
         self.queue_arn = queue_arn
         self.role_arn = role_arn
+        self.dead_letter_arn = dead_letter_arn
 
     def schedule(self, key: str, run_at: datetime, payload: Mapping[str, str]) -> None:
         name = schedule_name(key)
+        target: TargetTypeDef = {
+            "Arn": self.queue_arn,
+            "RoleArn": self.role_arn,
+            "Input": json.dumps(dict(payload) | {DUE: run_at.astimezone(UTC).isoformat()}),
+            "SqsParameters": {"MessageGroupId": f"timer-{name}"},
+        }
+        if self.dead_letter_arn is not None:
+            target["RetryPolicy"] = SCHEDULE_RETRIES
+            target["DeadLetterConfig"] = {"Arn": self.dead_letter_arn}
         request: CreateScheduleInputTypeDef = {
             "Name": name,
             "GroupName": self.group,
@@ -79,12 +124,7 @@ class EventBridgeScheduler:
             "ScheduleExpressionTimezone": "UTC",
             "FlexibleTimeWindow": {"Mode": "OFF"},
             "ActionAfterCompletion": "DELETE",
-            "Target": {
-                "Arn": self.queue_arn,
-                "RoleArn": self.role_arn,
-                "Input": json.dumps(dict(payload) | {DUE: run_at.astimezone(UTC).isoformat()}),
-                "SqsParameters": {"MessageGroupId": f"timer-{name}"},
-            },
+            "Target": target,
         }
         try:
             self.client.create_schedule(**request)

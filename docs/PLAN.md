@@ -171,7 +171,7 @@ The same core on AWS, passing the same contract tests.
 - [x] Dashboard on S3 and CloudFront: public replays, eval results and architecture; login for launches, on-call actions and settings.
 - [ ] Google sign-in in the Cognito user pool, beside the email codes (#119). It needs a Google OAuth client ID and secret in `.env`.
 - [x] Cost controls: per-user and global daily scenario limits, and `make pause`, `make down` and `make nuke`.
-- [ ] Reliability: idempotent intake, dead-letter queues with an alarm, the stuck-run sweeper and the health page.
+- [x] Reliability: idempotent intake, dead-letter queues with an alarm, the stuck-run sweeper and the health page.
 - [ ] Phase 6 notebook, like the phase 5 one (#133): deploy what's built locally to AWS with the Make targets, verify each piece on AWS, including the demo moments, then tear everything down. Have the stacks own the log groups AWS now creates outside Terraform, such as the agent runtime's, so the teardown removes them.
 
 **Success criteria:**

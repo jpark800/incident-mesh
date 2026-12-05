@@ -373,3 +373,35 @@ output "slack_secrets_version" {
 output "ssm_prefix" {
   value = var.ssm_prefix
 }
+
+# Where IncidentMesh's own alarms go, by email to the operator (#145). It lives here so the email
+# subscription, which needs confirming once, survives `make down`. The alarms themselves are in
+# demo-env, so `make pause` removes them.
+
+resource "aws_sns_topic" "ops" {
+  name = "incimesh-ops"
+}
+
+resource "aws_sns_topic_policy" "ops" {
+  arn = aws_sns_topic.ops.arn
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [{
+      Effect    = "Allow"
+      Action    = "sns:Publish"
+      Principal = { Service = "cloudwatch.amazonaws.com" }
+      Resource  = aws_sns_topic.ops.arn
+      Condition = { StringEquals = { "aws:SourceAccount" = data.aws_caller_identity.me.account_id } }
+    }]
+  })
+}
+
+resource "aws_sns_topic_subscription" "ops_email" {
+  topic_arn = aws_sns_topic.ops.arn
+  protocol  = "email"
+  endpoint  = var.email
+}
+
+output "ops_topic_arn" {
+  value = aws_sns_topic.ops.arn
+}

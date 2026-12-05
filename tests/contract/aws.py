@@ -48,7 +48,7 @@ from incimesh.adapters.aws.dynamodb import (
     Table,
 )
 from incimesh.adapters.aws.gateway import SEPARATOR
-from incimesh.adapters.aws.jobs import EventBridgeScheduler, job_from
+from incimesh.adapters.aws.jobs import EventBridgeScheduler, SqsDeadLetters, job_from
 from incimesh.adapters.aws.s3 import S3BlobStore
 from incimesh.adapters.aws.sim import DynamoServiceStates, DynamoSimSystem
 from incimesh.adapters.aws.vectors import DOCUMENT, S3VectorsRetriever
@@ -76,6 +76,7 @@ from tests.contract.harness import (
     AT,
     ActionHarness,
     CheckpointerHarness,
+    DeadLettersHarness,
     IntakeHarness,
     NotifierHarness,
     SchedulerHarness,
@@ -209,6 +210,25 @@ def scheduler_role() -> str:
     return arn
 
 
+def sqs_dead_letters(_: Path) -> DeadLettersHarness:
+    """A FIFO queue and a standard one, as deployed: the jobs queue's, and the timers', alarm
+    notifications' and actions' (#145)."""
+    sqs = client("sqs")
+    jobs = sqs.create_queue(QueueName=f"{name('dead')}.fifo", Attributes={"FifoQueue": "true"})
+    timers = sqs.create_queue(QueueName=name("dead"))
+    urls = [jobs["QueueUrl"], timers["QueueUrl"]]
+    CREATED.queues.extend(urls)
+    by_name = {url.rsplit("/", 1)[-1]: url for url in urls}
+
+    def put(queue: str) -> None:
+        fifo = {"MessageGroupId": "dead", "MessageDeduplicationId": uuid.uuid4().hex}
+        sqs.send_message(
+            QueueUrl=by_name[queue], MessageBody="{}", **(fifo if queue.endswith(".fifo") else {})
+        )
+
+    return DeadLettersHarness(SqsDeadLetters(sqs, urls), list(by_name), put)
+
+
 def eventbridge_scheduler(_: Path) -> SchedulerHarness:
     group = name("group")
     scheduler = client("scheduler")
@@ -223,7 +243,12 @@ def eventbridge_scheduler(_: Path) -> SchedulerHarness:
     arn = sqs.get_queue_attributes(QueueUrl=queue, AttributeNames=["QueueArn"])["Attributes"][
         "QueueArn"
     ]
-    adapter = EventBridgeScheduler(scheduler, group, arn, scheduler_role())
+    dead = sqs.create_queue(QueueName=name("dead"))["QueueUrl"]  # standard, as deployed (#145)
+    CREATED.queues.append(dead)
+    dead_arn = sqs.get_queue_attributes(QueueUrl=dead, AttributeNames=["QueueArn"])["Attributes"][
+        "QueueArn"
+    ]
+    adapter = EventBridgeScheduler(scheduler, group, arn, scheduler_role(), dead_arn)
 
     def run_due(now: datetime) -> list[dict[str, str]]:
         """Stands in for EventBridge Scheduler's clock: runs the schedules due at `now`."""
@@ -719,6 +744,7 @@ AWS_IMPLEMENTATIONS: dict[str, list[Callable[[Path], Any]]] = {
     "event_store": [dynamo_event_store],
     "settings_store": [dynamo_settings_store],
     "launch_quota": [dynamo_launch_quota],
+    "dead_letters": [sqs_dead_letters],
     "blob_store": [s3_blob_store],
     "retriever": [s3_vectors_retriever],
     "checkpointer": [dynamo_checkpointer],

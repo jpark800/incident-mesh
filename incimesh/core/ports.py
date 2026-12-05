@@ -95,6 +95,14 @@ class SettingsStore(Protocol):
 LaunchLimit = Literal["person", "total"]
 
 
+class DeadLetters(Protocol):
+    """Where jobs, alarm notifications and actions go after their last try (#145)."""
+
+    def depths(self) -> dict[str, int]:
+        """How many messages each dead-letter queue holds, by queue name."""
+        ...
+
+
 class LaunchQuota(Protocol):
     """Scenario launches counted per person and day, for the daily limits (#143)."""
 

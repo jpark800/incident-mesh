@@ -64,6 +64,14 @@ locals {
     INCIMESH_SECRETS_VERSION = local.data.slack_secrets_version
     # ID tokens from the admin client, as the deploy check signs in, or the browser's (#142).
     INCIMESH_OIDC_CLIENT_ID = "${local.data.client_id},${aws_cognito_user_pool_client.web.id}"
+    # The health page shows how many messages each holds (#145).
+    INCIMESH_AWS_DEAD_LETTER_QUEUES = join(",", [for queue in local.dead_letter_queues : queue.url])
+  })
+  # Every dead-letter queue: the agent stack's, for jobs and timers, and this stack's, for actions
+  # and alarm notifications (#145).
+  dead_letter_queues = merge(local.agent.dead_letter_queues, {
+    for queue in [aws_sqs_queue.actions_dead, aws_sqs_queue.alarms_dead] :
+    queue.name => { url = queue.url, arn = queue.arn }
   })
 }
 
@@ -104,7 +112,16 @@ resource "aws_iam_role_policy" "lambdas" {
         Action   = ["bedrock-agentcore:InvokeAgentRuntime", "bedrock-agentcore:InvokeAgentRuntimeForUser"]
         Resource = [local.agent.runtime_arn, "${local.agent.runtime_arn}/*"]
       },
-      { Effect = "Allow", Action = "sqs:SendMessage", Resource = aws_sqs_queue.actions_dead.arn },
+      {
+        Effect   = "Allow"
+        Action   = "sqs:SendMessage"
+        Resource = [aws_sqs_queue.actions_dead.arn, aws_sqs_queue.alarms_dead.arn]
+      },
+      {
+        Effect   = "Allow"
+        Action   = "sqs:GetQueueAttributes"
+        Resource = [for queue in local.dead_letter_queues : queue.arn]
+      },
     ]
   })
 }
@@ -215,6 +232,42 @@ resource "aws_sns_topic_subscription" "alarms" {
   topic_arn = local.agent.alarms_topic_arn
   protocol  = "lambda"
   endpoint  = aws_lambda_function.all["alarms"].arn
+  redrive_policy = jsonencode({
+    deadLetterTargetArn = aws_sqs_queue.alarms_dead.arn
+  })
+}
+
+# Alarm notifications that never became alerts (#145). SNS sends here what it couldn't hand to the
+# alarms Lambda, and Lambda what failed on every try. The queue must be standard, in the topic's
+# account and region (checked 2026-12-04).
+
+resource "aws_sqs_queue" "alarms_dead" {
+  name                      = "incimesh-alarms-dead"
+  message_retention_seconds = 1209600
+}
+
+resource "aws_sqs_queue_policy" "alarms_dead" {
+  queue_url = aws_sqs_queue.alarms_dead.id
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [{
+      Effect    = "Allow"
+      Action    = "sqs:SendMessage"
+      Principal = { Service = "sns.amazonaws.com" }
+      Resource  = aws_sqs_queue.alarms_dead.arn
+      Condition = { ArnEquals = { "aws:SourceArn" = local.agent.alarms_topic_arn } }
+    }]
+  })
+}
+
+resource "aws_lambda_function_event_invoke_config" "alarms" {
+  function_name          = aws_lambda_function.all["alarms"].function_name
+  maximum_retry_attempts = 2
+  destination_config {
+    on_failure {
+      destination = aws_sqs_queue.alarms_dead.arn
+    }
+  }
 }
 
 resource "aws_lambda_permission" "alarms" {
@@ -353,6 +406,11 @@ resource "aws_lambda_permission" "actions" {
   function_name = aws_lambda_function.all["actions"].function_name
   principal     = "events.amazonaws.com"
   source_arn    = aws_cloudwatch_event_rule.source[each.key].arn
+}
+
+output "dead_letter_queues" {
+  description = "Every dead-letter queue, by name: URL and ARN (#145)."
+  value       = local.dead_letter_queues
 }
 
 output "api_url" {

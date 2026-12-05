@@ -171,7 +171,14 @@ resource "aws_sqs_queue" "jobs" {
   })
 }
 
-# Timers and later scenario alerts: one-time schedules that send a job to the queue.
+# Timers and later scenario alerts: one-time schedules that send a job to the queue. A due job
+# Scheduler couldn't send goes to a dead-letter queue, which must be a standard queue (checked
+# 2026-12-04) (#145).
+
+resource "aws_sqs_queue" "timers_dead" {
+  name                      = "incimesh-timers-dead"
+  message_retention_seconds = 1209600
+}
 
 resource "aws_scheduler_schedule_group" "jobs" {
   name = "incimesh"
@@ -193,8 +200,12 @@ resource "aws_iam_role" "scheduler" {
 resource "aws_iam_role_policy" "scheduler" {
   role = aws_iam_role.scheduler.id
   policy = jsonencode({
-    Version   = "2012-10-17"
-    Statement = [{ Effect = "Allow", Action = "sqs:SendMessage", Resource = aws_sqs_queue.jobs.arn }]
+    Version = "2012-10-17"
+    Statement = [{
+      Effect   = "Allow"
+      Action   = "sqs:SendMessage"
+      Resource = [aws_sqs_queue.jobs.arn, aws_sqs_queue.timers_dead.arn]
+    }]
   })
 }
 
@@ -362,26 +373,27 @@ locals {
     INCIMESH_AWS_GATEWAY_URL = aws_bedrockagentcore_gateway.tools.gateway_url
   })
   base_environment = merge(var.settings, {
-    INCIMESH_PROFILE                = "aws"
-    INCIMESH_SOURCES                = "config/aws/sources.yaml"
-    INCIMESH_SCENARIOS              = "scenarios"
-    INCIMESH_AUTH                   = "oidc"
-    INCIMESH_OIDC_ISSUER            = local.data.oidc_issuer
-    INCIMESH_OIDC_CLIENT_ID         = local.data.client_id
-    INCIMESH_AWS_REGION             = var.region
-    INCIMESH_AWS_TABLE              = local.data.table
-    INCIMESH_AWS_SIM_TABLE          = local.data.sim_table
-    INCIMESH_AWS_CHECKPOINT_TABLE   = local.data.checkpoint_table
-    INCIMESH_AWS_BUCKET             = local.data.bucket
-    INCIMESH_AWS_VECTOR_BUCKET      = local.data.vector_bucket
-    INCIMESH_AWS_VECTOR_INDEX       = local.data.vector_index
-    INCIMESH_AWS_JOBS_QUEUE_URL     = aws_sqs_queue.jobs.url
-    INCIMESH_AWS_JOBS_QUEUE_ARN     = aws_sqs_queue.jobs.arn
-    INCIMESH_AWS_SCHEDULE_GROUP     = aws_scheduler_schedule_group.jobs.name
-    INCIMESH_AWS_SCHEDULER_ROLE_ARN = aws_iam_role.scheduler.arn
-    INCIMESH_AWS_KEY_PROVIDER       = aws_bedrockagentcore_api_key_credential_provider.openrouter.name
-    INCIMESH_AWS_SSM_PREFIX         = local.data.ssm_prefix
-    INCIMESH_AWS_DEMO_PARAMETER     = local.demo.parameter
+    INCIMESH_PROFILE                    = "aws"
+    INCIMESH_SOURCES                    = "config/aws/sources.yaml"
+    INCIMESH_SCENARIOS                  = "scenarios"
+    INCIMESH_AUTH                       = "oidc"
+    INCIMESH_OIDC_ISSUER                = local.data.oidc_issuer
+    INCIMESH_OIDC_CLIENT_ID             = local.data.client_id
+    INCIMESH_AWS_REGION                 = var.region
+    INCIMESH_AWS_TABLE                  = local.data.table
+    INCIMESH_AWS_SIM_TABLE              = local.data.sim_table
+    INCIMESH_AWS_CHECKPOINT_TABLE       = local.data.checkpoint_table
+    INCIMESH_AWS_BUCKET                 = local.data.bucket
+    INCIMESH_AWS_VECTOR_BUCKET          = local.data.vector_bucket
+    INCIMESH_AWS_VECTOR_INDEX           = local.data.vector_index
+    INCIMESH_AWS_JOBS_QUEUE_URL         = aws_sqs_queue.jobs.url
+    INCIMESH_AWS_JOBS_QUEUE_ARN         = aws_sqs_queue.jobs.arn
+    INCIMESH_AWS_SCHEDULE_GROUP         = aws_scheduler_schedule_group.jobs.name
+    INCIMESH_AWS_SCHEDULER_ROLE_ARN     = aws_iam_role.scheduler.arn
+    INCIMESH_AWS_TIMERS_DEAD_LETTER_ARN = aws_sqs_queue.timers_dead.arn
+    INCIMESH_AWS_KEY_PROVIDER           = aws_bedrockagentcore_api_key_credential_provider.openrouter.name
+    INCIMESH_AWS_SSM_PREFIX             = local.data.ssm_prefix
+    INCIMESH_AWS_DEMO_PARAMETER         = local.demo.parameter
     # The tools read one-minute averages: the latest is all after the fix after 130 s (#137).
     INCIMESH_VERIFY_DELAY = "130"
     # The cost controls' daily launch limits (#143).
@@ -625,6 +637,13 @@ output "jobs_queue_arn" {
 }
 output "jobs_dead_queue_arn" {
   value = aws_sqs_queue.jobs_dead.arn
+}
+output "dead_letter_queues" {
+  description = "The agent stack's dead-letter queues, by name: URL and ARN (#145)."
+  value = {
+    for queue in [aws_sqs_queue.jobs_dead, aws_sqs_queue.timers_dead] :
+    queue.name => { url = queue.url, arn = queue.arn }
+  }
 }
 output "alarms_topic_arn" {
   value = aws_sns_topic.alarms.arn

@@ -35,7 +35,8 @@ Used by both reference implementations.
 | Workflow checkpoints | SQLite (`langgraph-checkpoint-sqlite`) | DynamoDB via `DynamoDBSaver` (`langgraph-checkpoint-aws`), S3 offload for large checkpoints (#17) |
 | Event log, approvals, outbox, settings | SQLite | DynamoDB |
 | Large tool outputs | Local filesystem | S3 |
-| Escalation timers and investigation jobs | Jobs in SQLite, run by the server's worker loop; investigations on a thread pool (#80, #85) | An SQS FIFO queue, one message group per incident, read by a jobs Lambda that sends investigations to the agent; EventBridge Scheduler one-time schedules send timers to the queue (#124) |
+| Escalation timers and investigation jobs | Jobs in SQLite, run by the server's worker loop; investigations on a thread pool (#80, #85) | An SQS FIFO queue, one message group per incident, read by a jobs Lambda that sends investigations to the agent; EventBridge Scheduler one-time schedules send timers to the queue, such as escalation checks and the stuck-run sweeper's checks (#124, #144), with a dead-letter queue of their own (#145) |
+| Operator alerts | — | One CloudWatch alarm over the dead-letter queues, emailing the operator through an SNS topic (#145) |
 | `AlertAction` delivery | In-process worker reading the outbox | DynamoDB Streams → EventBridge Pipe → event bus → per-source rules, with dead-letter queues |
 | Slack connection | Socket Mode, through `slack_sdk`'s `SocketModeClient` (#107) | HTTP interactivity through API Gateway, with a second Slack app (#132) |
 | Secrets | `.env` file, kept out of git; `.env.example` lists the keys | SSM Parameter Store for Slack's secrets and the intake webhook's token; AgentCore Identity for the OpenRouter key, which the agent and the Lambdas each read with their own workload identity (#120, #123) |

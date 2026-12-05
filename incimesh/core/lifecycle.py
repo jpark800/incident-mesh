@@ -46,6 +46,35 @@ def escalation_key(incident_id: str) -> str:
     return f"escalation:{incident_id}"
 
 
+def watchdog_key(incident_id: str) -> str:
+    return f"watchdog:{incident_id}"
+
+
+WATCHDOG_RESUMES = 2
+"""How many times the stuck-run sweeper sends a stalled investigation's job again before it
+marks the investigation failed (#144)."""
+RUN_EVENTS = frozenset(
+    {
+        "investigation_started",
+        "investigation_resumed",
+        "tool_called",
+        "tool_call_rejected",
+        "diagnosis",
+        "proposal_rejected",
+        "approved",
+        "action_started",
+        "action_result",
+        "verified",
+    }
+)
+"""The events that show an investigation making progress. Pages and source updates don't."""
+
+
+def last_progress(incident: Incident, events: Sequence[IncidentEvent]) -> datetime:
+    """When the investigation last made progress: its latest run event, or else the opening."""
+    return max((e.at for e in events if e.type in RUN_EVENTS), default=incident.opened_at)
+
+
 def retry[T](change: Callable[[], T], attempts: int = 3) -> T:
     """Run a system-driven change again, re-reading the incident, if a concurrent change won."""
     for _ in range(attempts - 1):
@@ -80,6 +109,9 @@ class Lifecycle:
     auto_close: bool = False
     investigation_jobs: Callable[[Mapping[str, str]], None] | None = None
     """Where requests for investigation jobs go: start, resume after an approval, closed."""
+    stuck_after: timedelta = timedelta(minutes=15)
+    """How long a running investigation may go without a new event before the stuck-run sweeper
+    sends its job again (#144)."""
     _intake: threading.Lock = field(default_factory=threading.Lock, init=False, repr=False)
 
     def receive(self, alert: AlertEvent) -> Incident | None:
@@ -114,6 +146,39 @@ class Lifecycle:
                 self._escalate(incident, SYSTEM)
 
         retry(check)
+
+    def on_watchdog(self, payload: Mapping[str, str]) -> None:
+        """The stuck-run sweeper's check of one investigation (#144). A run still making
+        progress is checked again later. One with no new run event for `stuck_after`, as when its
+        process stopped, or one that never started, as when its job was lost, gets its job again,
+        which carries on from the checkpoint; after `WATCHDOG_RESUMES` tries it is marked failed.
+        People are paged either way."""
+        incident_id = payload["incident_id"]
+        resumes = int(payload.get("resumes", "0"))
+        incident = self.store.get_incident(incident_id)
+        if incident is None:
+            return
+        never_started = incident.investigation_status is None and incident.state in ACTIVE_STATES
+        if incident.investigation_status != "running" and not never_started:
+            return
+        last = last_progress(incident, self.store.events(incident_id))
+        if self.clock() - last < self.stuck_after:
+            self._arm_watchdog(incident_id, last + self.stuck_after, resumes)
+            return
+        quiet = int((self.clock() - last).total_seconds() // 60)
+        if resumes < WATCHDOG_RESUMES:
+            self.record(incident_id, "investigation_resumed", SYSTEM, {"quiet_minutes": quiet})
+            if self.investigation_jobs is not None:
+                self.investigation_jobs({"job": "investigate", "incident_id": incident_id})
+            self._arm_watchdog(incident_id, self.clock() + self.stuck_after, resumes + 1)
+            return
+        self.record(
+            incident_id,
+            "investigation_failed",
+            SYSTEM,
+            {"error": f"stopped without finishing: nothing new for {quiet} minutes"},
+            investigation_status="failed",
+        )
 
     def resolve(self, incident_id: str, actor: Actor) -> Incident:
         """Mark the incident resolved and close it, emitting resolve for every grouped alert."""
@@ -267,6 +332,15 @@ class Lifecycle:
     def _job(self, job: str, incident_id: str, **details: str) -> None:
         if self.investigation_jobs is not None:
             self.investigation_jobs({"job": job, "incident_id": incident_id, **details})
+            if job in ("investigate", "resume"):
+                self._arm_watchdog(incident_id, self.clock() + self.stuck_after, 0)
+
+    def _arm_watchdog(self, incident_id: str, at: datetime, resumes: int) -> None:
+        self.scheduler.schedule(
+            watchdog_key(incident_id),
+            at,
+            {"watchdog": "investigation", "incident_id": incident_id, "resumes": str(resumes)},
+        )
 
     def _schedule_check(self, incident: Incident) -> None:
         timeout = self.settings.load().escalation_timeout

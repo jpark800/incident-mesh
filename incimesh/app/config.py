@@ -6,7 +6,7 @@ from pathlib import Path
 from typing import Literal, Self
 
 import yaml
-from pydantic import ConfigDict, Field, SecretStr, model_validator
+from pydantic import ConfigDict, Field, SecretStr, field_validator, model_validator
 
 from incimesh.core.models import Model, Owner
 
@@ -87,6 +87,16 @@ class AwsResources(Model):
     gateway_url: str | None = None
     """The AgentCore Gateway's MCP endpoint (#138). With it, the agent's telemetry and action tools
     go through the Gateway; without it, they run in the process, as in phase 5."""
+    timers_dead_letter_arn: str | None = None
+    """Where EventBridge Scheduler puts a due job it couldn't send to the jobs queue (#145)."""
+    dead_letter_queues: tuple[str, ...] = ()
+    """The dead-letter queues' URLs, comma-separated in the environment. The health page shows how
+    many messages each holds (#145)."""
+
+    @field_validator("dead_letter_queues", mode="before")
+    @classmethod
+    def _split(cls, value: object) -> object:
+        return tuple(url for url in value.split(",") if url) if isinstance(value, str) else value
 
     @classmethod
     def from_env(cls, env: Mapping[str, str]) -> Self:
@@ -134,6 +144,9 @@ class Config(Model):
     two minutes have passed (#137)."""
     auto_close: bool = False
     """Close an incident on its own once every grouped alert has recovered."""
+    stuck_after: timedelta = timedelta(minutes=15)
+    """How long a running investigation may go without a new step before the stuck-run sweeper
+    sends its job again (#144). From the environment, in seconds."""
     slack_bot_token: SecretStr | None = None
     slack_app_token: SecretStr | None = None
     """For Socket Mode, which receives button clicks."""
@@ -184,6 +197,9 @@ class Config(Model):
             "oidc_client_id": env.get("INCIMESH_OIDC_CLIENT_ID"),
             "launches_per_person": env.get("INCIMESH_LAUNCHES_PER_PERSON"),
             "launches_per_day": env.get("INCIMESH_LAUNCHES_PER_DAY"),
+            "stuck_after": float(env["INCIMESH_STUCK_AFTER"])
+            if "INCIMESH_STUCK_AFTER" in env
+            else None,
             "aws": AwsResources.from_env(env) if env.get("INCIMESH_PROFILE") == "aws" else None,
         }
         return cls.model_validate({k: v for k, v in values.items() if v is not None})

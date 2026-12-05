@@ -7,7 +7,7 @@ import socket
 import subprocess
 import sys
 import time
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterator, Mapping
 from contextlib import contextmanager
 from pathlib import Path
 
@@ -17,6 +17,7 @@ from incimesh.core.models import utc_now
 from tests.helpers import (
     LOCAL_SOURCES,
     ROOT,
+    Clock,
     current,
     events,
     fire,
@@ -96,3 +97,28 @@ def test_killing_the_server_at_await_decision_then_approving_resumes_it(tmp_path
     assert types(runtime, incident.id).count("investigation_started") == 1
     assert len(events(runtime, incident.id, "tool_called")) == 5
     assert simulator(runtime).state("checkout").live_version == "v1.4.1"
+
+
+def test_the_sweeper_runs_an_investigation_whose_job_was_lost(tmp_path: Path):
+    clock = Clock()
+    runtime = local_runtime(tmp_path, clock=clock)
+    send = runtime.lifecycle.investigation_jobs
+    assert send is not None
+    lost: list[Mapping[str, str]] = []
+
+    def lose_the_first(job: Mapping[str, str]) -> None:
+        if not lost:
+            lost.append(job)
+        else:
+            send(job)
+
+    runtime.lifecycle.investigation_jobs = lose_the_first
+    incident = fire(runtime, "bad-deploy-checkout")
+    assert current(runtime, incident.id).investigation_status is None
+
+    clock.advance(15)
+    runtime.tick()  # the sweeper's check, which queues the job
+    runtime.tick()  # the job
+
+    assert "investigation_resumed" in types(runtime, incident.id)
+    assert current(runtime, incident.id).investigation_status == "awaiting_decision"

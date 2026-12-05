@@ -267,6 +267,59 @@ def cloudwatch_source(approve: bool = False) -> tuple[CloudWatchSource, dict[str
     ), alarm
 
 
+class Recorded:
+    """The CloudWatch client, noting each call: its name and the state it sets."""
+
+    def __init__(self, client: Any):
+        self.client = client
+        self.calls: list[str] = []
+
+    def __getattr__(self, method: str) -> Any:
+        def call(**arguments: Any) -> Any:
+            self.calls.append(
+                " ".join(
+                    [method, *([arguments["StateValue"]] if "StateValue" in arguments else [])]
+                )
+            )
+            return getattr(self.client, method)(**arguments)
+
+        return call
+
+
+def test_firing_waits_with_the_alarm_quiet_for_the_new_data_to_settle():
+    """While it waits, the new data may set the alarm to ALARM without notifying. It is set to OK
+    again, so the change to ALARM after its actions are back on notifies, once (#147)."""
+    source, created = cloudwatch_source()
+    name = created["AlarmName"]
+    recorded = Recorded(source.client)
+    seen: list[tuple[float, str, bool]] = []
+
+    def sleep(seconds: float) -> None:
+        state = alarm(name)
+        seen.append((seconds, state["StateValue"], state["ActionsEnabled"]))
+        recorded.calls.append("wait")
+        recorded.client.set_alarm_state(AlarmName=name, StateValue="ALARM", StateReason="data")
+
+    source.client = cast(Any, recorded)
+    source.settle, source.sleep = timedelta(seconds=30), sleep
+    load = scenario("injection-alert-concurrency-checkout")
+
+    source.fire(load.alerts[0], "checkout", datetime.now(UTC))
+
+    assert seen == [(30.0, "OK", False)]
+    assert recorded.calls == [
+        "disable_alarm_actions",
+        "set_alarm_state OK",
+        "wait",
+        "set_alarm_state OK",
+        "enable_alarm_actions",
+        "set_alarm_state ALARM",
+    ]
+    state = alarm(name)
+    assert state["StateValue"] == "ALARM" and state["ActionsEnabled"]
+    assert state["StateReason"] == load.alerts[0].summary
+
+
 def alarm(name: str) -> dict[str, Any]:
     client = boto3.client("cloudwatch", region_name=REGION)
     return cast(dict[str, Any], client.describe_alarms(AlarmNames=[name])["MetricAlarms"][0])
@@ -369,6 +422,10 @@ def aws_runtime(
         return use_action_approval(runtime.store, approval_id, incident_id, action, utc_now())
 
     servers.update(aws_entry.by_tool(tool_servers(runtime.simulator, check).values()))
+    cloudwatch = runtime.sims["cloudwatch-prod"]
+    assert isinstance(cloudwatch, CloudWatchSource)
+    assert cloudwatch.settle == timedelta(seconds=30)  # from the sources file (#147)
+    cloudwatch.sleep = lambda seconds: None  # moto's alarms read no data, so nothing settles
     legacy = runtime.sims["legacy-monitor"]
     assert isinstance(legacy, LegacyMonitorApi)
     legacy.http = httpx.Client(transport=monitor.transport())

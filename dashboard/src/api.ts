@@ -6,6 +6,22 @@ export interface Health {
   sources: string[];
 }
 
+/** One line of the health page (#146). */
+export interface HealthCheck {
+  kind: "demo" | "intake" | "source" | "agent" | "slack" | "dead_letters";
+  name: string;
+  /** `attention` when something failed; `idle` when there is nothing to judge by. */
+  status: "ok" | "attention" | "idle";
+  detail: string;
+  last_at: string | null;
+  incidents: string[];
+}
+
+export interface HealthReport {
+  checked_at: string;
+  checks: HealthCheck[];
+}
+
 export type IncidentState =
   "open" | "acknowledged" | "mitigating" | "resolved" | "closed";
 export type InvestigationStatus =
@@ -187,6 +203,7 @@ function send<T>(path: string, method: string, body?: unknown): Promise<T> {
 
 export const api = {
   health: () => request<Health>("/api/health"),
+  healthReport: () => request<HealthReport>("/api/health/details"),
   incidents: () => request<Incident[]>("/api/incidents"),
   incident: (id: string) => request<IncidentDetail>(`/api/incidents/${id}`),
   metrics: (id: string) =>

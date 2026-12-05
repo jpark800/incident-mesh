@@ -29,6 +29,7 @@ from incimesh.adapters.local import slack_socket
 from incimesh.app.auth import Caller, OidcVerifier
 from incimesh.app.composition import Runtime, build
 from incimesh.app.config import Config
+from incimesh.app.health import HealthReport, health_report
 from incimesh.core.approvals import NotAllowed
 from incimesh.core.lifecycle import IncidentNotFound, InvalidTransition
 from incimesh.core.models import (
@@ -244,6 +245,11 @@ def create_app(runtime: Runtime, tick_seconds: float = 1.0, background: bool = T
             profile=config.profile,
             sources=tuple(source.id for source in runtime.sources),
         )
+
+    @api.get("/api/health/details")
+    def health_details() -> HealthReport:
+        """The health page's checks (#146). Public, as `/api/health` is."""
+        return health_report(runtime)
 
     @api.get("/api/incidents")
     def incidents() -> list[Incident]:

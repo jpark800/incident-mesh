@@ -1,5 +1,6 @@
 import threading
 import time
+from datetime import timedelta
 from pathlib import Path
 from typing import cast
 
@@ -61,6 +62,7 @@ def test_config_reads_the_environment():
             "INCIMESH_DATA": "/tmp/incimesh",
             "INCIMESH_AUTO_CLOSE": "true",
             "INCIMESH_VERIFY_DELAY": "130",
+            "INCIMESH_STUCK_AFTER": "600",
             "INCIMESH_AUTH": "oidc",
             "INCIMESH_OIDC_ISSUER": "https://issuer.example",
             "INCIMESH_OIDC_CLIENT_ID": "client-1",
@@ -73,6 +75,7 @@ def test_config_reads_the_environment():
         data_dir=Path("/tmp/incimesh"),
         auto_close=True,
         verify_delay=130.0,
+        stuck_after=timedelta(minutes=10),
         auth="oidc",
         oidc_issuer="https://issuer.example",
         oidc_client_id="client-1",

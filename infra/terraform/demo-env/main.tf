@@ -257,6 +257,42 @@ resource "aws_cloudwatch_metric_alarm" "service" {
   ok_actions          = [local.agent.alarms_topic_arn]
 }
 
+# IncidentMesh's own alarm: a message in any dead-letter queue (#145). It is here, not with the
+# queues, so `make pause` removes it with the service's alarms. SQS stops sending an idle queue's
+# metrics, so missing data counts as empty.
+
+resource "aws_cloudwatch_metric_alarm" "dead_letters" {
+  alarm_name          = "incimesh-dead-letters"
+  alarm_description   = "A job, alarm notification or action failed on every try. The health page shows which queue holds it."
+  comparison_operator = "GreaterThanThreshold"
+  threshold           = 0
+  evaluation_periods  = 1
+  treat_missing_data  = "notBreaching"
+  alarm_actions       = [local.data.ops_topic_arn]
+  ok_actions          = [local.data.ops_topic_arn]
+
+  metric_query {
+    id          = "total"
+    expression  = "SUM(METRICS())"
+    label       = "Messages in the dead-letter queues"
+    return_data = true
+  }
+
+  dynamic "metric_query" {
+    for_each = keys(local.web.dead_letter_queues)
+    content {
+      id = "q${metric_query.key}"
+      metric {
+        namespace   = "AWS/SQS"
+        metric_name = "ApproximateNumberOfMessagesVisible"
+        dimensions  = { QueueName = metric_query.value }
+        period      = 300
+        stat        = "Maximum"
+      }
+    }
+  }
+}
+
 # The simulated legacy monitor (#140): a monitoring system outside IncidentMesh, with its own table,
 # its own webhook to IncidentMesh's intake and its own API key. Its function URL is public: anyone
 # may read its status page, and the API needs the key.
