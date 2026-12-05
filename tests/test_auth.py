@@ -116,3 +116,43 @@ def test_with_auth_off_requests_name_their_actor(tmp_path: Path):
     decide = f"/api/incidents/{incident.id}/decisions"
     assert client.post(decide, json={"decision": "acknowledge"}).status_code == 422
     assert client.post(decide, json={"decision": "acknowledge", "actor": "Ana"}).status_code == 200
+
+
+def limited(signed: tuple[TestClient, Any], per_person: int | None, per_day: int | None):
+    _, runtime = signed
+    config = runtime.config.model_copy(
+        update={"launches_per_person": per_person, "launches_per_day": per_day}
+    )
+    return TestClient(create_app(dataclasses.replace(runtime, config=config), background=False))
+
+
+LAUNCH = "/api/scenarios/bad-deploy-checkout/launch"
+
+
+def test_each_person_launches_up_to_the_daily_limit(signed: tuple[TestClient, Any]):
+    client = limited(signed, 2, None)
+    ana = token("ana@example.com")
+
+    assert [client.post(LAUNCH, headers=ana).is_success for _ in range(2)] == [True, True]
+    refused = client.post(LAUNCH, headers=token("ANA@example.com"))
+
+    assert refused.status_code == 429
+    assert refused.json()["detail"] == (
+        "you have launched 2 scenarios today, the most one person can: try again after midnight UTC"
+    )
+    assert client.post(LAUNCH, headers=token("ben@example.com")).is_success
+    admin = token("ana@example.com", groups=("admin",))
+    assert client.post(LAUNCH, headers=admin).is_success
+
+
+def test_everyone_shares_the_daily_total(signed: tuple[TestClient, Any]):
+    client = limited(signed, None, 2)
+
+    assert client.post(LAUNCH, headers=token("ana@example.com")).is_success
+    assert client.post(LAUNCH, headers=token("ben@example.com")).is_success
+    refused = client.post(LAUNCH, headers=token("cy@example.com", groups=("admin",)))
+
+    assert refused.status_code == 429
+    assert refused.json()["detail"] == (
+        "the demo has run its 2 launches for today: try again after midnight UTC"
+    )

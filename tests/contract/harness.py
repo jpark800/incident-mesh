@@ -33,6 +33,7 @@ from incimesh.adapters.local.sqlite import (
     Database,
     LocalScheduler,
     SqliteEventStore,
+    SqliteLaunchQuota,
     SqliteSettingsStore,
 )
 from incimesh.app.composition import service_tools
@@ -100,6 +101,10 @@ def sqlite_event_store(tmp: Path) -> SqliteEventStore:
 
 def sqlite_settings_store(tmp: Path) -> SqliteSettingsStore:
     return SqliteSettingsStore(Database(tmp / "incimesh.db"))
+
+
+def sqlite_launch_quota(tmp: Path) -> SqliteLaunchQuota:
+    return SqliteLaunchQuota(Database(tmp / "incimesh.db"))
 
 
 def local_scheduler(tmp: Path) -> SchedulerHarness:
@@ -217,6 +222,7 @@ def local_tool_servers(tmp: Path) -> ToolServerHarness:
 IMPLEMENTATIONS: dict[str, list[Callable[[Path], Any]]] = {
     "event_store": [sqlite_event_store],
     "settings_store": [sqlite_settings_store],
+    "launch_quota": [sqlite_launch_quota],
     "blob_store": [file_blob_store],
     "retriever": [bm25_retriever, embedding_retriever],
     "checkpointer": [sqlite_checkpointer],

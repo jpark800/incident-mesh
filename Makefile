@@ -21,7 +21,8 @@ DEPENDENTS_web := demo-env
 DEPENDENTS_demo-env :=
 
 # Not the up-, down- and init- pattern targets: make skips pattern rules for phony targets.
-.PHONY: up down package deploy-agent seed-memory check-aws contract-aws bootstrap
+.PHONY: up down pause nuke package deploy-agent seed-memory check-aws check-paused contract-aws \
+	bootstrap
 
 ifeq ($(STACK),)
 up: bootstrap $(addprefix up-,$(STACKS))
@@ -68,6 +69,32 @@ down-%: init-%
 	done
 	$(VARS_$*) $(call TERRAFORM,$*) destroy -input=false -auto-approve -var region=$(REGION)
 
+# Stop what bills by the hour (#143): the traffic generator's schedule, which the API makes in the
+# agent stack's group, then the demo-env stack. Data, the API and the dashboard stay up, and launches
+# answer 503 until `make up STACK=demo-env`.
+pause: init-agent
+	@group=$$($(call TERRAFORM,agent) output -json environment 2>/dev/null \
+		| jq -r '.INCIMESH_AWS_SCHEDULE_GROUP // empty'); \
+	if [ -n "$$group" ]; then \
+		for name in $$(aws scheduler list-schedules --group-name "$$group" --name-prefix traffic- \
+			--query 'Schedules[].Name' --output text); do \
+			aws scheduler delete-schedule --group-name "$$group" --name "$$name" && echo "Stopped $$name"; \
+		done; \
+	fi
+	$(MAKE) --no-print-directory down-demo-env
+
+# Everything, data and Terraform state included, and the budget alarm with them, after typing the
+# account's ID. For a full teardown; `make down` keeps the data stack.
+nuke:
+	@printf 'This destroys every stack, the data, the Terraform state and the budget alarm.\n'; \
+	printf 'Type the AWS account ID to go on: '; read answer; \
+	if [ "$$answer" != "$(ACCOUNT)" ]; then echo "That isn't this account's ID. Nothing was destroyed."; exit 1; fi
+	$(MAKE) --no-print-directory down
+	$(MAKE) --no-print-directory down-data
+	$(call TERRAFORM,bootstrap) init -input=false
+	TF_VAR_budget_email=$(call secret,INCIMESH_BUDGET_EMAIL) \
+		$(call TERRAFORM,bootstrap) destroy -input=false -auto-approve -var region=$(REGION)
+
 package:
 	./infra/package.sh
 
@@ -85,6 +112,9 @@ check-aws: init-data init-web
 	INCIMESH_USER_POOL_ID=$$($(call TERRAFORM,data) output -raw user_pool_id) \
 	INCIMESH_CLIENT_ID=$$($(call TERRAFORM,data) output -raw client_id) \
 		uv run python infra/check_aws.py
+
+check-paused:
+	uv run python infra/check_paused.py
 
 contract-aws:
 	INCIMESH_CONTRACT_AWS=1 uv run pytest tests/contract --no-cov -q

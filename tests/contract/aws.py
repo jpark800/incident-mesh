@@ -41,7 +41,12 @@ from mcp.types import (
 )
 
 from incimesh.adapters.aws.demo import DemoClients, DemoEnvironment, DemoService
-from incimesh.adapters.aws.dynamodb import DynamoEventStore, DynamoSettingsStore, Table
+from incimesh.adapters.aws.dynamodb import (
+    DynamoEventStore,
+    DynamoLaunchQuota,
+    DynamoSettingsStore,
+    Table,
+)
 from incimesh.adapters.aws.gateway import SEPARATOR
 from incimesh.adapters.aws.jobs import EventBridgeScheduler, job_from
 from incimesh.adapters.aws.s3 import S3BlobStore
@@ -149,6 +154,10 @@ def dynamo_event_store(_: Path) -> DynamoEventStore:
 
 def dynamo_settings_store(_: Path) -> DynamoSettingsStore:
     return DynamoSettingsStore(dynamo_table())
+
+
+def dynamo_launch_quota(_: Path) -> DynamoLaunchQuota:
+    return DynamoLaunchQuota(dynamo_table())
 
 
 def s3_blob_store(_: Path) -> S3BlobStore:
@@ -709,6 +718,7 @@ def delete_created() -> Iterator[None]:
 AWS_IMPLEMENTATIONS: dict[str, list[Callable[[Path], Any]]] = {
     "event_store": [dynamo_event_store],
     "settings_store": [dynamo_settings_store],
+    "launch_quota": [dynamo_launch_quota],
     "blob_store": [s3_blob_store],
     "retriever": [s3_vectors_retriever],
     "checkpointer": [dynamo_checkpointer],

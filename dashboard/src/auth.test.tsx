@@ -30,10 +30,12 @@ function base64url(value: object): string {
     .replace(/=+$/, "");
 }
 
+/** Fixed once, so the same person's token is the same text wherever a test makes it. */
+const NOW = Math.floor(Date.now() / 1000);
+
 function idToken(email: string): string {
-  const now = Math.floor(Date.now() / 1000);
   const claims = { iss: ISSUER, aud: CLIENT, sub: "s-1", email };
-  return `${base64url({ alg: "RS256" })}.${base64url({ ...claims, iat: now, exp: now + 3600 })}.sig`;
+  return `${base64url({ alg: "RS256" })}.${base64url({ ...claims, iat: NOW, exp: NOW + 3600 })}.sig`;
 }
 
 function tokens(email: string) {

@@ -62,6 +62,7 @@ flowchart LR
 | Workflow state | LangGraph checkpointer | SQLite | DynamoDB, with S3 offload for large checkpoints |
 | Event log, approvals and outbox | own: `EventStore` | SQLite | DynamoDB |
 | Settings (roster, escalation timeout) | own: `SettingsStore` | SQLite | DynamoDB |
+| Daily launch counts | own: `LaunchQuota` (#143) | SQLite | DynamoDB, one transaction per launch |
 | Large tool outputs | own: `BlobStore` | local filesystem | S3 |
 | Timers (escalation) | own: `Scheduler` | jobs in SQLite, run by the server's worker loop | EventBridge Scheduler one-time schedules, which send their job to the jobs queue (#124) |
 | Event delivery (`AlertAction`) | own: outbox dispatcher | in-process worker reading the SQLite outbox | DynamoDB Streams → EventBridge Pipe → event bus → per-source rules |
@@ -477,9 +478,10 @@ Stacks read each other's outputs through `terraform_remote_state`. `bootstrap` k
 | `make up` | Applies all stacks in dependency order |
 | `make up STACK=<name>` | Applies one stack |
 | `make down STACK=<name>` | Destroys one stack, refusing if a dependent stack still exists |
-| `make pause` | Destroys `demo-env` and turns off the scenario launcher; data and the dashboard stay up |
+| `make pause` | Deletes the traffic generator's schedule and destroys `demo-env`, which turns off the scenario launcher; data and the dashboard stay up (#143) |
+| `make check-paused` | Lists what of the project's could still bill by the hour, and fails if anything does (#143) |
 | `make down` | Destroys everything except `bootstrap` and `data` |
-| `make nuke` | Destroys everything, including data and state, after a typed confirmation |
+| `make nuke` | Destroys everything, including data, state and the budget alarm, after the account's ID is typed |
 | `make package` | Builds the Lambda, agent and demo service zips for arm64 Linux into `dist/` (#129, #134), the Gateway's tool definitions (#138) and the dashboard, which `make up` uploads with the `web` stack (#142) |
 | `make deploy-agent` | Builds the zips and applies the `agent` stack, which uploads the agent's zip and updates the runtime (#116) |
 | `make seed-memory` | Adds the seed memory to S3 Vectors, from this machine. Documents keep their IDs, so running it again replaces them |
@@ -490,11 +492,11 @@ For a clean full teardown, buckets set `force_destroy`, and DynamoDB deletion pr
 
 ## Cost controls (AWS)
 
-- Only signed-in users can launch scenarios, with per-user and global daily limits.
+- Only signed-in users can launch scenarios, with daily limits per person and for everyone together, by UTC day: 10 and 50 on AWS (#143). A launch past either gets 429. Admins have no limit of their own. The `LaunchQuota` port counts launches, in one DynamoDB transaction on AWS, so concurrent launches can't pass a limit.
 - An AWS Budgets alarm, in the `bootstrap` stack, watches total spend and emails the address in `.env` (#118).
 - Replays cost nothing.
 - The traffic generator runs only during scenarios.
-- Idle cost is close to zero. Everything is pay-per-use except a small monthly charge per CloudWatch alarm, which `make pause` removes.
+- Idle cost is close to zero. Everything is pay-per-use except a small monthly charge per CloudWatch alarm, which `make pause` removes. `make check-paused` lists what of the project's could still bill by the hour (#143).
 
 ## Scenarios
 

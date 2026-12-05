@@ -13,7 +13,7 @@ import os
 import threading
 from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Annotated, Any
 from urllib.parse import parse_qs
@@ -195,6 +195,29 @@ def create_app(runtime: Runtime, tick_seconds: float = 1.0, background: bool = T
         except jwt.PyJWTError as error:
             raise HTTPException(401, f"invalid token: {error}") from error
 
+    def check_launch_limits(caller: Caller | None) -> None:
+        """Count the launch against today's limits, or refuse it with 429. Admins have no
+        limit of their own; everyone shares the day's total. Days are UTC."""
+        admin = caller is not None and config.admin_group in caller.groups
+        reached = runtime.quota.take(
+            caller.email.lower() if caller is not None else "local",
+            runtime.clock().astimezone(UTC).date(),
+            None if admin else config.launches_per_person,
+            config.launches_per_day,
+        )
+        if reached == "person":
+            raise HTTPException(
+                429,
+                f"you have launched {config.launches_per_person} scenarios today, the most one"
+                " person can: try again after midnight UTC",
+            )
+        if reached == "total":
+            raise HTTPException(
+                429,
+                f"the demo has run its {config.launches_per_day} launches for today: try again"
+                " after midnight UTC",
+            )
+
     def actor_of(caller: Caller | None, named: str | None) -> str:
         if caller is not None:
             return caller.actor
@@ -311,14 +334,17 @@ def create_app(runtime: Runtime, tick_seconds: float = 1.0, background: bool = T
 
     @api.post("/api/scenarios/{scenario_id}/launch", status_code=201)
     def launch_scenario(
-        scenario_id: str, response: Response, _: Annotated[Caller | None, Depends(signed_in)]
+        scenario_id: str,
+        response: Response,
+        caller: Annotated[Caller | None, Depends(signed_in)],
     ) -> Launch:
         """Start the scenario on the service and fire its alerts: 201 with the incident they
         opened, or 202 when the launch runs in the background. 503 while the demo environment is
-        paused."""
+        paused, and 429 past a daily launch limit (#143)."""
         scenario = scenario_or_404(scenario_id)
         if runtime.paused():
             raise HTTPException(503, "the demo environment is paused")
+        check_launch_limits(caller)
         incidents = runtime.launch(scenario)
         if not incidents:
             response.status_code = 202

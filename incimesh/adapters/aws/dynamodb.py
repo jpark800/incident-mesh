@@ -16,16 +16,18 @@ is strongly consistent:
 | Pending outbox action | `outbox` | `<time in ns>#<action ID>` |
 | Approval | `approval#<id>` | `approval` |
 | Settings | `settings` | `settings` |
+| A day's launches, in all and by person (#143) | `launches#<day>` | `total`, or `person#<email>` |
 
 The table's stream carries each new pending outbox item to the action adapters: an EventBridge
 Pipe passes on inserts with `pk = outbox`. Events are ordered by the time they were written, which
 the processes on AWS keep in step through Amazon Time Sync.
 """
 
+import random
 import threading
 import time
 from collections.abc import Iterator, Sequence
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from typing import TYPE_CHECKING
 
 from botocore.exceptions import ClientError
@@ -39,7 +41,7 @@ from incimesh.core.models import (
     IncidentEvent,
     Settings,
 )
-from incimesh.core.ports import ConflictError
+from incimesh.core.ports import ConflictError, LaunchLimit
 
 if TYPE_CHECKING:
     from types_boto3_dynamodb.client import DynamoDBClient
@@ -48,6 +50,7 @@ if TYPE_CHECKING:
         PutTypeDef,
         QueryInputTypeDef,
         TransactWriteItemTypeDef,
+        UpdateTypeDef,
     )
 
     Item = dict[str, AttributeValueTypeDef]
@@ -321,6 +324,57 @@ class DynamoEventStore:
             )
             for event in events
         ]
+
+
+CONFLICT_ATTEMPTS = 30
+"""How often a launch is counted again after a concurrent launch's transaction won."""
+
+
+class DynamoLaunchQuota:
+    """Two counters per day, the total and the person's, raised together in one transaction whose
+    conditions are the limits."""
+
+    def __init__(self, table: Table):
+        self.table = table
+
+    def _count(self, day: date, sk: str, limit: int | None) -> "Write":
+        values: Item = {":one": {"N": "1"}}
+        update: UpdateTypeDef = {
+            "TableName": self.table.name,
+            "Key": key(f"launches#{day.isoformat()}", sk),
+            "UpdateExpression": "ADD launches :one",
+            "ExpressionAttributeValues": values,
+        }
+        if limit is not None:
+            update["ConditionExpression"] = "attribute_not_exists(launches) OR launches < :limit"
+            values[":limit"] = {"N": str(limit)}
+        return {"Update": update}
+
+    def take(
+        self, person: str, day: date, per_person: int | None, total: int | None
+    ) -> LaunchLimit | None:
+        limits: list[LaunchLimit] = ["person", "total"]
+        writes = [
+            self._count(day, f"person#{person}", per_person),
+            self._count(day, "total", total),
+        ]
+        attempt = 1
+        while True:
+            try:
+                self.table.client.transact_write_items(TransactItems=writes)
+                return None
+            except ClientError as error:
+                reasons = error.response.get("CancellationReasons", [])
+                for limit, reason in zip(limits, reasons, strict=False):
+                    if reason.get("Code") == "ConditionalCheckFailed":
+                        return limit
+                conflict = any(reason.get("Code") == "TransactionConflict" for reason in reasons)
+                if not conflict or attempt == CONFLICT_ATTEMPTS:
+                    raise
+            # Launches at the same moment all raise the day's total, so DynamoDB cancels all but
+            # one; the rest try again a moment later, at random so they spread out.
+            time.sleep(random.uniform(0.01, 0.05) * min(attempt, 5))
+            attempt += 1
 
 
 class DynamoSettingsStore:

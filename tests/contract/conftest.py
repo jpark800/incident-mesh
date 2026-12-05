@@ -50,6 +50,11 @@ def settings_store(request: pytest.FixtureRequest) -> Any:
 
 
 @pytest.fixture
+def launch_quota(request: pytest.FixtureRequest) -> Any:
+    return build(request)
+
+
+@pytest.fixture
 def blob_store(request: pytest.FixtureRequest) -> Any:
     return build(request)
 

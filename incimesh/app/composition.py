@@ -28,7 +28,12 @@ from slack_sdk import WebClient
 
 from incimesh.adapters import openrouter
 from incimesh.adapters.aws.demo import DemoClients, DemoEnvironment, DemoPaused, DemoService
-from incimesh.adapters.aws.dynamodb import DynamoEventStore, DynamoSettingsStore, Table
+from incimesh.adapters.aws.dynamodb import (
+    DynamoEventStore,
+    DynamoLaunchQuota,
+    DynamoSettingsStore,
+    Table,
+)
 from incimesh.adapters.aws.gateway import gateway, gateway_tools
 from incimesh.adapters.aws.jobs import EventBridgeScheduler, JobQueue
 from incimesh.adapters.aws.s3 import S3BlobStore
@@ -52,6 +57,7 @@ from incimesh.adapters.local.sqlite import (
     Database,
     LocalScheduler,
     SqliteEventStore,
+    SqliteLaunchQuota,
     SqliteSettingsStore,
 )
 from incimesh.adapters.mcp_tools import Server, list_tools, load_tools
@@ -88,6 +94,7 @@ from incimesh.core.outbox import deliver, deliver_pending
 from incimesh.core.ports import (
     BlobStore,
     EventStore,
+    LaunchQuota,
     Notifier,
     Retriever,
     Scheduler,
@@ -183,6 +190,8 @@ class Runtime:
     services: dict[str, Service]
     store: EventStore
     settings: SettingsStore
+    quota: LaunchQuota
+    """Counts launches against the daily limits (#143)."""
     scheduler: Scheduler
     due: Callable[[datetime], list[dict[str, str]]]
     """Removes and returns the scheduled jobs due by a time, for the local worker to run. On AWS,
@@ -345,6 +354,7 @@ class Parts:
 
     store: EventStore
     settings: SettingsStore
+    quota: LaunchQuota
     scheduler: Scheduler
     due: Callable[[datetime], list[dict[str, str]]]
     investigation_jobs: Callable[[Job], None]
@@ -379,6 +389,7 @@ def local_parts(config: Config, clock: Callable[[], datetime]) -> Parts:
     return Parts(
         store=SqliteEventStore(database),
         settings=SqliteSettingsStore(database),
+        quota=SqliteLaunchQuota(database),
         scheduler=scheduler,
         due=scheduler.run_due,
         investigation_jobs=investigation_job,
@@ -471,6 +482,7 @@ def aws_parts(config: Config, aws: AwsResources) -> Parts:
     return Parts(
         store=DynamoEventStore(table),
         settings=DynamoSettingsStore(table),
+        quota=DynamoLaunchQuota(table),
         scheduler=EventBridgeScheduler(
             schedules, aws.schedule_group, aws.jobs_queue_arn, aws.scheduler_role_arn
         ),
@@ -579,6 +591,7 @@ def build(
         services=catalog.services,
         store=store,
         settings=parts.settings,
+        quota=parts.quota,
         scheduler=parts.scheduler,
         due=parts.due,
         lifecycle=lifecycle,

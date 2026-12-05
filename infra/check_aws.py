@@ -106,15 +106,21 @@ def launch(api: httpx.Client) -> str:
     sys.exit("gave up waiting for the alarm's incident")
 
 
-def check_legacy_monitor(found: dict[str, Any]) -> None:
-    """The legacy monitor's alert joined the incident from its own Lambda, with a link to its
-    check's page, and closing the incident resolved the check there (#140)."""
-    [legacy] = [ref for ref in found["incident"]["alerts"] if ref["source"] == LEGACY_MONITOR]
-    results = {
+def legacy_results(found: dict[str, Any]) -> dict[str, str]:
+    return {
         event["data"]["action"]: event["data"]["status"]
         for event in found["events"]
         if event["type"] == "alert_action_result" and event["data"]["source"] == LEGACY_MONITOR
     }
+
+
+def check_legacy_monitor(read: Callable[[], dict[str, Any]]) -> None:
+    """The legacy monitor's alert joined the incident from its own Lambda, with a link to its
+    check's page, and closing the incident resolved the check there (#140). The resolve goes
+    through the outbox after the incident closes, so its result can arrive a moment later."""
+    found = wait_for("the legacy monitor's resolve", read, lambda f: "resolve" in legacy_results(f))
+    [legacy] = [ref for ref in found["incident"]["alerts"] if ref["source"] == LEGACY_MONITOR]
+    results = legacy_results(found)
     assert results.get("resolve") == "applied", results
     page = httpx.get(legacy["url"], timeout=30).raise_for_status().text
     assert 'class="OK"' in page or ">OK<" in page, page[:500]
@@ -174,7 +180,7 @@ def check(api: httpx.Client, email: str) -> None:
         series = api.get(f"/api/incidents/{incident_id}/metrics").raise_for_status().json()
         assert series and series[0]["points"], series
         print(f"Metric chart: {len(series[0]['points'])} points of {series[0]['metric']}.")
-        check_legacy_monitor(found)
+        check_legacy_monitor(read)
         print(f"Passed: {result['data']['detail']}")
     finally:
         api.put("/api/settings", json={**settings, "roster": roster}).raise_for_status()

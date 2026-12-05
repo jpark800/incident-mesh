@@ -4,7 +4,7 @@ import json
 import sqlite3
 from collections.abc import Generator, Mapping, Sequence
 from contextlib import closing, contextmanager
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from pathlib import Path
 
 from incimesh.core.models import (
@@ -16,7 +16,7 @@ from incimesh.core.models import (
     IncidentEvent,
     Settings,
 )
-from incimesh.core.ports import ConflictError
+from incimesh.core.ports import ConflictError, LaunchLimit
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS incidents (
@@ -36,6 +36,8 @@ CREATE TABLE IF NOT EXISTS alerts_seen (
     PRIMARY KEY (source, source_alert_id, status, fired_at));
 CREATE TABLE IF NOT EXISTS settings (id INTEGER PRIMARY KEY CHECK (id = 1), data TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS jobs (key TEXT PRIMARY KEY, run_at TEXT NOT NULL, payload TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS launches (
+    day TEXT NOT NULL, person TEXT NOT NULL, count INTEGER NOT NULL, PRIMARY KEY (day, person));
 """
 
 
@@ -219,6 +221,33 @@ class SqliteSettingsStore:
             db.execute(
                 "INSERT OR REPLACE INTO settings VALUES (1, ?)", (settings.model_dump_json(),)
             )
+
+
+class SqliteLaunchQuota:
+    """Each person's launches on a day; the day's total is their sum."""
+
+    def __init__(self, database: Database):
+        self.db = database
+
+    def take(
+        self, person: str, day: date, per_person: int | None, total: int | None
+    ) -> LaunchLimit | None:
+        with self.db.transaction() as db:
+            mine, everyone = db.execute(
+                "SELECT COALESCE(SUM(count) FILTER (WHERE person = ?), 0), COALESCE(SUM(count), 0)"
+                " FROM launches WHERE day = ?",
+                (person, day.isoformat()),
+            ).fetchone()
+            if per_person is not None and mine >= per_person:
+                return "person"
+            if total is not None and everyone >= total:
+                return "total"
+            db.execute(
+                "INSERT INTO launches VALUES (?, ?, 1)"
+                " ON CONFLICT (day, person) DO UPDATE SET count = count + 1",
+                (day.isoformat(), person),
+            )
+        return None
 
 
 class LocalScheduler:

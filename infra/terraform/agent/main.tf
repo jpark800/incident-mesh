@@ -70,6 +70,18 @@ variable "settings" {
   }
 }
 
+variable "launches_per_person" {
+  description = "Scenarios one person can launch in a UTC day; the admin group has no such limit (#143)."
+  type        = number
+  default     = 10
+}
+
+variable "launches_per_day" {
+  description = "Scenarios everyone together can launch in a UTC day (#143)."
+  type        = number
+  default     = 50
+}
+
 variable "slack_channel" {
   description = "INCIMESH_SLACK_CHANNEL in .env: the channel's ID, shared with the local app (#132)."
   type        = string
@@ -372,6 +384,9 @@ locals {
     INCIMESH_AWS_DEMO_PARAMETER     = local.demo.parameter
     # The tools read one-minute averages: the latest is all after the fix after 130 s (#137).
     INCIMESH_VERIFY_DELAY = "130"
+    # The cost controls' daily launch limits (#143).
+    INCIMESH_LAUNCHES_PER_PERSON = tostring(var.launches_per_person)
+    INCIMESH_LAUNCHES_PER_DAY    = tostring(var.launches_per_day)
   }, var.slack_channel == "" ? {} : { INCIMESH_SLACK_CHANNEL = var.slack_channel })
 }
 

@@ -1,4 +1,4 @@
-"""Interfaces the core depends on.
+"""Interfaces the core and the app depend on.
 
 Adapters implement them, and tests/contract checks every implementation.
 
@@ -7,7 +7,7 @@ serve as those ports.
 """
 
 from collections.abc import Mapping, Sequence
-from datetime import datetime
+from datetime import date, datetime
 from typing import Any, Literal, Protocol
 
 from incimesh.core.models import (
@@ -90,6 +90,21 @@ class SettingsStore(Protocol):
         ...
 
     def save(self, settings: Settings) -> None: ...
+
+
+LaunchLimit = Literal["person", "total"]
+
+
+class LaunchQuota(Protocol):
+    """Scenario launches counted per person and day, for the daily limits (#143)."""
+
+    def take(
+        self, person: str, day: date, per_person: int | None, total: int | None
+    ) -> LaunchLimit | None:
+        """Count one launch by the person on the day, or, if it would pass a limit, count nothing
+        and return which one. None for a limit means no limit. Concurrent calls never pass a
+        limit between them."""
+        ...
 
 
 class BlobStore(Protocol):

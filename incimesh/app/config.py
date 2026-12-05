@@ -152,6 +152,11 @@ class Config(Model):
     """The ID token claim that lists the caller's groups."""
     admin_group: str = "admin"
     """Only its members can change settings when auth is on."""
+    launches_per_person: int | None = None
+    """How many scenarios one person can launch in a UTC day; the admin group has no such limit.
+    None for no limit (#143)."""
+    launches_per_day: int | None = None
+    """How many scenarios everyone together can launch in a UTC day. None for no limit."""
     aws: AwsResources | None = None
 
     @classmethod
@@ -177,6 +182,8 @@ class Config(Model):
             "auth": env.get("INCIMESH_AUTH"),
             "oidc_issuer": env.get("INCIMESH_OIDC_ISSUER"),
             "oidc_client_id": env.get("INCIMESH_OIDC_CLIENT_ID"),
+            "launches_per_person": env.get("INCIMESH_LAUNCHES_PER_PERSON"),
+            "launches_per_day": env.get("INCIMESH_LAUNCHES_PER_DAY"),
             "aws": AwsResources.from_env(env) if env.get("INCIMESH_PROFILE") == "aws" else None,
         }
         return cls.model_validate({k: v for k, v in values.items() if v is not None})

@@ -170,14 +170,14 @@ The same core on AWS, passing the same contract tests.
 - [x] AgentCore Policy rules as the second guardrail layer.
 - [x] Dashboard on S3 and CloudFront: public replays, eval results and architecture; login for launches, on-call actions and settings.
 - [ ] Google sign-in in the Cognito user pool, beside the email codes (#119). It needs a Google OAuth client ID and secret in `.env`.
-- [ ] Cost controls: per-user and global daily scenario limits, and `make pause`, `make down` and `make nuke`.
+- [x] Cost controls: per-user and global daily scenario limits, and `make pause`, `make down` and `make nuke`.
 - [ ] Reliability: idempotent intake, dead-letter queues with an alarm, the stuck-run sweeper and the health page.
 - [ ] Phase 6 notebook, like the phase 5 one (#133): deploy what's built locally to AWS with the Make targets, verify each piece on AWS, including the demo moments, then tear everything down. Have the stacks own the log groups AWS now creates outside Terraform, such as the agent runtime's, so the teardown removes them.
 
 **Success criteria:**
 
 - [ ] Each demo moment works on AWS from the public link, checked with the Playwright MCP server.
-- [ ] After `make pause`, nothing that bills by the hour is left running, checked with the AWS CLI.
+- [x] After `make pause`, nothing that bills by the hour is left running, checked with the AWS CLI.
 - [ ] After `make down`, `make up` rebuilds the environment from scratch.
 - [ ] The phase 6 notebook runs from top to bottom, from deploying to tearing down, and afterward the AWS CLI finds nothing of the project's that bills, besides the `bootstrap` stack.
 
