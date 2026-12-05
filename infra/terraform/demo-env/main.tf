@@ -103,9 +103,19 @@ resource "aws_iam_role" "checkout" {
   })
 }
 
-resource "aws_iam_role_policy_attachment" "checkout_logs" {
-  role       = aws_iam_role.checkout.name
-  policy_arn = "arn:aws:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole"
+# Writes to its own log groups only. Without logs:CreateLogGroup, an invocation still running
+# when Terraform deletes a group can't make it again, without retention, and block the next
+# apply (#149).
+resource "aws_iam_role_policy" "checkout_logs" {
+  role = aws_iam_role.checkout.id
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [{
+      Effect   = "Allow"
+      Action   = ["logs:CreateLogStream", "logs:PutLogEvents"]
+      Resource = ["${aws_cloudwatch_log_group.checkout.arn}:*"]
+    }]
+  })
 }
 
 resource "aws_iam_role_policy" "checkout" {
@@ -143,12 +153,13 @@ resource "aws_lambda_function" "checkout" {
       PLAY_BUCKET     = local.data.bucket
       PLAY_KEY        = local.play_key
       FLAGS_PARAMETER = aws_ssm_parameter.flags.name
+      ENVIRONMENT_ID  = random_id.environment.hex
     }
   }
   lifecycle {
     ignore_changes = [environment]
   }
-  depends_on = [aws_cloudwatch_log_group.checkout, aws_iam_role_policy_attachment.checkout_logs]
+  depends_on = [aws_cloudwatch_log_group.checkout, aws_iam_role_policy.checkout_logs]
 }
 
 resource "aws_lambda_alias" "live" {
@@ -179,9 +190,19 @@ resource "aws_iam_role" "traffic" {
   })
 }
 
-resource "aws_iam_role_policy_attachment" "traffic_logs" {
-  role       = aws_iam_role.traffic.name
-  policy_arn = "arn:aws:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole"
+# Writes to its own log groups only. Without logs:CreateLogGroup, an invocation still running
+# when Terraform deletes a group can't make it again, without retention, and block the next
+# apply (#149).
+resource "aws_iam_role_policy" "traffic_logs" {
+  role = aws_iam_role.traffic.id
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [{
+      Effect   = "Allow"
+      Action   = ["logs:CreateLogStream", "logs:PutLogEvents"]
+      Resource = ["${aws_cloudwatch_log_group.traffic.arn}:*"]
+    }]
+  })
 }
 
 resource "aws_iam_role_policy" "traffic" {
@@ -213,7 +234,7 @@ resource "aws_lambda_function" "traffic" {
       CHECKOUT_ALIAS    = aws_lambda_alias.live.name
     }
   }
-  depends_on = [aws_cloudwatch_log_group.traffic, aws_iam_role_policy_attachment.traffic_logs]
+  depends_on = [aws_cloudwatch_log_group.traffic, aws_iam_role_policy.traffic_logs]
 }
 
 # The role EventBridge Scheduler invokes the traffic generator with. The agent stack's policy lets
@@ -240,13 +261,20 @@ resource "aws_iam_role_policy" "traffic_scheduler" {
 
 # The alarms: high resolution, on the service's metrics as it reports them (#134). A launch sets
 # one to ALARM; it returns to OK once the fix shows in the metric. Missing data keeps its state.
+# They watch the series this environment's service reports under its own ID (#150): an alarm with
+# no data looks back past its period, so on the plain series a new one could fire on the last
+# environment's final requests.
+
+resource "random_id" "environment" {
+  byte_length = 4
+}
 
 resource "aws_cloudwatch_metric_alarm" "service" {
   for_each            = var.alarms
   alarm_name          = "incimesh-${local.service}-${each.key}"
   namespace           = local.namespace
   metric_name         = each.key
-  dimensions          = { Service = local.service }
+  dimensions          = { Service = local.service, Environment = random_id.environment.hex }
   statistic           = "Average"
   period              = 10
   evaluation_periods  = 1
@@ -336,9 +364,19 @@ resource "aws_iam_role" "monitor" {
   })
 }
 
-resource "aws_iam_role_policy_attachment" "monitor_logs" {
-  role       = aws_iam_role.monitor.name
-  policy_arn = "arn:aws:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole"
+# Writes to its own log groups only. Without logs:CreateLogGroup, an invocation still running
+# when Terraform deletes a group can't make it again, without retention, and block the next
+# apply (#149).
+resource "aws_iam_role_policy" "monitor_logs" {
+  role = aws_iam_role.monitor.id
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [{
+      Effect   = "Allow"
+      Action   = ["logs:CreateLogStream", "logs:PutLogEvents"]
+      Resource = ["${aws_cloudwatch_log_group.monitor.arn}:*"]
+    }]
+  })
 }
 
 resource "aws_iam_role_policy" "monitor" {
@@ -386,7 +424,7 @@ resource "aws_lambda_function" "monitor" {
       WEBHOOK_TOKEN_PARAMETER = "${local.data.ssm_prefix}/intake-token"
     }
   }
-  depends_on = [aws_cloudwatch_log_group.monitor, aws_iam_role_policy_attachment.monitor_logs]
+  depends_on = [aws_cloudwatch_log_group.monitor, aws_iam_role_policy.monitor_logs]
 }
 
 resource "aws_lambda_function_url" "monitor" {

@@ -12,6 +12,7 @@ from contextlib import contextmanager
 from pathlib import Path
 
 import httpx
+import pytest
 
 from incimesh.core.models import utc_now
 from tests.helpers import (
@@ -22,6 +23,7 @@ from tests.helpers import (
     events,
     fire,
     local_runtime,
+    scenario,
     simulator,
     types,
 )
@@ -97,6 +99,23 @@ def test_killing_the_server_at_await_decision_then_approving_resumes_it(tmp_path
     assert types(runtime, incident.id).count("investigation_started") == 1
     assert len(events(runtime, incident.id, "tool_called")) == 5
     assert simulator(runtime).state("checkout").live_version == "v1.4.1"
+
+
+@pytest.mark.parametrize(("late", "sources"), [(9, 2), (14, 1)])
+def test_a_scenarios_later_alert_fires_only_near_its_due_time(
+    tmp_path: Path, late: float, sources: int
+):
+    """A later alert still fires after a short restart, but one that comes much later, such as a
+    jobs-queue retry, belongs to a launch that is over (#151)."""
+    clock = Clock()
+    runtime = local_runtime(tmp_path, clock=clock)
+    [incident] = runtime.launch(scenario("bad-deploy-checkout"))
+    clock.advance(late)
+
+    [job] = [job for job in runtime.due(clock()) if "scenario" in job]
+    runtime.run_job(job)
+
+    assert len(current(runtime, incident.id).alerts) == sources
 
 
 def test_the_sweeper_runs_an_investigation_whose_job_was_lost(tmp_path: Path):

@@ -428,6 +428,38 @@ resource "aws_bedrockagentcore_agent_runtime" "agent" {
   depends_on            = [aws_iam_role_policy.agent, aws_iam_role_policy_attachment.agent_runtime]
 }
 
+# The runtime's log group. AgentCore Runtime makes it itself, a second after the runtime (checked
+# 2026-12-05), and its name holds the runtime's ID, so Terraform can neither make it first nor
+# import it on a fresh deploy. This adopts it: it sets the group's retention once the group exists,
+# and deletes the group when the runtime goes, so `make down` leaves no logs behind (#148).
+resource "terraform_data" "agent_logs" {
+  input = {
+    group  = "/aws/bedrock-agentcore/runtimes/${aws_bedrockagentcore_agent_runtime.agent.agent_runtime_id}-DEFAULT"
+    region = var.region
+  }
+
+  provisioner "local-exec" {
+    command = <<-EOT
+      for try in $(seq 1 30); do
+        aws logs put-retention-policy --region ${self.input.region} \
+          --log-group-name '${self.input.group}' --retention-in-days 14 && exit 0
+        sleep 2
+      done
+      exit 1
+    EOT
+  }
+
+  # Succeeds once the group is gone, whether this deleted it or it was already gone.
+  provisioner "local-exec" {
+    when    = destroy
+    command = <<-EOT
+      aws logs delete-log-group --region ${self.input.region} --log-group-name '${self.input.group}' \
+        || test "$(aws logs describe-log-groups --region ${self.input.region} \
+          --log-group-name-prefix '${self.input.group}' --query 'length(logGroups)' --output text)" = 0
+    EOT
+  }
+}
+
 # The Lambdas' zip: the tools Lambda here, and the web stack's Lambdas.
 resource "aws_s3_object" "lambda" {
   bucket      = aws_s3_bucket.code.id
@@ -453,9 +485,19 @@ resource "aws_iam_role_policy_attachment" "tools_runtime" {
   policy_arn = aws_iam_policy.runtime.arn
 }
 
-resource "aws_iam_role_policy_attachment" "tools_logs" {
-  role       = aws_iam_role.tools.name
-  policy_arn = "arn:aws:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole"
+# Writes to its own log groups only. Without logs:CreateLogGroup, an invocation still running
+# when Terraform deletes a group can't make it again, without retention, and block the next
+# apply (#149).
+resource "aws_iam_role_policy" "tools_logs" {
+  role = aws_iam_role.tools.id
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [{
+      Effect   = "Allow"
+      Action   = ["logs:CreateLogStream", "logs:PutLogEvents"]
+      Resource = ["${aws_cloudwatch_log_group.tools.arn}:*"]
+    }]
+  })
 }
 
 resource "aws_cloudwatch_log_group" "tools" {
@@ -476,7 +518,7 @@ resource "aws_lambda_function" "tools" {
   environment {
     variables = local.base_environment
   }
-  depends_on = [aws_iam_role_policy_attachment.tools_logs, aws_cloudwatch_log_group.tools]
+  depends_on = [aws_iam_role_policy.tools_logs, aws_cloudwatch_log_group.tools]
 }
 
 resource "aws_iam_role" "gateway" {

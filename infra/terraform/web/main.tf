@@ -90,9 +90,19 @@ resource "aws_iam_role_policy_attachment" "lambdas_runtime" {
   policy_arn = local.agent.runtime_policy_arn
 }
 
-resource "aws_iam_role_policy_attachment" "lambdas_logs" {
-  role       = aws_iam_role.lambdas.name
-  policy_arn = "arn:aws:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole"
+# Writes to its own log groups only. Without logs:CreateLogGroup, an invocation still running
+# when Terraform deletes a group can't make it again, without retention, and block the next
+# apply (#149).
+resource "aws_iam_role_policy" "lambdas_logs" {
+  role = aws_iam_role.lambdas.id
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [{
+      Effect   = "Allow"
+      Action   = ["logs:CreateLogStream", "logs:PutLogEvents"]
+      Resource = [for group in aws_cloudwatch_log_group.lambdas : "${group.arn}:*"]
+    }]
+  })
 }
 
 resource "aws_iam_role_policy" "lambdas" {
@@ -157,7 +167,7 @@ resource "aws_lambda_function" "all" {
   environment {
     variables = local.environment
   }
-  depends_on = [aws_iam_role_policy_attachment.lambdas_logs, aws_cloudwatch_log_group.lambdas]
+  depends_on = [aws_iam_role_policy.lambdas_logs, aws_cloudwatch_log_group.lambdas]
 }
 
 resource "aws_cloudwatch_log_group" "lambdas" {

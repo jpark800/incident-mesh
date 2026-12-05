@@ -83,20 +83,30 @@ def faulty(fault: dict[str, Any], until: str | None, function_name: str) -> bool
             return True
 
 
-def emf(service: str, namespace: str, metrics: dict[str, float], at: datetime) -> dict[str, Any]:
-    """One embedded-metric-format record: each metric at high resolution, by service."""
+def emf(
+    service: str,
+    namespace: str,
+    metrics: dict[str, float],
+    at: datetime,
+    environment: str | None = None,
+) -> dict[str, Any]:
+    """One embedded-metric-format record: each metric at high resolution, by service. Given the
+    demo environment's ID, each is also reported by service and environment, the series the
+    alarms watch, so a new environment's alarms start with no data (#150)."""
+    dimensions = [["Service"], ["Service", "Environment"]] if environment else [["Service"]]
     return {
         "_aws": {
             "Timestamp": int(at.timestamp() * 1000),
             "CloudWatchMetrics": [
                 {
                     "Namespace": namespace,
-                    "Dimensions": [["Service"]],
+                    "Dimensions": dimensions,
                     "Metrics": [{"Name": name, "StorageResolution": 1} for name in metrics],
                 }
             ],
         },
         "Service": service,
+        **({"Environment": environment} if environment else {}),
         **metrics,
     }
 
@@ -125,5 +135,7 @@ def handler(event: dict[str, Any], context: Any) -> dict[str, Any]:
         line["flags"] = sorted(name for name, on in flags().items() if on)
     if current["logs"] and lines:
         print(json.dumps(line))
-    print(json.dumps(emf(current["service"], current["namespace"], current[state]["metrics"], now)))
+    metrics = current[state]["metrics"]
+    environment = os.environ.get("ENVIRONMENT_ID")
+    print(json.dumps(emf(current["service"], current["namespace"], metrics, now, environment)))
     return {"status": line.get("status", 200), "played": state}

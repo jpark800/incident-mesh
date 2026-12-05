@@ -39,7 +39,7 @@ from incimesh.core.models import (
 from incimesh.core.scenario import load_scenario
 from incimesh.demo import checkout, traffic
 from incimesh.sources.cloudwatch import CloudWatchSource
-from incimesh.sources.sim_legacy_monitor.remote import LegacyMonitorApi
+from incimesh.sources.sim_legacy_monitor.remote import Endpoint, LegacyMonitorApi
 from tests.contract import aws as contract
 from tests.contract.aws import FakeS3Vectors
 from tests.contract.harness import WordEmbeddings, WordRelevance
@@ -143,12 +143,14 @@ def test_the_service_plays_its_faulty_state_until_the_fix(
     service: DemoService, environment: DemoEnvironment, monkeypatch: pytest.MonkeyPatch
 ):
     service.start(scenario("bad-deploy-checkout"), datetime.now(UTC))
+    monkeypatch.setenv("ENVIRONMENT_ID", "0a1b2c3d")
 
     answer, printed = run_checkout(environment, monkeypatch, "v1.4.2")
     line, record = printed
     assert answer["played"] == "faulty"
     assert (line["version"], line["request_id"]) == ("v1.4.2", "req-test")
     assert record["error_rate"] == 0.174 and record["Service"] == "checkout"
+    assert record["Environment"] == "0a1b2c3d"
     metrics = record["_aws"]["CloudWatchMetrics"][0]
     assert metrics["Namespace"] == environment.namespace
     assert {"Name": "error_rate", "StorageResolution": 1} in metrics["Metrics"]
@@ -156,6 +158,18 @@ def test_the_service_plays_its_faulty_state_until_the_fix(
     assert service.rollback("checkout", "v1.4.1") == "checkout now runs v1.4.1"
     assert run_checkout(environment, monkeypatch, "v1.4.1")[0]["played"] == "healthy"
     assert service.deploys("checkout")[-1]["note"] == "Rollback from v1.4.2"
+
+
+def test_the_alarms_watch_a_series_of_the_demo_environment_s_own():
+    at = datetime.now(UTC)
+    plain = checkout.emf("checkout", "IncidentMesh/Demo", {"error_rate": 0.174}, at)
+    scoped = checkout.emf("checkout", "IncidentMesh/Demo", {"error_rate": 0.174}, at, "0a1b2c3d")
+
+    assert plain["_aws"]["CloudWatchMetrics"][0]["Dimensions"] == [["Service"]]
+    assert "Environment" not in plain
+    dimensions = scoped["_aws"]["CloudWatchMetrics"][0]["Dimensions"]
+    assert dimensions == [["Service"], ["Service", "Environment"]]
+    assert scoped["Environment"] == "0a1b2c3d" and scoped["error_rate"] == 0.174
 
 
 @pytest.mark.parametrize(
@@ -368,6 +382,22 @@ def test_insufficient_data_is_not_an_alert():
     source, created = cloudwatch_source()
     notification = contract.alarm_notification(created, "INSUFFICIENT_DATA", datetime.now(UTC))
     assert source.to_events(notification) == []
+
+
+def test_the_legacy_monitor_s_key_is_read_again_after_a_rebuild(environment: DemoEnvironment):
+    """A rebuilt demo-env gives the monitor a new key under the same parameter name."""
+    ssm = boto3.client("ssm", region_name=REGION)
+    name = "/incimesh/demo/legacy-monitor-key"
+    ssm.put_parameter(Name=name, Value="first", Type="SecureString")
+    found = environment.model_copy(
+        update={"legacy_monitor_url": "https://monitor.test", "legacy_monitor_key_parameter": name}
+    )
+    endpoint = composition.legacy_monitor(ssm, lambda: found)
+    assert endpoint() == Endpoint("https://monitor.test", "first")
+
+    ssm.put_parameter(Name=name, Value="second", Type="SecureString", Overwrite=True)
+
+    assert endpoint() == Endpoint("https://monitor.test", "second")
 
 
 @pytest.fixture

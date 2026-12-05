@@ -126,6 +126,10 @@ Source = SimAlertmanager | SimLegacyMonitor | CloudWatchSource | LegacyMonitorAp
 
 logger = logging.getLogger(__name__)
 
+LATE_ALERT = timedelta(minutes=10)
+"""How late a scenario's later alert may still fire. One that comes later, such as a jobs-queue
+retry 16 minutes on, would open an incident for a launch that is over, so it is dropped (#151)."""
+
 ServerKind = Literal["metrics", "logs", "deploys", "actions"]
 """The kinds of tool server: what a service's catalog entry names namespaces for."""
 
@@ -265,10 +269,11 @@ class Runtime:
             if alert.delay_seconds == first:
                 incidents += [i for _, i in self.fire_alert(scenario, alert) if i is not None]
             else:
+                due = self.clock() + timedelta(seconds=alert.delay_seconds - first)
                 self.scheduler.schedule(
                     f"scenario:{scenario.id}:{index}",
-                    self.clock() + timedelta(seconds=alert.delay_seconds - first),
-                    {"scenario": scenario.id, "alert": str(index)},
+                    due,
+                    {"scenario": scenario.id, "alert": str(index), "due": due.isoformat()},
                 )
         return incidents
 
@@ -302,6 +307,10 @@ class Runtime:
             except DemoPaused:
                 logger.warning("Dropped the launch of %s: the demo environment is paused", job)
         elif "scenario" in job:
+            late = self.clock() - datetime.fromisoformat(job["due"]) if "due" in job else None
+            if late is not None and late > LATE_ALERT:
+                logger.warning("Dropped %s: it came %s after it was due", dict(job), late)
+                return
             scenario = load_scenario(self.config.scenarios_dir / f"{job['scenario']}.yaml")
             self.fire_alert(scenario, scenario.alerts[int(job["alert"])])
         elif "watchdog" in job:
@@ -878,9 +887,9 @@ def notify(send: Webhook, source_id: str) -> Callable[[Mapping[str, Any]], None]
 def legacy_monitor(
     ssm: "SSMClient", environment: Callable[[], DemoEnvironment | None]
 ) -> Callable[[], Endpoint | None]:
-    """The legacy monitor's address and API key, from the demo environment (#140). The key is read
-    once per process, for each parameter name."""
-    keys: dict[str, str] = {}
+    """The legacy monitor's address and API key, from the demo environment (#140). Both are read
+    on each call: a rebuilt `demo-env` gives the monitor a new key under the same parameter name,
+    and a warm process must not keep the old one."""
 
     def endpoint() -> Endpoint | None:
         found = environment()
@@ -889,10 +898,8 @@ def legacy_monitor(
         name = found.legacy_monitor_key_parameter
         if name is None:
             return None
-        if name not in keys:
-            value = ssm.get_parameter(Name=name, WithDecryption=True)["Parameter"].get("Value")
-            keys[name] = value or ""
-        return Endpoint(found.legacy_monitor_url, keys[name])
+        value = ssm.get_parameter(Name=name, WithDecryption=True)["Parameter"].get("Value")
+        return Endpoint(found.legacy_monitor_url, value or "")
 
     return endpoint
 
