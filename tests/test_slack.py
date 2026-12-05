@@ -16,10 +16,11 @@ from slack_sdk.signature import SignatureVerifier
 
 from incimesh.adapters.local import slack_socket
 from incimesh.adapters.slack import REFUSED, escape
+from incimesh.adapters.slack import message as incident_message
 from incimesh.app import composition, main
 from incimesh.app.composition import Runtime, build
 from incimesh.app.config import Config
-from incimesh.core.models import RosterEntry, Settings
+from incimesh.core.models import Owner, RosterEntry, Settings
 from tests.helpers import Clock, config, current, events, fire, settle
 
 ROSTER = (RosterEntry(name="Ana", slack_id="U0ANA"), RosterEntry(name="Ben", slack_id="U0BEN"))
@@ -91,6 +92,21 @@ def test_one_message_per_incident_mentions_the_person_paged(
     assert buttons(post["blocks"]) == ["Acknowledge", "Mark resolved", "Escalate"]
     [message] = events(runtime, incident.id, "slack_message")
     assert message.data == {"channel": "C0INCIDENTS", "ts": "1700000000.000001"}
+
+
+def test_the_owner_links_to_its_rotation_only_when_it_has_one(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    runtime = slack_runtime(tmp_path, monkeypatch, FakeSlack())
+    incident = fire(runtime, "bad-deploy-checkout")
+    rotation = "https://oncall.example.com/payments"
+    linked = incident.model_copy(update={"owner": Owner(team="payments", rotation=rotation)})
+
+    _, plain = incident_message(incident, [])
+    _, with_link = incident_message(linked, [])
+
+    assert "payments" in text(plain) and "on-call rotation" not in text(plain)
+    assert f"<{rotation}|on-call rotation>" in text(with_link)
 
 
 def test_the_message_follows_the_investigation_and_each_source(

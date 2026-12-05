@@ -11,9 +11,10 @@ sources:
 
 services:
   checkout:
+    # An owner can also have `rotation:`, a link to the team's on-call rotation, shown in Slack and
+    # the dashboard. The demo team has none, so the demo shows no link that goes nowhere.
     owner:
       team: payments
-      rotation: https://oncall.example.internal/teams/payments
     metrics: [alertmanager, legacy-monitor]
     logs: [alertmanager]
     deploys: [platform]

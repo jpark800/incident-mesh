@@ -105,7 +105,7 @@ services:
 
 `metrics`, `logs`, `deploys` and `actions` name the namespaces whose tools the agent gets for that service. A namespace that isn't an alert source, such as `platform`, is a system that only serves tools. `platform` stands for the system that deploys and runs services: locally the simulator, and on AWS Lambda and SSM Parameter Store (#114).
 
-`owner` is optional. The incident shows the owning team and a link to its on-call rotation in the dashboard and the Slack message, so the incident commander can bring that team in quickly. IncidentMesh never calls the link or pages the team. A service with no owner shows "no owner listed".
+`owner` is optional, and so is its `rotation`. The incident shows the owning team, and a link to its on-call rotation when one is listed, in the dashboard and the Slack message, so the incident commander can bring that team in quickly. IncidentMesh never calls the link or pages the team. A service with no owner shows "no owner listed".
 
 Each profile has its own sources file: `config/local/sources.yaml` and `config/aws/sources.yaml`. In phase 5 the AWS file lists the same two simulated sources as the local one (#126). Scenario files use the AWS profile's source IDs, so a simulated source declares the ID it stands in for: the local Alertmanager-style source has `simulates: cloudwatch-prod` and fires the scenario alerts written for CloudWatch.
 
@@ -328,7 +328,7 @@ A scenario's retrieval counts as a hit when one of its documents appears in the 
 - **The dashboard inbox always works.** Every page is an event in the event log, so the dashboard shows it and can act on it even when no other destination is configured.
 - **Slack (optional destination):**
   - One message per incident, with buttons: Acknowledge, Approve proposed action, Mark resolved and Escalate.
-  - The message is updated as the investigation progresses and the incident state changes, including the status of each source. It shows the owning team and its rotation link from the service catalog.
+  - The message is updated as the investigation progresses and the incident state changes, including the status of each source. It shows the owning team from the service catalog, with its rotation link when one is listed.
   - The person paged is @-mentioned using the Slack ID from the roster. A later page, after an escalation, also posts a reply in the message's thread that @-mentions the next person.
   - Button clicks are accepted only from roster members: the clicker's Slack user ID must match a roster member's Slack ID. A click then goes through the same decision path as the dashboard, so the approval policy and the self-approval check apply. Anyone else gets a reply only they can see.
   - The message's channel and timestamp are kept in the event log as a `slack_message` event, so any process can update the message.

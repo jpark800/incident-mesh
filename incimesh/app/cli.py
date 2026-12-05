@@ -140,7 +140,8 @@ def show(runtime: Runtime, args: argparse.Namespace) -> None:
     owner = incident.owner
     print(f"{incident.id}  {incident.title}")
     print(f"Service: {incident.service}  State: {incident.state}")
-    print(f"Owner: {owner.team} ({owner.rotation})" if owner else "Owner: no owner listed")
+    team = owner.team if owner else "no owner listed"
+    print(f"Owner: {team} ({owner.rotation})" if owner and owner.rotation else f"Owner: {team}")
     print(f"Investigation: {incident.investigation_status or 'not started'}")
     print(f"Proposed action: {proposal(incident)}")
     print("Alerts:")

@@ -42,12 +42,30 @@ def test_show_lists_owner_alerts_and_timeline(capsys: pytest.CaptureFixture[str]
 
     lines = run(capsys, "show", incident)
 
-    assert "Owner: payments (https://oncall.example.internal/teams/payments)" in lines
+    assert "Owner: payments" in lines
     assert lines[3:5] == ["Investigation: not started", "Proposed action: none"]
     assert lines[5] == "Alerts:" and lines[6].startswith("  alertmanager ")
     assert lines[7] == "  legacy-monitor chk-checkout-http-5xx: firing"
     assert any("paged nobody on the roster" in line for line in lines)
     assert lines[-1].endswith("acknowledged by ana")
+
+
+def test_show_links_the_owners_rotation_when_it_has_one(
+    capsys: pytest.CaptureFixture[str], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    sources = (ROOT / "config/local/sources.yaml").read_text()
+    linked = sources.replace(
+        "      team: payments\n",
+        "      team: payments\n      rotation: https://oncall.example.com/payments\n",
+    )
+    assert linked != sources
+    (tmp_path / "config").mkdir()
+    (tmp_path / "config/sources.yaml").write_text(linked)
+    monkeypatch.setenv("INCIMESH_SOURCES", str(tmp_path / "config/sources.yaml"))
+
+    lines = run(capsys, "show", fire(capsys))
+
+    assert "Owner: payments (https://oncall.example.com/payments)" in lines
 
 
 def test_show_reports_the_last_action_on_each_source(

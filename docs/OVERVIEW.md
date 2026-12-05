@@ -100,7 +100,7 @@ Available in both reference implementations.
 
 - **Public, no login (AWS):** replays of past incidents, eval results and an architecture page.
 - **Signed in:** launch an incident scenario (latency spike, bad deploy, error burst), watch the agent investigate live, and act as the on-call engineer: Acknowledge, Approve the proposed action, Mark resolved or Escalate.
-- **Owning team:** each incident shows the team that owns the affected service and a link to that team's on-call rotation.
+- **Owning team:** each incident shows the team that owns the affected service and, when one is listed, a link to that team's on-call rotation.
 - **Sources:** each incident shows which systems its alerts came from and the status of every `AlertAction` sent back, such as "resolved" or "not supported: clears when the metric recovers".
 - **Notifications:** every page appears in the dashboard's on-call inbox, whether or not Slack is configured. When Slack is configured, the same actions are available as buttons on the Slack message.
 - **Settings:** the on-call roster (name, Slack ID and email for each person, listed in escalation order) and the escalation timeout (default 10 minutes). Only admins can change them on AWS.
