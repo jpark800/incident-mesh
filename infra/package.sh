@@ -20,8 +20,11 @@ install() {
   shift
   uv export --quiet --frozen --no-default-groups --no-emit-project --no-hashes "$@" \
     -o "$build/requirements.txt"
-  uv pip install --quiet --target "$target" --python-platform aarch64-manylinux_2_28 \
-    --python-version 3.12 --only-binary=:all: -r "$build/requirements.txt"
+  # The console scripts' first line names the interpreter given here. Without it, a build run
+  # under `uv run --with` names a temporary environment, so every build differs.
+  uv pip install --quiet --target "$target" --python "$PWD/.venv/bin/python" \
+    --python-platform aarch64-manylinux_2_28 --python-version 3.12 --only-binary=:all: \
+    -r "$build/requirements.txt"
   mkdir -p "$target/config"
   cp -R incimesh "$target/incimesh"
   cp -R config/aws "$target/config/aws"
