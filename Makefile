@@ -40,9 +40,14 @@ init-%:
 		-backend-config="bucket=$(STATE_BUCKET)" -backend-config="key=$*.tfstate" \
 		-backend-config="region=$(REGION)" -backend-config="use_lockfile=true"
 
-# Each stack gets only the variables it declares.
-VARS_data = TF_VAR_email=$(call secret,INCIMESH_BUDGET_EMAIL)
-VARS_agent = TF_VAR_openrouter_api_key=$(call secret,OPENROUTER_API_KEY) TF_VAR_state_bucket=$(STATE_BUCKET)
+# Each stack gets only the variables it declares. Slack on AWS is on when .env holds the AWS
+# Slack app's bot token (#132).
+VARS_data = TF_VAR_email=$(call secret,INCIMESH_BUDGET_EMAIL) \
+	TF_VAR_slack=$$(grep -q '^SLACK_AWS_BOT_TOKEN=.' .env && echo true || echo false) \
+	TF_VAR_slack_bot_token=$(call secret,SLACK_AWS_BOT_TOKEN) \
+	TF_VAR_slack_signing_secret=$(call secret,SLACK_AWS_SIGNING_SECRET)
+VARS_agent = TF_VAR_openrouter_api_key=$(call secret,OPENROUTER_API_KEY) TF_VAR_state_bucket=$(STATE_BUCKET) \
+	TF_VAR_slack_channel=$(call env,INCIMESH_SLACK_CHANNEL)
 VARS_web = TF_VAR_state_bucket=$(STATE_BUCKET)
 
 up-%: init-%

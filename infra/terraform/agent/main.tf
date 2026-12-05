@@ -55,6 +55,12 @@ variable "settings" {
   }
 }
 
+variable "slack_channel" {
+  description = "INCIMESH_SLACK_CHANNEL in .env: the channel's ID, shared with the local app (#132)."
+  type        = string
+  default     = ""
+}
+
 data "aws_caller_identity" "me" {}
 
 data "terraform_remote_state" "data" {
@@ -273,7 +279,7 @@ locals {
     INCIMESH_AWS_SCHEDULER_ROLE_ARN = aws_iam_role.scheduler.arn
     INCIMESH_AWS_KEY_PROVIDER       = aws_bedrockagentcore_api_key_credential_provider.openrouter.name
     INCIMESH_AWS_SSM_PREFIX         = local.data.ssm_prefix
-  })
+  }, var.slack_channel == "" ? {} : { INCIMESH_SLACK_CHANNEL = var.slack_channel })
 }
 
 resource "aws_bedrockagentcore_agent_runtime" "agent" {

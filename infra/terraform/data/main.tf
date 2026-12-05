@@ -38,6 +38,34 @@ variable "ssm_prefix" {
   default = "/incimesh"
 }
 
+variable "slack" {
+  description = "Whether .env holds the AWS Slack app's secrets (#132)."
+  type        = bool
+  default     = false
+}
+
+variable "slack_bot_token" {
+  description = "SLACK_AWS_BOT_TOKEN in .env. Written to SSM, never to the state."
+  type        = string
+  sensitive   = true
+  ephemeral   = true
+  default     = null
+}
+
+variable "slack_signing_secret" {
+  description = "SLACK_AWS_SIGNING_SECRET in .env. Written to SSM, never to the state."
+  type        = string
+  sensitive   = true
+  ephemeral   = true
+  default     = null
+}
+
+variable "slack_secrets_version" {
+  description = "Increase it to write new Slack secrets."
+  type        = number
+  default     = 2
+}
+
 data "aws_caller_identity" "me" {}
 
 locals {
@@ -206,8 +234,8 @@ resource "aws_cognito_user_group" "demo" {
   description  = "Can launch scenarios and act on incidents."
 }
 
-# SSM: the intake webhook's bearer token, generated here and kept out of the state. Slack's
-# parameters are added under the same prefix when Slack is set up on AWS.
+# SSM: the intake webhook's bearer token, generated here, and the AWS Slack app's secrets from .env.
+# None of them is kept in the state.
 
 ephemeral "random_password" "intake" {
   length  = 40
@@ -219,6 +247,22 @@ resource "aws_ssm_parameter" "intake_token" {
   type             = "SecureString"
   value_wo         = ephemeral.random_password.intake.result
   value_wo_version = 1
+}
+
+resource "aws_ssm_parameter" "slack_bot_token" {
+  count            = var.slack ? 1 : 0
+  name             = "${var.ssm_prefix}/slack-bot-token"
+  type             = "SecureString"
+  value_wo         = var.slack_bot_token
+  value_wo_version = var.slack_secrets_version
+}
+
+resource "aws_ssm_parameter" "slack_signing_secret" {
+  count            = var.slack ? 1 : 0
+  name             = "${var.ssm_prefix}/slack-signing-secret"
+  type             = "SecureString"
+  value_wo         = var.slack_signing_secret
+  value_wo_version = var.slack_secrets_version
 }
 
 output "table" {
@@ -269,6 +313,10 @@ output "client_id" {
 output "oidc_issuer" {
   value = "https://cognito-idp.${var.region}.amazonaws.com/${aws_cognito_user_pool.users.id}"
 }
+output "slack_secrets_version" {
+  value = var.slack_secrets_version
+}
+
 output "ssm_prefix" {
   value = var.ssm_prefix
 }

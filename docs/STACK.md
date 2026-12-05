@@ -37,7 +37,7 @@ Used by both reference implementations.
 | Large tool outputs | Local filesystem | S3 |
 | Escalation timers and investigation jobs | Jobs in SQLite, run by the server's worker loop; investigations on a thread pool (#80, #85) | An SQS FIFO queue, one message group per incident, read by a jobs Lambda that sends investigations to the agent; EventBridge Scheduler one-time schedules send timers to the queue (#124) |
 | `AlertAction` delivery | In-process worker reading the outbox | DynamoDB Streams → EventBridge Pipe → event bus → per-source rules, with dead-letter queues |
-| Slack connection | Socket Mode, through `slack_sdk`'s `SocketModeClient` (#107) | HTTP interactivity through API Gateway |
+| Slack connection | Socket Mode, through `slack_sdk`'s `SocketModeClient` (#107) | HTTP interactivity through API Gateway, with a second Slack app (#132) |
 | Secrets | `.env` file, kept out of git; `.env.example` lists the keys | SSM Parameter Store for Slack's secrets and the intake webhook's token; AgentCore Identity for the OpenRouter key, which the agent and the Lambdas each read with their own workload identity (#120, #123) |
 | Auth | Off (single local user) | Cognito through a generic OIDC check, with one-time email codes; Google sign-in in phase 6 (#27, #119) |
 | Dashboard hosting | Served by FastAPI | S3 + CloudFront; API on API Gateway + Lambda |

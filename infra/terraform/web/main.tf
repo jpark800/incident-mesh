@@ -64,6 +64,8 @@ locals {
     INCIMESH_AWS_AGENT_RUNTIME_ARN = local.agent.runtime_arn
     INCIMESH_AWS_INTAKE_URL        = "${aws_apigatewayv2_api.http.api_endpoint}/api/intake"
     INCIMESH_AWS_WORKLOAD_NAME     = local.agent.workload_name
+    # A Lambda reads the secrets once, when it starts: a new version starts them again.
+    INCIMESH_SECRETS_VERSION = local.data.slack_secrets_version
   })
 }
 
@@ -158,6 +160,24 @@ resource "aws_apigatewayv2_stage" "default" {
   api_id      = aws_apigatewayv2_api.http.id
   name        = "$default"
   auto_deploy = true
+  # One line per request, since the app doesn't log the requests it refuses.
+  access_log_settings {
+    destination_arn = aws_cloudwatch_log_group.api_access.arn
+    format = jsonencode({
+      id      = "$context.requestId"
+      time    = "$context.requestTime"
+      method  = "$context.httpMethod"
+      path    = "$context.path"
+      status  = "$context.status"
+      latency = "$context.responseLatency"
+      error   = "$context.integrationErrorMessage"
+    })
+  }
+}
+
+resource "aws_cloudwatch_log_group" "api_access" {
+  name              = "/aws/apigateway/incimesh"
+  retention_in_days = 14
 }
 
 resource "aws_apigatewayv2_integration" "api" {

@@ -1,0 +1,22 @@
+# The Slack app for the AWS profile, separate from the local one: Socket Mode is off, and Slack
+# sends clicks to the HTTP API, signed with this app's signing secret. Before pasting it under
+# "Create New App", then "From a manifest", put the web stack's api_url output in request_url.
+# Copy the bot token and the signing secret to .env as SLACK_AWS_BOT_TOKEN and
+# SLACK_AWS_SIGNING_SECRET (checked 2026-12-04).
+_metadata:
+  major_version: 1
+display_information:
+  name: IncidentMesh AWS
+features:
+  bot_user:
+    display_name: IncidentMesh AWS
+oauth_config:
+  scopes:
+    bot:
+      # Covers chat.postMessage, chat.update and chat.postEphemeral, the only calls IncidentMesh makes.
+      - chat:write
+settings:
+  interactivity:
+    is_enabled: true
+    request_url: https://API-URL/api/slack/interactions
+  socket_mode_enabled: false

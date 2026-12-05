@@ -335,7 +335,7 @@ A scenario's retrieval counts as a hit when one of its documents appears in the 
   - Text from alerts and the model is escaped, so it can't mention anyone or form a link.
   - Slack errors are logged and never stop the lifecycle; paging never waits on Slack. Slack is on only when both tokens and `INCIMESH_SLACK_CHANNEL` are set (#107).
   - Locally, Slack connects through Socket Mode, so no public URL is needed. On AWS, Slack calls an API Gateway endpoint that verifies Slack's request signature, replies within Slack's 3-second limit, and processes the click asynchronously.
-  - Slack tokens are stored in SSM Parameter Store (AWS) or a local `.env` file.
+  - Locally and on AWS, Slack has two separate apps, made from `config/local/slack-app.yaml` and `config/aws/slack-app.yaml`, which post to the same channel (#132). Slack's secrets are in `.env`; `make up` copies the AWS app's to SSM Parameter Store.
 - **Email:** not built. Email addresses are kept in the roster for later use.
 
 ## Settings
@@ -453,7 +453,7 @@ The AWS reference is defined in Terraform, split into separate stacks so parts c
 | `bootstrap` | S3 bucket for Terraform state, using S3's native state locking; the AWS Budgets alarm (#118) | Last, and only for a full teardown |
 | `data` | DynamoDB tables (the main table with a stream, the simulated sources' table, the checkpoints), the S3 bucket, the S3 Vectors index, the Cognito user pool and its SES sender, SSM parameters | Loses incidents, memory and users unless `retain_data = true` |
 | `agent` | AgentCore Runtime with the bucket for its zip, the OpenRouter key in AgentCore Identity (#120) and the Lambdas' workload identity (#123), the jobs queue, the schedule group and its role, and the IAM policy every process shares (#125). From phase 6: Gateway, Policy, tool Lambdas and the SNS topic | Yes; redeploy rebuilds it |
-| `web` | API Gateway, the API, jobs and action adapter Lambdas, and outbox delivery: the EventBridge Pipe, the bus, one rule per source and the dead-letter queues (#125). From phase 6: the dashboard bucket and the CloudFront distribution | Yes |
+| `web` | API Gateway, the API, jobs and action adapter Lambdas, and outbox delivery: the EventBridge Pipe, the bus, one rule per source and the dead-letter queues (#125), and the API's access log, a line per request. From phase 6: the dashboard bucket and the CloudFront distribution | Yes |
 | `demo-env` | Demo service, simulated legacy monitor, CloudWatch alarms, traffic generator | Yes; removing it stops the per-alarm monthly charge |
 
 Stacks read each other's outputs through `terraform_remote_state`. `bootstrap` keeps its own state in its folder, since the bucket it creates holds the other stacks' state. Make targets wrap the order, reading the AWS profile, the region, the budget address and the OpenRouter key from `.env`:
@@ -616,7 +616,7 @@ incimesh/        Python package (CLI: incimesh)
                    investigation job runner, Lambda handlers (aws.py), the agent (agent.py)
 dashboard/         Vite + React + TypeScript frontend
 scenarios/         scenario YAML, with fixtures in scenarios/fixtures/<id>/
-config/            per-profile configuration: config/local/ (sources, the Slack app manifest) and config/aws/sources.yaml
+config/            per-profile configuration: config/local/ and config/aws/, each with its sources and Slack app manifest
 data/
   runbooks/        seed runbooks
   incidents/       seed past incidents
