@@ -96,10 +96,11 @@ test("asks for a roster before anyone can decide", async () => {
   await userEvent.type(screen.getByRole("textbox"), "x");
   await userEvent.click(screen.getByRole("button", { name: "Add note" }));
 
-  expect(
-    screen.getByText("Acting as nobody: add people in Settings"),
-  ).toBeInTheDocument();
   expect(await screen.findAllByRole("alert")).toHaveLength(2);
+  // Once where the actor is shown, and in each refusal.
+  expect(screen.getAllByText("Add yourself to the roster first.")).toHaveLength(
+    3,
+  );
 });
 
 test("a closed incident has nothing left to decide", async () => {

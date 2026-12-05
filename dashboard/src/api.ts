@@ -1,3 +1,5 @@
+import { bearer } from "./auth";
+
 export interface Health {
   status: string;
   profile: string;
@@ -156,18 +158,24 @@ export class ApiError extends Error {
 }
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
+  const token = await bearer();
   const response = await fetch(path, {
     ...init,
-    headers: { "Content-Type": "application/json" },
+    headers: {
+      "Content-Type": "application/json",
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
+    },
   });
   if (!response.ok) {
     const body = (await response.json().catch(() => null)) as {
       detail?: unknown;
     } | null;
     const detail =
-      typeof body?.detail === "string"
-        ? body.detail
-        : `Request failed with status ${String(response.status)}`;
+      response.status === 401
+        ? "Sign in first."
+        : typeof body?.detail === "string"
+          ? body.detail
+          : `Request failed with status ${String(response.status)}`;
     throw new ApiError(response.status, detail);
   }
   return (await response.json()) as T;

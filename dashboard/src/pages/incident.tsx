@@ -190,11 +190,11 @@ function MetricsCard({ incident }: { incident: Incident }) {
 }
 
 function DecisionsCard({ incident }: { incident: Incident }) {
-  const { name } = useActingAs();
+  const { name, nobody } = useActingAs();
   const client = useQueryClient();
   const decide = useMutation({
     mutationFn: (decision: Decision) => {
-      if (name === null) throw new Error("Add yourself to the roster first.");
+      if (name === null) throw new Error(nobody);
       return api.decide(incident.id, decision, name);
     },
     onSettled: () => client.invalidateQueries({ queryKey: ["incident"] }),
@@ -235,7 +235,7 @@ function DecisionsCard({ incident }: { incident: Incident }) {
           </p>
         )}
         <p className="text-sm text-muted-foreground">
-          Acting as {name ?? "nobody: add people in Settings"}
+          {name ? `Acting as ${name}` : nobody}
         </p>
         {decide.error && (
           <p role="alert" className="text-sm text-raspberry-text">
@@ -308,12 +308,12 @@ function NotesCard({
   incident: Incident;
   events: IncidentEvent[];
 }) {
-  const { name } = useActingAs();
+  const { name, nobody } = useActingAs();
   const [text, setText] = useState("");
   const client = useQueryClient();
   const add = useMutation({
     mutationFn: (note: string) => {
-      if (name === null) throw new Error("Add yourself to the roster first.");
+      if (name === null) throw new Error(nobody);
       return api.note(incident.id, name, note);
     },
     onSuccess: () => {

@@ -19,10 +19,10 @@ test("shows the backend as unreachable when the health check fails", async () =>
   expect(await screen.findByText("Backend unreachable")).toBeInTheDocument();
 });
 
-test("shows the check in progress until the backend answers", () => {
+test("shows the check in progress until the backend answers", async () => {
   renderAt("/architecture", { "/api/health": new Promise(() => undefined) });
 
-  expect(screen.getByText("Checking backend")).toBeInTheDocument();
+  expect(await screen.findByText("Checking backend")).toBeInTheDocument();
 });
 
 test("acts as the first person on the roster until another is chosen", async () => {
@@ -45,17 +45,17 @@ test("hides the person picker while nobody is on the roster", async () => {
   expect(screen.queryByRole("combobox")).not.toBeInTheDocument();
 });
 
-test("says when there is no page at an address", () => {
+test("says when there is no page at an address", async () => {
   renderAt("/nowhere");
 
-  expect(screen.getByText("There is no page here.")).toBeInTheDocument();
+  expect(await screen.findByText("There is no page here.")).toBeInTheDocument();
 });
 
-test("the architecture page lists what holds everywhere", () => {
+test("the architecture page lists what holds everywhere", async () => {
   renderAt("/architecture");
 
   expect(
-    screen.getByRole("heading", { name: "Guarantees" }),
+    await screen.findByRole("heading", { name: "Guarantees" }),
   ).toBeInTheDocument();
   expect(
     screen.getByText("Nobody approves their own proposal."),

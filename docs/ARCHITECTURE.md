@@ -68,7 +68,7 @@ flowchart LR
 | Notifications | own: `Notifier` | dashboard inbox (always); Slack via Socket Mode (optional) | dashboard inbox (always); Slack via HTTP interactivity |
 | Tracing and evals | OpenTelemetry / Langfuse | off by default; Langfuse optional | Langfuse Cloud; AgentCore Observability |
 | Hosting | thin entry points | one Python process (FastAPI) | AgentCore Runtime for the agent; Lambda for the API (with the intake webhook, decisions and Slack's clicks), jobs, action adapters and, from phase 6, tools (#125) |
-| Auth | OIDC token check | off (single local user) | Cognito, with one-time email codes (#119) |
+| Auth | OIDC token check | off (single local user) | Cognito managed login, with one-time email codes (#119) and Google (#142) |
 
 ## Multiple sources
 
@@ -355,7 +355,7 @@ Managed in the dashboard and stored through `SettingsStore`.
   - Tailwind CSS with shadcn/ui components.
   - React Router for the pages (#109).
   - Recharts for the metric chart and the eval results.
-  - `react-oidc-context` for login, a generic OIDC client, so the auth provider stays swappable.
+  - `react-oidc-context`, on `oidc-client-ts`, for login: a generic OIDC client, so the auth provider stays swappable (#142).
 - **Look:** follows [BRAND.md](BRAND.md): its fonts, colors, surfaces and tone, in light and dark mode. Dark mode follows the system setting (#109).
 - **Pages:**
   - **Incidents:** the list, and each incident with its diagnosis, metric chart, live timeline, decisions, per-source status, the people paged, the owning team and notes. The metric chart reads each source's `query_metrics` tool for the incident's metric (#111).
@@ -367,13 +367,13 @@ Managed in the dashboard and stored through `SettingsStore`.
   - **Architecture:** the flow, the guarantees, and the ports with their local and AWS adapters.
 - **Model cost per 1,000 incidents.** Eval results show each model's cost per 1,000 incidents next to accuracy, explanation quality, retrieval, tool calls and latency. One incident often costs a fraction of a cent, which would read as $0.00 in BRAND.md's dollar format.
 - **Data:** reads the event log through the API and polls every 1–2 seconds.
-- **Hosting:** locally, the FastAPI process serves the built frontend. During development, `npm run dev` runs the backend and the Vite dev server. On AWS, the static build is on S3 and CloudFront, and the API runs on API Gateway and Lambda.
+- **Hosting:** locally, the FastAPI process serves the built frontend. During development, `npm run dev` runs the backend and the Vite dev server. On AWS, the static build is in a private S3 bucket behind CloudFront, and the same distribution sends `/api/*` to the API on API Gateway and Lambda, so the dashboard calls the API by path everywhere (#142). A CloudFront Function serves `index.html` for the dashboard's own routes.
 
 ## Auth
 
 - The backend verifies OIDC JWTs, and the issuer is configuration.
 - **Local:** auth is off, with a single local user. The dashboard's "Acting as" picker names the roster member that decisions and notes come from, as the CLI's `--as` does (#110).
-- **AWS:** a Cognito user pool with one-time email codes, and two groups, `admin` and `demo`. Google sign-in comes in phase 6 (#119). The API checks the Cognito ID token itself through the generic check, so API Gateway has no authorizer. SES sends the codes from the `.env` address; while the SES account is in the sandbox, codes reach only verified addresses (#127). A code can be used for 15 minutes (#131).
+- **AWS:** a Cognito user pool with one-time email codes, and two groups, `admin` and `demo`. The dashboard signs in through Cognito managed login, with the authorization code flow and PKCE and an app client of its own (#142). It reads the issuer and the client ID from the `config.json` the `web` stack writes, and the rest from the issuer's discovery document; without that file, as locally, auth is off. Google sign-in is an identity provider in the user pool once its OAuth client is in `.env`. Anyone signed in can launch scenarios and act on incidents; approvals still need what the approval policy allows, by default a roster member, and only `admin` changes settings. The API checks the Cognito ID token itself through the generic check, so API Gateway has no authorizer. SES sends the codes from the `.env` address; while the SES account is in the sandbox, codes reach only verified addresses (#127). A code can be used for 15 minutes (#131).
 - **Public pages:** replays, eval results and architecture need no login. Launching scenarios, taking on-call actions and changing settings require login.
 - **Switching providers:** moving to another OIDC provider, such as Clerk, means changing the issuer setting and the login configuration in the frontend.
 
@@ -465,9 +465,9 @@ The AWS reference is defined in Terraform, split into separate stacks so parts c
 | Stack | Contents | Safe to destroy? |
 | :--- | :--- | :--- |
 | `bootstrap` | S3 bucket for Terraform state, using S3's native state locking; the AWS Budgets alarm (#118) | Last, and only for a full teardown |
-| `data` | DynamoDB tables (the main table with a stream, the simulated sources' table, the checkpoints), the S3 bucket, the S3 Vectors index, the Cognito user pool and its SES sender, SSM parameters | Loses incidents, memory and users unless `retain_data = true` |
+| `data` | DynamoDB tables (the main table with a stream, the simulated sources' table, the checkpoints), the S3 bucket, the S3 Vectors index, the Cognito user pool with its SES sender, its managed login domain and, once set up, the Google identity provider (#142), SSM parameters | Loses incidents, memory and users unless `retain_data = true` |
 | `agent` | AgentCore Runtime with the bucket for its zip and the Lambdas' zip, the OpenRouter key in AgentCore Identity (#120) and the Lambdas' workload identity (#123), the jobs queue, the schedule group and its role, the IAM policy every process shares (#125), the CloudWatch alarms' SNS topic (#136), and AgentCore Gateway with a target per source namespace and the tools Lambda (#138), and AgentCore Policy's engine and Cedar policies (#139) | Yes; redeploy rebuilds it |
-| `web` | API Gateway, the API, jobs, action adapter and alarms Lambdas, and outbox delivery: the EventBridge Pipe, the bus, one rule per source and the dead-letter queues (#125), and the API's access log, a line per request. From phase 6: the dashboard bucket and the CloudFront distribution | Yes |
+| `web` | API Gateway, the API, jobs, action adapter and alarms Lambdas, and outbox delivery: the EventBridge Pipe, the bus, one rule per source and the dead-letter queues (#125), and the API's access log, a line per request. The dashboard: its bucket and build, the CloudFront distribution, which also sends `/api/*` to the API, the dashboard's Cognito app client and its `config.json` (#142) | Yes |
 | `demo-env` | The demo service and its `live` alias, its flags parameter, the traffic generator and its scheduler role, the CloudWatch alarms, the simulated legacy monitor with its table, API key and function URL (#140), and the parameter that tells the other stacks' processes about them (#134) | Yes; removing it stops the alarms' hourly charge and turns off launches |
 
 Stacks read each other's outputs through `terraform_remote_state`. `bootstrap` keeps its own state in its folder, since the bucket it creates holds the other stacks' state. Make targets wrap the order, reading the AWS profile, the region, the budget address and the OpenRouter key from `.env`:
@@ -480,12 +480,11 @@ Stacks read each other's outputs through `terraform_remote_state`. `bootstrap` k
 | `make pause` | Destroys `demo-env` and turns off the scenario launcher; data and the dashboard stay up |
 | `make down` | Destroys everything except `bootstrap` and `data` |
 | `make nuke` | Destroys everything, including data and state, after a typed confirmation |
-| `make package` | Builds the Lambda, agent and demo service zips for arm64 Linux into `dist/` (#129, #134), and the Gateway's tool definitions (#138) |
+| `make package` | Builds the Lambda, agent and demo service zips for arm64 Linux into `dist/` (#129, #134), the Gateway's tool definitions (#138) and the dashboard, which `make up` uploads with the `web` stack (#142) |
 | `make deploy-agent` | Builds the zips and applies the `agent` stack, which uploads the agent's zip and updates the runtime (#116) |
 | `make seed-memory` | Adds the seed memory to S3 Vectors, from this machine. Documents keep their IDs, so running it again replaces them |
 | `make check-aws` | The deploy check: one scenario end to end through the HTTP API (#128). It calls the deployed model |
 | `make contract-aws` | Runs the contract suites against AWS. Each test creates its own resources, and the run deletes them |
-| `make deploy-dashboard` | Builds the frontend, uploads it and invalidates the CloudFront cache |
 
 For a clean full teardown, buckets set `force_destroy`, and DynamoDB deletion protection is off unless `retain_data = true`.
 

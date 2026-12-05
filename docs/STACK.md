@@ -39,8 +39,8 @@ Used by both reference implementations.
 | `AlertAction` delivery | In-process worker reading the outbox | DynamoDB Streams → EventBridge Pipe → event bus → per-source rules, with dead-letter queues |
 | Slack connection | Socket Mode, through `slack_sdk`'s `SocketModeClient` (#107) | HTTP interactivity through API Gateway, with a second Slack app (#132) |
 | Secrets | `.env` file, kept out of git; `.env.example` lists the keys | SSM Parameter Store for Slack's secrets and the intake webhook's token; AgentCore Identity for the OpenRouter key, which the agent and the Lambdas each read with their own workload identity (#120, #123) |
-| Auth | Off (single local user) | Cognito through a generic OIDC check, with one-time email codes; Google sign-in in phase 6 (#27, #119) |
-| Dashboard hosting | Served by FastAPI | S3 + CloudFront; API on API Gateway + Lambda |
+| Auth | Off (single local user) | Cognito through a generic OIDC check, signing in through managed login with one-time email codes, and Google once its OAuth client is in `.env` (#27, #119, #142) |
+| Dashboard hosting | Served by FastAPI | S3 + CloudFront, which also sends `/api/*` to the API on API Gateway + Lambda (#142) |
 | Tracing | Off by default; Langfuse optional | Langfuse Cloud; AgentCore Observability (traces to CloudWatch) |
 | Second guardrail layer | — | AgentCore Policy at the Gateway, in `ENFORCE` mode, with Cedar rules on callers, services and parameter limits (#16, #139) |
 
@@ -54,7 +54,7 @@ Used by both reference implementations.
 | Styling and components | Tailwind CSS, shadcn/ui (on `radix-ui` and the `cn` class helper), themed per [BRAND.md](BRAND.md) in light and dark mode (#109) |
 | Fonts | Instrument Sans, Instrument Serif and JetBrains Mono, from Google Fonts |
 | Charts | Recharts: the metric chart and the eval results |
-| Login | `react-oidc-context` (provider-agnostic OIDC client) |
+| Login | `react-oidc-context` on `oidc-client-ts` (provider-agnostic OIDC client, code flow with PKCE; #142) |
 
 ## AWS demo environment
 

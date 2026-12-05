@@ -9,11 +9,22 @@ export interface Call {
   method: string;
   url: string;
   body: unknown;
+  /** The Authorization header, when the request has one. */
+  authorization?: string;
 }
 
 /** A response for a request, by "METHOD /path" or by "/path" for any method. A Response is
  * returned as it is; anything else as JSON. A function is called with the request body. */
 export type Responses = Record<string, unknown>;
+
+/** A request body: JSON as its value, anything else, such as a form, as its text. */
+function parse(text: string): unknown {
+  try {
+    return JSON.parse(text) as unknown;
+  } catch {
+    return text;
+  }
+}
 
 /** Render the app at `path`, answering its requests from `responses`. Returns the requests made. */
 export function renderAt(path: string, responses: Responses = {}): Call[] {
@@ -29,9 +40,16 @@ export function renderAt(path: string, responses: Responses = {}): Call[] {
       const method = init?.method ?? "GET";
       const body =
         typeof init?.body === "string"
-          ? (JSON.parse(init.body) as unknown)
-          : undefined;
-      calls.push({ method, url, body });
+          ? parse(init.body)
+          : init?.body instanceof URLSearchParams
+            ? init.body.toString()
+            : undefined;
+      const authorization = new Headers(init?.headers).get("Authorization");
+      calls.push(
+        authorization === null
+          ? { method, url, body }
+          : { method, url, body, authorization },
+      );
       let answer = answers[`${method} ${url}`] ?? answers[url];
       if (typeof answer === "function")
         answer = (answer as (b: unknown) => unknown)(body);

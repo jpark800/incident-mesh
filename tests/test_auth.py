@@ -51,7 +51,7 @@ def signed(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[TestClient,
         Settings(roster=(RosterEntry(name="Ana", email="Ana@Example.com"), RosterEntry(name="Ben")))
     )
     config = runtime.config.model_copy(
-        update={"auth": "oidc", "oidc_issuer": ISSUER, "oidc_client_id": "client-1"}
+        update={"auth": "oidc", "oidc_issuer": ISSUER, "oidc_client_id": "client-1,client-2"}
     )
     runtime = dataclasses.replace(runtime, config=config)
     return TestClient(create_app(runtime, background=False)), runtime
@@ -75,6 +75,15 @@ def test_actions_settings_and_the_inbox_need_a_valid_token(signed: tuple[TestCli
     assert client.post(decide, json={"decision": "acknowledge"}, headers=expired).status_code == 401
     other = token("ana@example.com", aud="someone-else")
     assert client.post(decide, json={"decision": "acknowledge"}, headers=other).status_code == 401
+
+
+def test_a_token_for_any_listed_client_is_accepted(signed: tuple[TestClient, Any]):
+    client, _ = signed
+    assert client.get("/api/inbox", headers=token("ana@example.com", aud="client-2")).is_success
+    assert (
+        client.get("/api/inbox", headers=token("ana@example.com", aud="client-3")).status_code
+        == 401
+    )
 
 
 def test_the_caller_acts_as_the_roster_member_with_their_email(signed: tuple[TestClient, Any]):

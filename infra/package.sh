@@ -8,7 +8,8 @@
 #                     monitor (#140): incimesh/demo alone, which needs only the boto3 that the
 #                     Lambda runtime has
 #
-# and dist/gateway.json, the AgentCore Gateway's targets and tools, and the Cedar policies (#138, #139).
+# dist/gateway.json, the AgentCore Gateway's targets and tools, and the Cedar policies (#138, #139),
+# and dashboard/dist, the dashboard's static build, which the web stack puts on S3 (#142).
 #
 # The first two hold the incimesh package, the AWS sources file and the scenarios. Wheels must be
 # built for manylinux_2_28 or older: Lambda and AgentCore Runtime run Amazon Linux 2023.
@@ -39,6 +40,10 @@ install() {
 }
 
 install "$build/lambda"
+# The model comparison and the judge's validation, which the dashboard's public evals page shows
+# (#28, #142). Copied by name: nothing else in data/evals is published.
+mkdir -p "$build/lambda/data/evals"
+cp data/evals/comparison.json data/evals/judge-validation.json "$build/lambda/data/evals/"
 install "$build/agent" --group embeddings
 cat > "$build/agent/main.py" <<'PY'
 """The agent's entry point on AgentCore Runtime (#116). Paths in the configuration are relative to
@@ -78,3 +83,4 @@ for name in lambda agent demo; do
   (cd "$build/$name" && find . -type f -o -type l | LC_ALL=C sort | zip -qX -y "../$name.zip" -@)
 done
 ls -lh "$build/lambda.zip" "$build/agent.zip" "$build/demo.zip" | awk '{print $5, $NF}'
+npm run --silent build -w dashboard >/dev/null

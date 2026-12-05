@@ -46,7 +46,9 @@ init-%:
 VARS_data = TF_VAR_email=$(call secret,INCIMESH_BUDGET_EMAIL) \
 	TF_VAR_slack=$$(grep -q '^SLACK_AWS_BOT_TOKEN=.' .env && echo true || echo false) \
 	TF_VAR_slack_bot_token=$(call secret,SLACK_AWS_BOT_TOKEN) \
-	TF_VAR_slack_signing_secret=$(call secret,SLACK_AWS_SIGNING_SECRET)
+	TF_VAR_slack_signing_secret=$(call secret,SLACK_AWS_SIGNING_SECRET) \
+	TF_VAR_google_client_id=$(call secret,GOOGLE_CLIENT_ID) \
+	TF_VAR_google_client_secret=$(call secret,GOOGLE_CLIENT_SECRET)
 VARS_agent = TF_VAR_openrouter_api_key=$(call secret,OPENROUTER_API_KEY) TF_VAR_state_bucket=$(STATE_BUCKET) \
 	TF_VAR_slack_channel=$(call env,INCIMESH_SLACK_CHANNEL)
 VARS_web = TF_VAR_state_bucket=$(STATE_BUCKET)
@@ -54,7 +56,7 @@ VARS_demo-env = TF_VAR_state_bucket=$(STATE_BUCKET)
 
 up-%: init-%
 	@test "$*" = data || (test -f dist/lambda.zip && test -f dist/agent.zip && test -f dist/demo.zip \
-		&& test -f dist/gateway.json) || $(MAKE) package
+		&& test -f dist/gateway.json && test -f dashboard/dist/index.html) || $(MAKE) package
 	$(VARS_$*) $(call TERRAFORM,$*) apply -input=false -auto-approve -var region=$(REGION)
 
 down-%: init-%

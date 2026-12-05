@@ -60,6 +60,19 @@ variable "slack_signing_secret" {
   default     = null
 }
 
+variable "google_client_id" {
+  description = "GOOGLE_CLIENT_ID in .env: Google sign-in's OAuth client (#142). Empty leaves it off."
+  type        = string
+  default     = ""
+}
+
+variable "google_client_secret" {
+  description = "GOOGLE_CLIENT_SECRET in .env. Cognito keeps it with the identity provider, so it is also in the state."
+  type        = string
+  sensitive   = true
+  default     = ""
+}
+
 variable "slack_secrets_version" {
   description = "Increase it to write new Slack secrets."
   type        = number
@@ -222,6 +235,38 @@ resource "aws_cognito_user_pool_client" "dashboard" {
   }
 }
 
+# The user pool's domain, for managed login (#142): the sign-in page offers email codes, and
+# Google once its OAuth client is in .env. Google's OAuth client sends people back to
+# https://<domain>.auth.<region>.amazoncognito.com/oauth2/idpresponse. The prefix is random,
+# since Cognito domains are shared by every account in the region.
+resource "random_id" "domain" {
+  byte_length = 4
+}
+
+resource "aws_cognito_user_pool_domain" "users" {
+  domain                = "incimesh-${random_id.domain.hex}"
+  user_pool_id          = aws_cognito_user_pool.users.id
+  managed_login_version = 2
+}
+
+resource "aws_cognito_identity_provider" "google" {
+  count         = var.google_client_id == "" ? 0 : 1
+  user_pool_id  = aws_cognito_user_pool.users.id
+  provider_name = "Google"
+  provider_type = "Google"
+  provider_details = {
+    client_id        = var.google_client_id
+    client_secret    = var.google_client_secret
+    authorize_scopes = "openid email profile"
+  }
+  attribute_mapping = {
+    email          = "email"
+    email_verified = "email_verified"
+    name           = "name"
+    username       = "sub"
+  }
+}
+
 resource "aws_cognito_user_group" "admin" {
   name         = "admin"
   user_pool_id = aws_cognito_user_pool.users.id
@@ -309,6 +354,14 @@ output "user_pool_arn" {
 }
 output "client_id" {
   value = aws_cognito_user_pool_client.dashboard.id
+}
+output "identity_providers" {
+  description = "Who managed login offers: email codes, and Google when it is set up."
+  value       = concat(["COGNITO"], [for google in aws_cognito_identity_provider.google : google.provider_name])
+}
+output "auth_domain" {
+  description = "Where managed login is served."
+  value       = "${aws_cognito_user_pool_domain.users.domain}.auth.${var.region}.amazoncognito.com"
 }
 output "oidc_issuer" {
   value = "https://cognito-idp.${var.region}.amazonaws.com/${aws_cognito_user_pool.users.id}"

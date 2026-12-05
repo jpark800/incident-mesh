@@ -26,8 +26,10 @@ class Caller(Model):
 
 class OidcVerifier:
     def __init__(self, issuer: str, client_id: str, groups_claim: str):
+        """`client_id` may list several clients, separated by commas: a token for any of them is
+        accepted, as for the dashboard's and the deploy check's on AWS (#142)."""
         self.issuer = issuer.rstrip("/")
-        self.client_id = client_id
+        self.client_ids = [found.strip() for found in client_id.split(",") if found.strip()]
         self.groups_claim = groups_claim
 
     @cached_property
@@ -43,7 +45,7 @@ class OidcVerifier:
             token,
             key.key,
             algorithms=["RS256"],
-            audience=self.client_id,
+            audience=self.client_ids,
             issuer=self.issuer,
             options={"require": ["exp", "iss", "aud", "email"]},
         )
