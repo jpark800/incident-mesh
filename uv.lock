@@ -135,6 +135,19 @@ wheels = [
 ]
 
 [[package]]
+name = "cedarpy"
+version = "4.12.2"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/3e/38/d0faf97857eee89d1825b6d335d319a3d0504c9e763103e9a1dff2840ddb/cedarpy-4.12.2.tar.gz", hash = "sha256:38941ae12f187e00896ce31036d436fc3190fd0f1501daea6265006aea018e4a", size = 3328016, upload-time = "2026-10-14T15:34:09.531Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/4e/a0/77beebdf39f4174c4d5ee5a37c073436808a7e4f998f200aaa3de51e5cab/cedarpy-4.12.2-cp312-cp312-macosx_10_12_x86_64.whl", hash = "sha256:6d4fee5fee0634a41e08432fc33ecbbe3eb5e6a5f058958a333ed8089579442c", size = 4491190, upload-time = "2026-10-14T15:34:04.227Z" },
+    { url = "https://files.pythonhosted.org/packages/3e/bc/5afd3ab3b7670691faf31d5d9dbeaffd8bd399a5245e796fe58075e235de/cedarpy-4.12.2-cp312-cp312-macosx_11_0_arm64.whl", hash = "sha256:bb52e8af010ee7bd3a4c227d7b20be392085900cd6ef554b0d662e265ed45895", size = 4357247, upload-time = "2026-10-14T15:33:58.318Z" },
+    { url = "https://files.pythonhosted.org/packages/37/16/b9fb093bb543bec088f9d97575fefb886072b97ef94cf09afbbee87a7bef/cedarpy-4.12.2-cp312-cp312-manylinux_2_17_aarch64.manylinux2014_aarch64.whl", hash = "sha256:b1829d4b6163072a04d1e6a774f7771b08d15dcee19901f04d70f5a75c27ebb0", size = 4927728, upload-time = "2026-10-14T15:33:34.159Z" },
+    { url = "https://files.pythonhosted.org/packages/41/64/a924768eb52f5139e617a3de68d0651ee7f566b5e60009a9d1a1e38c26ff/cedarpy-4.12.2-cp312-cp312-manylinux_2_17_x86_64.manylinux2014_x86_64.whl", hash = "sha256:a389bc0e930797e23428608304a0fc78dc46d8b5f2405cc80a683dcde2998ceb", size = 4907664, upload-time = "2026-10-14T15:33:45.97Z" },
+    { url = "https://files.pythonhosted.org/packages/2e/0f/b1fb48a6fb1f6964aba38a2ad573aaa983caa7decf76a109a0c303e8321d/cedarpy-4.12.2-cp312-cp312-win_amd64.whl", hash = "sha256:c0214599126a6ee93191fc1f0b559e00fbc1e3f07610ec0e3ab31927b40550e7", size = 4289278, upload-time = "2026-10-14T15:34:14.305Z" },
+]
+
+[[package]]
 name = "certifi"
 version = "2026.11.20"
 source = { registry = "https://pypi.org/simple" }
@@ -636,17 +649,18 @@ dependencies = [
 
 [package.dev-dependencies]
 dev = [
+    { name = "cedarpy" },
     { name = "grandalf" },
     { name = "httpx" },
     { name = "httpx2" },
     { name = "import-linter" },
     { name = "ipykernel" },
-    { name = "moto", extra = ["dynamodb", "s3"] },
+    { name = "moto", extra = ["dynamodb", "s3", "ssm"] },
     { name = "pyright" },
     { name = "pytest" },
     { name = "pytest-cov" },
     { name = "ruff" },
-    { name = "types-boto3-lite", extra = ["bedrock-agentcore", "cognito-idp", "dynamodb", "s3", "s3vectors", "scheduler", "sqs", "ssm"] },
+    { name = "types-boto3-lite", extra = ["bedrock-agentcore", "cloudwatch", "cognito-idp", "dynamodb", "lambda", "logs", "s3", "s3vectors", "scheduler", "sns", "sqs", "ssm"] },
     { name = "types-pyyaml" },
 ]
 embeddings = [
@@ -678,17 +692,18 @@ requires-dist = [
 
 [package.metadata.requires-dev]
 dev = [
+    { name = "cedarpy", specifier = ">=4.12.2" },
     { name = "grandalf", specifier = ">=0.8" },
     { name = "httpx", specifier = ">=0.29.0" },
     { name = "httpx2", specifier = ">=2.17.0" },
     { name = "import-linter", specifier = ">=2.17" },
     { name = "ipykernel", specifier = ">=7.4.0" },
-    { name = "moto", extras = ["dynamodb", "s3", "scheduler", "sqs"], specifier = ">=5.2.6" },
+    { name = "moto", extras = ["cloudwatch", "dynamodb", "lambda", "logs", "s3", "scheduler", "sns", "sqs", "ssm"], specifier = ">=5.2.6" },
     { name = "pyright", specifier = ">=1.1.414" },
     { name = "pytest", specifier = ">=9.2.0" },
     { name = "pytest-cov", specifier = ">=7.1.0" },
     { name = "ruff", specifier = ">=0.17.6" },
-    { name = "types-boto3-lite", extras = ["bedrock-agentcore", "cognito-idp", "dynamodb", "s3", "s3vectors", "scheduler", "sqs", "ssm"], specifier = ">=1.44.18" },
+    { name = "types-boto3-lite", extras = ["bedrock-agentcore", "cloudwatch", "cognito-idp", "dynamodb", "lambda", "logs", "s3", "s3vectors", "scheduler", "sns", "sqs", "ssm"], specifier = ">=1.44.18" },
     { name = "types-pyyaml", specifier = ">=6.0.12.20261122" },
 ]
 embeddings = [{ name = "fastembed", specifier = ">=0.9.1" }]
@@ -1243,6 +1258,9 @@ dynamodb = [
 ]
 s3 = [
     { name = "py-partiql-parser" },
+    { name = "pyyaml" },
+]
+ssm = [
     { name = "pyyaml" },
 ]
 
@@ -2156,6 +2174,15 @@ wheels = [
 ]
 
 [[package]]
+name = "types-boto3-cloudwatch"
+version = "1.44.13"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/3e/0a/dfd878ae96f0126dacc4df0c44fc2b18a983658d1290d2f1b7ca31f69e47/types_boto3_cloudwatch-1.44.13.tar.gz", hash = "sha256:bbbc99a306cce83f61db4059d7db76637d85425b2ceecea3d2932786d942e408", size = 42815, upload-time = "2026-11-28T01:37:42.123Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/4a/9a/e58cd163759adde6def9bb8d58903014fd710dfba979262c3c8185bfb732/types_boto3_cloudwatch-1.44.13-py3-none-any.whl", hash = "sha256:60644a5f12242c5f1aad92f25c2594a01d8a633faaea20cf46006aff6774b5fe", size = 52374, upload-time = "2026-11-28T01:37:39.956Z" },
+]
+
+[[package]]
 name = "types-boto3-cognito-idp"
 version = "1.44.7"
 source = { registry = "https://pypi.org/simple" }
@@ -2171,6 +2198,15 @@ source = { registry = "https://pypi.org/simple" }
 sdist = { url = "https://files.pythonhosted.org/packages/6d/76/94730f1bac076ff019fb9d7f8abbd66363fc278d1d111ab2b6a015e4fc56/types_boto3_dynamodb-1.44.0.tar.gz", hash = "sha256:0afc3871224d215ebd570a1c1e3cf63d39c8f8025b0952851f2c27b068e8e772", size = 52668, upload-time = "2026-11-10T22:44:40.997Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/63/d3/6516cddc7014d43136cdad2796804f22c4734e3389a396ef5b247b7e1f37/types_boto3_dynamodb-1.44.0-py3-none-any.whl", hash = "sha256:38853e4e37c10d3cdf5ee820edcd6bcc4d08370a3381c559914816579a56163d", size = 63294, upload-time = "2026-11-10T22:44:38.97Z" },
+]
+
+[[package]]
+name = "types-boto3-lambda"
+version = "1.44.7"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/0f/fd/54d1838805930da3dd8281b3dcd0174d6e942794fda00994a5c6ef184ea7/types_boto3_lambda-1.44.7.tar.gz", hash = "sha256:a725138872a0606ab52d0380dc526361019daff1d738b88c092b837368d23be3", size = 54280, upload-time = "2026-11-20T00:01:41.262Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/4e/a5/ae971ad222c411c2c248c8cf2215e63c3ee023668db64492474cdcc2b269/types_boto3_lambda-1.44.7-py3-none-any.whl", hash = "sha256:c1b6ebc5ecd9fcb2555e0d7e9cbd561bd0f0ee25947a9e00fbc2665751e2f933", size = 62813, upload-time = "2026-11-20T00:01:39.7Z" },
 ]
 
 [[package]]
@@ -2190,11 +2226,20 @@ wheels = [
 bedrock-agentcore = [
     { name = "types-boto3-bedrock-agentcore" },
 ]
+cloudwatch = [
+    { name = "types-boto3-cloudwatch" },
+]
 cognito-idp = [
     { name = "types-boto3-cognito-idp" },
 ]
 dynamodb = [
     { name = "types-boto3-dynamodb" },
+]
+lambda = [
+    { name = "types-boto3-lambda" },
+]
+logs = [
+    { name = "types-boto3-logs" },
 ]
 s3 = [
     { name = "types-boto3-s3" },
@@ -2205,11 +2250,23 @@ s3vectors = [
 scheduler = [
     { name = "types-boto3-scheduler" },
 ]
+sns = [
+    { name = "types-boto3-sns" },
+]
 sqs = [
     { name = "types-boto3-sqs" },
 ]
 ssm = [
     { name = "types-boto3-ssm" },
+]
+
+[[package]]
+name = "types-boto3-logs"
+version = "1.44.0"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/aa/00/6c6fede17a0846b4fa9480042730cf20e48e82863c1b1fe1d4d5eadf2db4/types_boto3_logs-1.44.0.tar.gz", hash = "sha256:4c446ddf0216673ea4a2ccf01b4f9876e4c7113ef8a05cc52f4213aabe71608d", size = 56696, upload-time = "2026-11-10T22:47:00.662Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/48/7a/a4671f4c2ba104ad5ab13199b4486769a00744aebc3821eb339f145fbe80/types_boto3_logs-1.44.0-py3-none-any.whl", hash = "sha256:0610281be6c6397e63140846402deb5e5d9c43e7321079941bf365593f8ff9ba", size = 63913, upload-time = "2026-11-10T22:46:58.759Z" },
 ]
 
 [[package]]
@@ -2237,6 +2294,15 @@ source = { registry = "https://pypi.org/simple" }
 sdist = { url = "https://files.pythonhosted.org/packages/6b/57/859aa74e8d1e02a72eac85845bf4ded63ff5d877679afc7f89f9d5f48545/types_boto3_scheduler-1.44.3.tar.gz", hash = "sha256:939ecf04971389fa539be5be365ab11545ebdb3cc0c077abfc63e3b12f6882bb", size = 18873, upload-time = "2026-11-13T22:19:19.114Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/8c/59/fce28f7ec3594d631e3a550874a9d4eabc80638e4c0688f17506de7769ad/types_boto3_scheduler-1.44.3-py3-none-any.whl", hash = "sha256:f96b70d0ef6214cff652e54a80a67e7b1a0496f7b583b8ea6a009576e1fc74e1", size = 25131, upload-time = "2026-11-13T22:19:16.389Z" },
+]
+
+[[package]]
+name = "types-boto3-sns"
+version = "1.44.0"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/d6/ff/8e4f6411ebb95618b19b89341c9710663ae19084504c99aaf0b1f396ded6/types_boto3_sns-1.44.0.tar.gz", hash = "sha256:ac4dc8986fb25af2b3b0c5e842f6ab8b3cc08fa0b25347d687403ac205395720", size = 33051, upload-time = "2026-11-10T22:50:21.463Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/c4/a2/66dab3850c6e924d346816a3a484c90befa1b0f9748e3ec7086bf72a569e/types_boto3_sns-1.44.0-py3-none-any.whl", hash = "sha256:ad4188796fa519eddb45423207dd574829ca350402115a447c19e1f5dcfa1416", size = 40108, upload-time = "2026-11-10T22:50:19.443Z" },
 ]
 
 [[package]]

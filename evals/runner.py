@@ -136,7 +136,7 @@ def fire(runtime: Runtime, loaded: Scenario) -> Incident:
     runtime.load(loaded)
     incident = None
     for alert in loaded.alerts:
-        sim = runtime.sim_for(alert.source)
+        sim = runtime.simulated(alert.source)
         for event in sim.to_events(sim.fire(alert, loaded.service, runtime.clock())):
             incident = runtime.lifecycle.receive(event) or incident
     assert incident is not None

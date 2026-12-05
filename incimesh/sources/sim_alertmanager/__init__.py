@@ -9,16 +9,10 @@ from collections.abc import Mapping
 from datetime import datetime
 from typing import Any
 
-from incimesh.core.models import AlertEvent, AlertStatus, AlertType, SourceAction
+from incimesh.core.models import AlertEvent, AlertStatus, SourceAction
 from incimesh.core.scenario import ScenarioAlert
+from incimesh.sources import METRIC_ALERT_TYPES
 from incimesh.sources.sim_system import SimSource
-
-METRIC_ALERT_TYPES: dict[str, AlertType] = {
-    "error_rate": "error_rate",
-    "latency_p99": "latency",
-    "throttles": "saturation",
-    "concurrent_executions": "saturation",
-}
 
 
 class SimAlertmanager(SimSource):

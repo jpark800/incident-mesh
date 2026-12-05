@@ -5,6 +5,7 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 from incimesh.adapters.local.bm25 import StoredMemory
+from incimesh.adapters.local.simulator import Simulator
 from incimesh.app.composition import Runtime, build
 from incimesh.app.config import Config
 from incimesh.core.models import Incident, IncidentEvent, MemoryDocument, RosterEntry, Settings
@@ -88,3 +89,9 @@ def memory(runtime: Runtime) -> dict[str, MemoryDocument]:
     """The documents in a local runtime's memory, by ID."""
     assert isinstance(runtime.retriever, StoredMemory)
     return runtime.retriever.documents
+
+
+def simulator(runtime: Runtime) -> Simulator:
+    """The runtime's simulated service, for tests that look at its state."""
+    assert isinstance(runtime.simulator, Simulator)
+    return runtime.simulator

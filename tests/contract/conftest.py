@@ -18,14 +18,15 @@ def pytest_generate_tests(metafunc: pytest.Metafunc) -> None:
 
 @pytest.fixture(autouse=True)
 def fake_aws(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
-    """Every contract test runs inside moto's fake AWS, unless the run is against AWS."""
+    """Every contract test runs inside moto's fake AWS, unless the run is against AWS. moto invokes
+    Lambda functions without running them."""
     if REAL:
         yield
         return
     monkeypatch.delenv("AWS_PROFILE", raising=False)
     monkeypatch.setenv("AWS_ACCESS_KEY_ID", "testing")
     monkeypatch.setenv("AWS_SECRET_ACCESS_KEY", "testing")
-    with mock_aws():
+    with mock_aws(config={"lambda": {"use_docker": False}}):
         yield
 
 

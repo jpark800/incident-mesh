@@ -22,7 +22,7 @@ from incimesh.core.models import (
     ProposedAction,
     RosterEntry,
 )
-from tests.helpers import NOW, Clock, current, events, fire, local_runtime, settle, types
+from tests.helpers import NOW, Clock, current, events, fire, local_runtime, settle, simulator, types
 
 ANA = Principal(type="human", id="Ana")
 ROSTER = [RosterEntry(name="Ana"), RosterEntry(name="Ben")]
@@ -165,5 +165,5 @@ def test_a_mutating_tool_rechecks_the_approval_itself(tmp_path: Path):
 
     [failed] = events(runtime, incident.id, "action_result")
     assert not failed.data["succeeded"] and "doesn't allow" in failed.data["detail"]
-    assert runtime.simulator.state("checkout").live_version == "v1.4.2"
+    assert simulator(runtime).state("checkout").live_version == "v1.4.2"
     assert current(runtime, incident.id).investigation_status == "awaiting_decision"

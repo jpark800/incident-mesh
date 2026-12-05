@@ -107,7 +107,9 @@ class ScenarioSummary(Model):
 
 
 class Launch(Model):
-    incident_id: str
+    incident_id: str | None
+    """None when the launch runs in the background, as on AWS, where the incident opens once the
+    alarm's notification arrives."""
 
 
 class Evals(Model):
@@ -309,10 +311,19 @@ def create_app(runtime: Runtime, tick_seconds: float = 1.0, background: bool = T
 
     @api.post("/api/scenarios/{scenario_id}/launch", status_code=201)
     def launch_scenario(
-        scenario_id: str, _: Annotated[Caller | None, Depends(signed_in)]
+        scenario_id: str, response: Response, _: Annotated[Caller | None, Depends(signed_in)]
     ) -> Launch:
-        """Start the scenario on the simulated service and fire its alerts."""
-        return Launch(incident_id=runtime.launch(scenario_or_404(scenario_id))[0].id)
+        """Start the scenario on the service and fire its alerts: 201 with the incident they
+        opened, or 202 when the launch runs in the background. 503 while the demo environment is
+        paused."""
+        scenario = scenario_or_404(scenario_id)
+        if runtime.paused():
+            raise HTTPException(503, "the demo environment is paused")
+        incidents = runtime.launch(scenario)
+        if not incidents:
+            response.status_code = 202
+            return Launch(incident_id=None)
+        return Launch(incident_id=incidents[0].id)
 
     @api.get("/api/evals")
     def evals() -> Evals:

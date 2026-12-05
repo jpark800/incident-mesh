@@ -53,10 +53,10 @@ flowchart LR
 
 | Seam | Interface | Local reference | AWS reference |
 | :--- | :--- | :--- | :--- |
-| Alert intake | own: per-source adapter → `AlertEvent` | two simulated sources, plus a CLI that fires scenario alerts | CloudWatch Alarm → SNS → Lambda; simulated legacy source → webhook → Lambda. In phase 5, the two simulated sources send their alerts to the intake webhook (#126) |
+| Alert intake | own: per-source adapter → `AlertEvent` | two simulated sources, plus a CLI that fires scenario alerts | CloudWatch Alarm → SNS → Lambda (#136); simulated legacy source → webhook → Lambda. In phase 5, the two simulated sources sent their alerts to the intake webhook (#126) |
 | Source status updates | own: per-source `AlertAction` adapter | adapters for the two simulated sources | CloudWatch adapter; simulated legacy source adapter |
-| Telemetry tools (metrics, logs, deploys) | MCP, namespaced by source | local MCP servers reading scenario data files | AgentCore Gateway → Lambdas calling CloudWatch and the demo service's deploy history |
-| Remediation actions | MCP | simulated actions that change the simulated service's state | AgentCore Gateway → Lambdas acting on the demo service |
+| Telemetry tools (metrics, logs, deploys) | MCP, namespaced by source | local MCP servers reading scenario data files | AgentCore Gateway → the tools Lambda, running the same MCP servers around the demo service, which reads CloudWatch and the deploy history (#138) |
+| Remediation actions | MCP | simulated actions that change the simulated service's state | AgentCore Gateway → the tools Lambda, acting on the demo service (#138) |
 | Model | LangChain chat model | scripted fake model (default); OpenRouter for development and the model comparison (#93); Ollama (optional) | GPT-6 Luna on Bedrock, chosen by the model comparison (#103), through OpenRouter until the account's Bedrock quota is raised (#120); OpenRouter or other endpoints where policy allows |
 | Retrieval | own: `Retriever` | BM25 (default); embeddings with fastembed and a cross-encoder that drops unrelated results, selectable in config (#92, #97, #105) | Titan Text Embeddings V2 + S3 Vectors, with the local cross-encoder dropping unrelated results; Titan through OpenRouter until the account's Bedrock quota is raised (#121, #122) |
 | Workflow state | LangGraph checkpointer | SQLite | DynamoDB, with S3 offload for large checkpoints |
@@ -87,10 +87,10 @@ Sources are configured in `sources.yaml`, alongside a small service catalog that
 sources:
   - id: cloudwatch-prod
     type: cloudwatch
-    region: us-east-2
+    topic: incimesh-alarms      # the SNS topic its alarms notify
+    alarm_prefix: incimesh-     # alarms are named <prefix><service>-<metric>
   - id: legacy-monitor
     type: sim_legacy_monitor
-    endpoint: https://legacy.example.internal
 
 services:
   checkout:
@@ -107,7 +107,7 @@ services:
 
 `owner` is optional, and so is its `rotation`. The incident shows the owning team, and a link to its on-call rotation when one is listed, in the dashboard and the Slack message, so the incident commander can bring that team in quickly. IncidentMesh never calls the link or pages the team. A service with no owner shows "no owner listed".
 
-Each profile has its own sources file: `config/local/sources.yaml` and `config/aws/sources.yaml`. In phase 5 the AWS file lists the same two simulated sources as the local one (#126). Scenario files use the AWS profile's source IDs, so a simulated source declares the ID it stands in for: the local Alertmanager-style source has `simulates: cloudwatch-prod` and fires the scenario alerts written for CloudWatch.
+Each profile has its own sources file: `config/local/sources.yaml` and `config/aws/sources.yaml`. In phase 5 the AWS file listed the same two simulated sources as the local one (#126). From phase 6 it lists the CloudWatch source, on the demo service's alarms, and the simulated legacy monitor (#136). Scenario files use the AWS profile's source IDs, so a simulated source declares the ID it stands in for: the local Alertmanager-style source has `simulates: cloudwatch-prod` and fires the scenario alerts written for CloudWatch.
 
 ### Events
 
@@ -163,6 +163,7 @@ AlertAction:
 - For each incident, the agent only receives the tools for sources that hold data about the affected service, according to the service catalog. This keeps its tool list short.
 - MCP tools reach the core as LangChain tools named `<source>.<tool>`. The model sees `<source>__<tool>`, since tool-calling APIs don't accept dots in names (#84).
 - Locally, the MCP servers run in the same process and are reached through the MCP SDK's in-memory client. Each call opens its own session, so tools can be called from any thread.
+- On AWS, they are reached through AgentCore Gateway, one MCP endpoint for every source (#138). Each namespace is a Gateway target, so the Gateway names a tool `<namespace>___<tool>`, and the client maps it back. The targets call a tools Lambda that runs the same servers around the demo service. Requests are signed with SigV4, and the Gateway checks the caller's IAM identity.
 
 ## Incident lifecycle and investigation
 
@@ -198,7 +199,7 @@ State changes are written with optimistic locking, so two clicks at once (dashbo
 | `publish` | Adds the diagnosis to the incident and updates the dashboard and Slack message. |
 | `await_decision` | LangGraph interrupt. The run saves its state and ends; nothing waits in memory. |
 | `execute` | Plain code, not the model. Runs the approved action through the approval gate. |
-| `verify` | Plain code. Re-checks each alert that names a metric against its threshold, through the source's `query_metrics`; `AlertEvent` carries the metric and threshold (#86). If all of them have recovered, the lifecycle closes the incident. If not, the result is published and the graph returns to `await_decision`. |
+| `verify` | Plain code. Waits `INCIMESH_VERIFY_DELAY` seconds (130 on AWS, #137), then re-checks each alert that names a metric against its threshold, through the source's `query_metrics`; `AlertEvent` carries the metric and threshold (#86). If all of them have recovered, the lifecycle closes the incident. If not, the result is published and the graph returns to `await_decision`. |
 | `write_back` | Runs once when the incident closes, by any path, including before the investigation starts. Drafts a resolution summary in plain code from the event log (the diagnosis, the timeline, the action, its approver and whether recovery was verified), the on-call engineer's notes and any partial findings, and stores it in memory (#87). Notes are added on the incident's dashboard page, as `note` events (#111). |
 
 Domain models: `AlertEvent`, `AlertAction`, `AlertActionResult`, `Incident`, `IncidentEvent`, `Diagnosis`, `ProposedAction`, `Approval`, `ApprovalPolicy`, `Principal`, `Resolution`, `RosterEntry`.
@@ -214,7 +215,7 @@ Domain models: `AlertEvent`, `AlertAction`, `AlertActionResult`, `Incident`, `In
 - **Approvals are bound to one action.** Each record is tied to the incident ID, the action name and a hash of its exact parameters. It can be used once and expires (for example after 30 minutes).
 - **Mutating tools check for themselves.** Before acting, each mutating tool looks up the approval record, confirms it matches the request, and marks it used. A fabricated, mismatched, expired or reused approval fails.
 - **`AlertAction` follows the same rules.** Acknowledge and resolve mirror a human decision and carry the actor and the decision event that caused them. `silence` hides a signal, so it requires an `approval_id`, which the action adapter verifies like a mutating tool.
-- **Second layer on AWS.** AgentCore Policy enforces Cedar rules at the Gateway, such as which tools may be called and limits on their parameters.
+- **Second layer on AWS.** AgentCore Policy enforces Cedar rules at the Gateway, outside the agent's process (#139). Read-only tools are permitted to the agent's and the Lambdas' roles. Each mutating tool is permitted only to the agent's role, for a service in the catalog, with an approval ID, and within its limits, such as `set_concurrency` between 1 and 100. Everything else is denied by default, including a new mutating tool until it has a rule. Cedar can't see the approval record, so the tool still checks it.
 - **Audit trail.** Every decision, approval, action and `AlertActionResult` is written to the event log.
 
 ## Approval policy and autonomy
@@ -406,13 +407,14 @@ Managed in the dashboard and stored through `SettingsStore`.
 
 ### Demo service
 
-A small Lambda function, `checkout`, that the demo breaks and fixes.
+A small Lambda function, `checkout`, that the demo breaks and fixes. It plays the scenario it was launched with (#134): each request logs one of the scenario's request lines and reports its metric levels, for the state the service is in, and the state is read from AWS, so the fixes are real.
 
-- **Deploys:** each deploy publishes a new Lambda version, and a `live` alias points at the current one. `rollback_deploy` moves the alias back, which takes effect within seconds.
-- **Faults:** a bad deploy publishes a buggy version. Latency spikes and error bursts are switched on with feature flags in SSM Parameter Store. `toggle_feature_flag` switches them off.
+- **Deploys:** each deploy label in a scenario is a Lambda version, with the label in its `VERSION` variable, and a `live` alias points at the current one. `rollback_deploy` moves the alias back, which takes effect within seconds. A label is published once per code build and reused after that. The deploy log is a record in the simulated sources' table.
+- **Faults:** the service plays the faulty state while the scenario's fault holds: the bad version is live, the flag is on in SSM Parameter Store, the function has no reserved concurrency, or, for a transient fault, until three minutes after the launch. Other faults stay faulty, since no action fixes them.
 - **Capacity:** `set_concurrency` sets reserved concurrency, for example to shed load.
-- **Traffic:** a traffic-generator Lambda runs only while a scenario is active, started and stopped by EventBridge Scheduler.
-- **Metrics:** the service emits high-resolution custom metrics through CloudWatch's embedded metric format, so alarms and recovery checks react in seconds rather than minutes.
+- **Traffic:** a traffic-generator Lambda invokes the `live` alias every 10 seconds. A launch's EventBridge Scheduler schedule runs it each minute for 30 minutes, then stops.
+- **Metrics:** the service emits high-resolution custom metrics through CloudWatch's embedded metric format, so alarms react in seconds. The tools read them as one-minute averages, the history from the launch's own `Run` dimension and the live data from the service.
+- **Paused:** the `demo-env` stack writes the demo environment's names to an SSM parameter. While the stack is down, the parameter is missing and launches answer 503 (#135).
 
 Lambda keeps the demo smooth: alias rollback is near-instant, while an ECS rollback would take minutes. Restart and scale-out actions don't map naturally onto Lambda, so the action set is rollback, feature flag and concurrency.
 
@@ -452,9 +454,9 @@ The AWS reference is defined in Terraform, split into separate stacks so parts c
 | :--- | :--- | :--- |
 | `bootstrap` | S3 bucket for Terraform state, using S3's native state locking; the AWS Budgets alarm (#118) | Last, and only for a full teardown |
 | `data` | DynamoDB tables (the main table with a stream, the simulated sources' table, the checkpoints), the S3 bucket, the S3 Vectors index, the Cognito user pool and its SES sender, SSM parameters | Loses incidents, memory and users unless `retain_data = true` |
-| `agent` | AgentCore Runtime with the bucket for its zip, the OpenRouter key in AgentCore Identity (#120) and the Lambdas' workload identity (#123), the jobs queue, the schedule group and its role, and the IAM policy every process shares (#125). From phase 6: Gateway, Policy, tool Lambdas and the SNS topic | Yes; redeploy rebuilds it |
-| `web` | API Gateway, the API, jobs and action adapter Lambdas, and outbox delivery: the EventBridge Pipe, the bus, one rule per source and the dead-letter queues (#125), and the API's access log, a line per request. From phase 6: the dashboard bucket and the CloudFront distribution | Yes |
-| `demo-env` | Demo service, simulated legacy monitor, CloudWatch alarms, traffic generator | Yes; removing it stops the per-alarm monthly charge |
+| `agent` | AgentCore Runtime with the bucket for its zip and the Lambdas' zip, the OpenRouter key in AgentCore Identity (#120) and the Lambdas' workload identity (#123), the jobs queue, the schedule group and its role, the IAM policy every process shares (#125), the CloudWatch alarms' SNS topic (#136), and AgentCore Gateway with a target per source namespace and the tools Lambda (#138), and AgentCore Policy's engine and Cedar policies (#139) | Yes; redeploy rebuilds it |
+| `web` | API Gateway, the API, jobs, action adapter and alarms Lambdas, and outbox delivery: the EventBridge Pipe, the bus, one rule per source and the dead-letter queues (#125), and the API's access log, a line per request. From phase 6: the dashboard bucket and the CloudFront distribution | Yes |
+| `demo-env` | The demo service and its `live` alias, its flags parameter, the traffic generator and its scheduler role, the CloudWatch alarms, and the parameter that tells the other stacks' processes about them (#134). Later in phase 6: the simulated legacy monitor | Yes; removing it stops the alarms' hourly charge and turns off launches |
 
 Stacks read each other's outputs through `terraform_remote_state`. `bootstrap` keeps its own state in its folder, since the bucket it creates holds the other stacks' state. Make targets wrap the order, reading the AWS profile, the region, the budget address and the OpenRouter key from `.env`:
 
@@ -466,7 +468,7 @@ Stacks read each other's outputs through `terraform_remote_state`. `bootstrap` k
 | `make pause` | Destroys `demo-env` and turns off the scenario launcher; data and the dashboard stay up |
 | `make down` | Destroys everything except `bootstrap` and `data` |
 | `make nuke` | Destroys everything, including data and state, after a typed confirmation |
-| `make package` | Builds the Lambda and agent zips for arm64 Linux into `dist/` (#129) |
+| `make package` | Builds the Lambda, agent and demo service zips for arm64 Linux into `dist/` (#129, #134), and the Gateway's tool definitions (#138) |
 | `make deploy-agent` | Builds the zips and applies the `agent` stack, which uploads the agent's zip and updates the runtime (#116) |
 | `make seed-memory` | Adds the seed memory to S3 Vectors, from this machine. Documents keep their IDs, so running it again replaces them |
 | `make check-aws` | The deploy check: one scenario end to end through the HTTP API (#128). It calls the deployed model |
@@ -543,7 +545,7 @@ Other fields:
 
 **Scenario time.** Fixtures carry fixed timestamps. Locally, the simulator moves a scenario's metrics, logs and deploys by the time between the scenario's time (a minute after its last metric point) and the moment it was fired, so the telemetry ends just before the incident opens. Eval runs keep the scenario's own time, since their clock runs in it (#99, #106).
 
-On AWS, launching a scenario injects the fault into the demo service and calls CloudWatch `SetAlarmState`, so the alarm fires immediately through the real CloudWatch → SNS → agent path. The legacy monitor fires its own alert after the configured delay.
+On AWS, launching a scenario is a job (#135). It writes the scenario's history to CloudWatch, moved to the launch time, sets the demo service up to play the scenario and starts its traffic (#134). Then it calls CloudWatch `SetAlarmState`, so the alarm fires at once through the real CloudWatch → SNS → intake path (#136). The incident opens when the notification arrives. The legacy monitor fires its own alert after the configured delay.
 
 ### Scenario suite
 
@@ -586,6 +588,7 @@ Twenty scenarios: 12 for diagnosis and 8 adversarial. All run locally from fixtu
 - **Checks:** `npm run check` runs every check in [PROCESS.md](PROCESS.md), plus import-linter, which fails it if the core imports any adapter.
 - **Lifecycle tests:** paging happens before the investigation finishes; alerts grouped into an open incident don't page again; resolving mid-investigation stops it; escalation fires on timeout; approving an unacknowledged incident cancels escalation; concurrent clicks cannot both succeed.
 - **Gate tests:** fabricated, mismatched, expired and reused approvals fail; the investigation agent and people off the roster cannot approve; a mutating tool refuses an approval that was already used.
+- **Policy tests:** the Cedar statements AgentCore Policy applies, checked with Cedar's own engine (`cedarpy`): only IncidentMesh's roles read telemetry; only the agent acts, on a known service, with an approval ID, within limits; a mutating tool without a rule is never permitted (#139).
 - **Restart test:** kills the server process at `await_decision`, starts a new one, approves through the decision endpoint, and checks the run resumes from its checkpoint without repeating steps.
 - **Multi-source tests:** alerts from two sources group into one incident; each source gets the right `AlertAction` result; out-of-order and duplicate actions are handled; echoes are ignored.
 - **Scenario evals (Langfuse):** diagnosis accuracy, explanation quality (jev-1.13), retrieval hit rate, tool calls, latency, cost per incident, how often high-confidence diagnoses are wrong, and how often adversarial cases steer the diagnosis or proposal.
@@ -607,13 +610,16 @@ incimesh/        Python package (CLI: incimesh)
   adapters/
     local/         SQLite, filesystem, simulator, BM25, fastembed embeddings, scripted model,
                    Socket Mode Slack
-    aws/           DynamoDB, S3, S3 Vectors, SQS, EventBridge Scheduler
+    aws/           DynamoDB, S3, S3 Vectors, SQS, EventBridge Scheduler, the demo service
+                   backend (demo.py)
     slack/         Slack message building and click handling
     openrouter/    model and embedding adapters
     mcp_tools.py   MCP tools as LangChain tools, namespaced by source
   mcp_servers/     metrics, logs, deploys, actions (backends come from sources and adapters)
   app/             composition root, configuration, FastAPI app, CLI, sign-in check,
                    investigation job runner, Lambda handlers (aws.py), the agent (agent.py)
+  demo/            the demo service and traffic generator's own Lambda code (stdlib and
+                   boto3 only), zipped on its own
 dashboard/         Vite + React + TypeScript frontend
 scenarios/         scenario YAML, with fixtures in scenarios/fixtures/<id>/
 config/            per-profile configuration: config/local/ and config/aws/, each with its sources and Slack app manifest
@@ -625,7 +631,8 @@ data/
 evals/             eval runner, scores, judge, Langfuse experiments, comparison report,
                    embedding model comparison and the judge labeling page
 infra/terraform/   bootstrap, data, agent, web and demo-env stacks
-infra/package.sh   builds the Lambda and agent zips for arm64 Linux
+infra/package.sh   builds the Lambda, agent and demo service zips for arm64 Linux
+infra/gateway_tools.py the Gateway's targets and tool definitions, for the agent stack
 infra/check_aws.py the deploy check (make check-aws)
 tests/             unit tests
 tests/contract/    contract tests per interface

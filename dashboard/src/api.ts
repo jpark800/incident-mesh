@@ -193,7 +193,8 @@ export const api = {
   saveSettings: (settings: Settings) =>
     send<Settings>("/api/settings", "PUT", settings),
   scenarios: () => request<ScenarioSummary[]>("/api/scenarios"),
+  /** The incident the scenario opened, or null when it opens later, once its alarm fires. */
   launch: (id: string) =>
-    send<{ incident_id: string }>(`/api/scenarios/${id}/launch`, "POST"),
+    send<{ incident_id: string | null }>(`/api/scenarios/${id}/launch`, "POST"),
   evals: () => request<Evals>("/api/evals"),
 };

@@ -1,12 +1,15 @@
 """The composition root: the one place that reads configuration and picks implementations."""
 
 import importlib
+import json
+import logging
 import sqlite3
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
 from functools import cache
-from typing import TYPE_CHECKING, Any
+from pathlib import Path
+from typing import TYPE_CHECKING, Any, Literal, Protocol, cast
 
 import boto3
 import httpx
@@ -19,10 +22,14 @@ from langchain_ollama import ChatOllama
 from langfuse.langchain import CallbackHandler
 from langgraph.checkpoint.base import BaseCheckpointSaver
 from langgraph.checkpoint.sqlite import SqliteSaver
+from mcp.server.mcpserver import MCPServer
+from mcp.types import Tool
 from slack_sdk import WebClient
 
 from incimesh.adapters import openrouter
+from incimesh.adapters.aws.demo import DemoClients, DemoEnvironment, DemoPaused, DemoService
 from incimesh.adapters.aws.dynamodb import DynamoEventStore, DynamoSettingsStore, Table
+from incimesh.adapters.aws.gateway import gateway, gateway_tools
 from incimesh.adapters.aws.jobs import EventBridgeScheduler, JobQueue
 from incimesh.adapters.aws.s3 import S3BlobStore
 from incimesh.adapters.aws.sim import DynamoServiceStates, DynamoSimSystem
@@ -38,7 +45,6 @@ from incimesh.adapters.local.inbox import InboxNotifier
 from incimesh.adapters.local.scripted_model import ScriptedModel
 from incimesh.adapters.local.simulator import (
     SERVICE_SCHEMA,
-    ServiceStates,
     Simulator,
     SqliteServiceStates,
 )
@@ -48,7 +54,7 @@ from incimesh.adapters.local.sqlite import (
     SqliteEventStore,
     SqliteSettingsStore,
 )
-from incimesh.adapters.mcp_tools import load_tools
+from incimesh.adapters.mcp_tools import Server, list_tools, load_tools
 from incimesh.adapters.openrouter.embeddings import OpenRouterEmbeddings
 from incimesh.adapters.slack import SlackNotifier, click
 from incimesh.app.config import (
@@ -88,24 +94,60 @@ from incimesh.core.ports import (
     SettingsStore,
 )
 from incimesh.core.scenario import Scenario, ScenarioAlert, load_scenario
+from incimesh.core.tools import ToolRegistry, bare_name
 from incimesh.mcp_servers import actions, deploys, logs, metrics
+from incimesh.sources.cloudwatch import CloudWatchSource
 from incimesh.sources.sim_alertmanager import SimAlertmanager
 from incimesh.sources.sim_legacy_monitor import SimLegacyMonitor
 from incimesh.sources.sim_system import SIM_SCHEMA, SimSystem, SqliteSimSystem
 
 if TYPE_CHECKING:
+    from types_boto3_cloudwatch.client import CloudWatchClient
     from types_boto3_dynamodb.client import DynamoDBClient
     from types_boto3_s3.client import S3Client
     from types_boto3_s3vectors.client import S3VectorsClient
     from types_boto3_scheduler.client import EventBridgeSchedulerClient
     from types_boto3_sqs.client import SQSClient
+    from types_boto3_ssm.client import SSMClient
 
 SIMULATED_SOURCES = {"sim_alertmanager": SimAlertmanager, "sim_legacy_monitor": SimLegacyMonitor}
+AWS_SOURCES = {"cloudwatch"}
+"""Sources only the AWS profile can run, since they call AWS."""
+Source = SimAlertmanager | SimLegacyMonitor | CloudWatchSource
+
+logger = logging.getLogger(__name__)
+
+ServerKind = Literal["metrics", "logs", "deploys", "actions"]
+"""The kinds of tool server: what a service's catalog entry names namespaces for."""
 
 Webhook = Callable[[str, Mapping[str, Any]], list[tuple[AlertEvent, Incident | None]]]
 """A source's webhook, by source ID: the incident each of its alerts opened or joined, or None for
 a duplicate."""
 Job = Mapping[str, str]
+
+
+class ServiceBackend(Protocol):
+    """Where scenarios run, and what the telemetry and action tools read and change: the local
+    simulator, or the demo service on AWS (#134)."""
+
+    def start(self, scenario: Scenario, at: datetime) -> None: ...
+
+    def scenario(self, service: str) -> Scenario | None: ...
+
+    def started_at(self, service: str) -> datetime | None: ...
+
+    def metrics(self, service: str, metric: str) -> list[dict[str, Any]]: ...
+
+    def logs(self, service: str) -> list[dict[str, Any]]: ...
+
+    def deploys(self, service: str) -> list[dict[str, Any]]: ...
+
+    def rollback(self, service: str, to_version: str) -> str: ...
+
+    def toggle_flag(self, service: str, flag: str, enabled: bool) -> str: ...
+
+    def set_concurrency(self, service: str, limit: int) -> str: ...
+
 
 NO_SCRIPT = Diagnosis(
     summary="No scenario is running for this service",
@@ -145,8 +187,8 @@ class Runtime:
     """Removes and returns the scheduled jobs due by a time, for the local worker to run. On AWS,
     EventBridge Scheduler sends them to the jobs queue instead."""
     lifecycle: Lifecycle
-    sims: dict[str, SimAlertmanager | SimLegacyMonitor]
-    simulator: Simulator
+    sims: dict[str, Source]
+    simulator: ServiceBackend
     retriever: Retriever
     blobs: BlobStore
     investigator: Investigator
@@ -161,13 +203,28 @@ class Runtime:
     enqueue: Callable[[Job], None]
     """Runs a job soon, in the background: in the worker loop locally, from the jobs queue on
     AWS."""
+    launch_later: bool = False
+    """Whether launching a scenario is a job. On the demo service it takes longer than an API
+    request may, and its incident opens when the alarm's notification arrives."""
 
-    def sim_for(self, scenario_source: str) -> SimAlertmanager | SimLegacyMonitor:
+    def paused(self) -> bool:
+        """Whether scenarios can't launch, since the demo environment is down (#134)."""
+        return isinstance(self.simulator, DemoService) and self.simulator.environment() is None
+
+    def sim_for(self, scenario_source: str) -> Source:
         """The simulated source that fires a scenario's alerts for this source ID."""
         for source in self.sources:
             if scenario_source in (source.id, source.simulates):
                 return self.sims[source.id]
         raise KeyError(f"no source in {self.config.sources_file} fires {scenario_source} alerts")
+
+    def simulated(self, scenario_source: str) -> SimAlertmanager | SimLegacyMonitor:
+        """The simulated source that fires a scenario's alerts for this source ID, for code that
+        fires them itself, such as the evals."""
+        source = self.sim_for(scenario_source)
+        if isinstance(source, CloudWatchSource):
+            raise TypeError(f"{source.source_id} is a real source, not a simulated one")
+        return source
 
     def load(self, scenario: Scenario) -> None:
         """Start the simulated service on the scenario, and add its memory fixtures to memory."""
@@ -184,7 +241,11 @@ class Runtime:
 
     def launch(self, scenario: Scenario) -> list[Incident]:
         """Start the scenario and fire its first alerts, returning the incidents they opened or
-        joined. Later alerts are scheduled after their delay, so they fire after a restart too."""
+        joined. Later alerts are scheduled after their delay, so they fire after a restart too.
+        With `launch_later`, this queues the launch and returns no incidents."""
+        if self.launch_later:
+            self.enqueue({"launch": scenario.id})
+            return []
         self.load(scenario)
         first = min(alert.delay_seconds for alert in scenario.alerts)
         incidents: list[Incident] = []
@@ -204,8 +265,11 @@ class Runtime:
     ) -> list[tuple[AlertEvent, Incident | None]]:
         """Fire one of the scenario's alerts through its source, into intake. Each event comes with
         the incident it opened or joined, or None for a duplicate."""
-        sim = self.sim_for(alert.source)
-        return self.send_webhook(sim.source_id, sim.fire(alert, scenario.service, self.clock()))
+        source = self.sim_for(alert.source)
+        payload = source.fire(alert, scenario.service, self.clock())
+        if payload is None:  # a real source notifies intake itself
+            return []
+        return self.send_webhook(source.source_id, payload)
 
     def run_job(self, job: Job) -> None:
         """Run a job: an investigation step, a Slack click, a scenario's later alert or a timer."""
@@ -218,6 +282,12 @@ class Runtime:
                 self.slack.client.chat_postEphemeral(
                     channel=job["slack_channel"], user=user, text=refused
                 )
+        elif "launch" in job:
+            scenario = load_scenario(self.config.scenarios_dir / f"{job['launch']}.yaml")
+            try:
+                replace(self, launch_later=False).launch(scenario)
+            except DemoPaused:
+                logger.warning("Dropped the launch of %s: the demo environment is paused", job)
         elif "scenario" in job:
             scenario = load_scenario(self.config.scenarios_dir / f"{job['scenario']}.yaml")
             self.fire_alert(scenario, scenario.alerts[int(job["alert"])])
@@ -279,10 +349,13 @@ class Parts:
     investigation_jobs: Callable[[Job], None]
     enqueue: Callable[[Job], None]
     sim_system: Callable[[str], SimSystem]
-    service_states: ServiceStates
     retriever: Retriever
     blobs: BlobStore
     checkpointer: BaseCheckpointSaver[Any]
+    services: Callable[[Path], ServiceBackend]
+    """The service backend, given the scenarios directory."""
+    cloudwatch: "CloudWatchClient | None" = None
+    launch_later: bool = False
 
 
 def local_parts(config: Config, clock: Callable[[], datetime]) -> Parts:
@@ -308,11 +381,47 @@ def local_parts(config: Config, clock: Callable[[], datetime]) -> Parts:
         investigation_jobs=investigation_job,
         enqueue=enqueue,
         sim_system=lambda source_id: SqliteSimSystem(sim_database, source_id),
-        service_states=SqliteServiceStates(sim_database),
         retriever=retriever,
         blobs=FileBlobStore(config.data_dir / "blobs"),
         checkpointer=SqliteSaver(checkpoints),
+        services=lambda scenarios: Simulator(SqliteServiceStates(sim_database), scenarios),
     )
+
+
+def aws_services(session: boto3.Session, aws: AwsResources, scenarios: Path) -> ServiceBackend:
+    """The demo service once the demo environment is configured (#134); until then, as in phase
+    5, the simulator, with its state in DynamoDB."""
+    sim_table = Table(session.client("dynamodb"), aws.sim_table)
+    if aws.demo_parameter is None:
+        return Simulator(DynamoServiceStates(sim_table), scenarios)
+    ssm: SSMClient = session.client("ssm")
+    clients = DemoClients(
+        lambdas=session.client("lambda"),
+        ssm=ssm,
+        cloudwatch=session.client("cloudwatch"),
+        logs=session.client("logs"),
+        s3=session.client("s3"),
+        scheduler=session.client("scheduler"),
+    )
+    return DemoService(
+        clients,
+        sim_table,
+        scenarios,
+        demo_environment(ssm, aws.demo_parameter),
+        aws.schedule_group,
+    )
+
+
+def aws_tool_servers(config: Config, aws: AwsResources) -> dict[ServerKind, MCPServer[Any]]:
+    """What the Gateway's tools Lambda serves (#138): the tool servers around the demo service,
+    with each action's approval checked against the event store, by the tool itself."""
+    session = boto3.Session(region_name=aws.region)
+    store = DynamoEventStore(Table(session.client("dynamodb"), aws.table))
+
+    def check(incident_id: str, action: ProposedAction, approval_id: str) -> bool:
+        return use_action_approval(store, approval_id, incident_id, action, utc_now())
+
+    return tool_servers(aws_services(session, aws, config.scenarios_dir), check)
 
 
 def aws_parts(config: Config, aws: AwsResources) -> Parts:
@@ -324,6 +433,7 @@ def aws_parts(config: Config, aws: AwsResources) -> Parts:
     vectors: S3VectorsClient = session.client("s3vectors")
     schedules: EventBridgeSchedulerClient = session.client("scheduler")
     sqs: SQSClient = session.client("sqs")
+    cloudwatch: CloudWatchClient = session.client("cloudwatch")
     table, sim_table = Table(dynamodb, aws.table), Table(dynamodb, aws.sim_table)
     queue = JobQueue(sqs, aws.jobs_queue_url)
 
@@ -348,6 +458,10 @@ def aws_parts(config: Config, aws: AwsResources) -> Parts:
         s3_offload_config={"bucket_name": aws.bucket, "key_prefix": "checkpoints"},
         consistent_read=True,
     )
+
+    def services(scenarios: Path) -> ServiceBackend:
+        return aws_services(session, aws, scenarios)
+
     return Parts(
         store=DynamoEventStore(table),
         settings=DynamoSettingsStore(table),
@@ -358,10 +472,12 @@ def aws_parts(config: Config, aws: AwsResources) -> Parts:
         investigation_jobs=investigation_job,
         enqueue=enqueue,
         sim_system=lambda source_id: DynamoSimSystem(sim_table, source_id),
-        service_states=DynamoServiceStates(sim_table),
         retriever=retriever,
         blobs=S3BlobStore(s3, aws.bucket),
         checkpointer=checkpointer,
+        services=services,
+        cloudwatch=cloudwatch,
+        launch_later=aws.demo_parameter is not None,
     )
 
 
@@ -373,7 +489,8 @@ def build(
     """The runtime for the configuration. `callbacks` are LangChain callbacks for every
     investigation, added to the tracer that `config.tracing` selects."""
     catalog = load_sources(config.sources_file)
-    unavailable = {s.type for s in catalog.sources} - SIMULATED_SOURCES.keys()
+    runnable = set(SIMULATED_SOURCES) | (AWS_SOURCES if config.profile == "aws" else set[str]())
+    unavailable = {s.type for s in catalog.sources} - runnable
     if unavailable:
         raise ValueError(f"the {config.profile} profile has no adapter for {sorted(unavailable)}")
     if config.profile == "aws":
@@ -404,12 +521,18 @@ def build(
     def approve_action(incident_id: str, action: ProposedAction, approval_id: str) -> bool:
         return use_action_approval(store, approval_id, incident_id, action, clock())
 
-    sims: dict[str, SimAlertmanager | SimLegacyMonitor] = {
-        source.id: SIMULATED_SOURCES[source.type](
-            source.id, parts.sim_system(source.id), approve_silence, clock
-        )
-        for source in catalog.sources
-    }
+    def source(config: SourceConfig) -> Source:
+        system = parts.sim_system(config.id)
+        if config.type == "cloudwatch":
+            if parts.cloudwatch is None:
+                raise ValueError("a CloudWatch source needs the AWS profile")
+            prefix = str((config.model_extra or {}).get("alarm_prefix", ""))
+            return CloudWatchSource(
+                config.id, system, parts.cloudwatch, prefix, approve_silence, clock
+            )
+        return SIMULATED_SOURCES[config.type](config.id, system, approve_silence, clock)
+
+    sims = {config.id: source(config) for config in catalog.sources}
     receive = intake(sims, lifecycle)
     intake_url = config.aws.intake_url if config.aws else None
     send = receive if intake_url is None else http_intake(config, intake_url, store)
@@ -417,8 +540,8 @@ def build(
         if isinstance(sim, SimLegacyMonitor):
             sim.on_notify = notify(send, sim.source_id)
 
-    simulator = Simulator(parts.service_states, config.scenarios_dir)
-    tools = service_tools(catalog, simulator, approve_action)
+    simulator = parts.services(config.scenarios_dir)
+    tools = tool_source(config, catalog, simulator, approve_action)
 
     def scripted(incident: Incident) -> BaseChatModel:
         scenario = simulator.scenario(incident.service)
@@ -432,11 +555,12 @@ def build(
         lifecycle=lifecycle,
         retriever=parts.retriever,
         blobs=parts.blobs,
-        tools=lambda service: tools.get(service, []),
+        tools=lambda service: tools().get(service, []),
         model=model,
         checkpointer=parts.checkpointer,
         clock=clock,
         callbacks=[*tracers(config), *callbacks],
+        verify_delay=config.verify_delay,
     )
     return Runtime(
         config=config,
@@ -458,6 +582,7 @@ def build(
         receive_webhook=receive,
         send_webhook=send,
         enqueue=parts.enqueue,
+        launch_later=parts.launch_later,
     )
 
 
@@ -538,35 +663,134 @@ def tracers(config: Config) -> list[BaseCallbackHandler]:
     return []
 
 
-def service_tools(
-    catalog: SourcesFile, simulator: Simulator, check: actions.ApprovalCheck
-) -> dict[str, list[BaseTool]]:
-    """Each service's MCP tools, from the servers its catalog entry names, namespaced by source."""
-    servers: dict[str, Callable[[], Any]] = {
-        "metrics": lambda: metrics.server(simulator),
-        "logs": lambda: logs.server(simulator),
-        "deploys": lambda: deploys.server(simulator),
-        "actions": lambda: actions.server(simulator, check),
+def tool_servers(
+    backend: ServiceBackend, check: actions.ApprovalCheck
+) -> dict[ServerKind, MCPServer[Any]]:
+    """The MCP servers for each kind of tool, around a backend: the local simulator, or on AWS
+    the demo service, behind the Gateway's tools Lambda (#138)."""
+    return {
+        "metrics": metrics.server(backend),
+        "logs": logs.server(backend),
+        "deploys": deploys.server(backend),
+        "actions": actions.server(backend, check),
     }
-    loaded: dict[tuple[str, str], list[BaseTool]] = {}
+
+
+def listed_tools() -> dict[ServerKind, list[Tool]]:
+    """Each kind's tools as its server lists them. Listing reaches neither the backend nor the
+    approval check, so neither is real."""
+
+    def refuse(incident_id: str, action: ProposedAction, approval_id: str) -> bool:
+        return False
+
+    servers = tool_servers(cast(ServiceBackend, object()), refuse)
+    return {kind: list_tools(server) for kind, server in servers.items()}
+
+
+def tool_kinds() -> dict[str, ServerKind]:
+    """Each tool's kind, by its name."""
+    return {tool.name: kind for kind, tools in listed_tools().items() for tool in tools}
+
+
+def wanted(service: Service) -> dict[ServerKind, list[str]]:
+    """The namespaces whose tools of each kind the service's catalog entry names."""
+    return {
+        "metrics": list(service.metrics),
+        "logs": list(service.logs),
+        "deploys": list(service.deploys),
+        "actions": list(service.actions),
+    }
+
+
+def catalog_tools(
+    catalog: SourcesFile, load: Callable[[str, ServerKind], list[BaseTool]]
+) -> dict[str, list[BaseTool]]:
+    """Each service's tools, of each kind from each namespace its catalog entry names."""
+    loaded: dict[tuple[str, ServerKind], list[BaseTool]] = {}
     tools: dict[str, list[BaseTool]] = {}
     for name, service in catalog.services.items():
         tools[name] = []
-        wanted = {
-            "metrics": service.metrics,
-            "logs": service.logs,
-            "deploys": service.deploys,
-            "actions": service.actions,
-        }
-        for kind, namespaces in wanted.items():
+        for kind, namespaces in wanted(service).items():
             for namespace in namespaces:
                 if (namespace, kind) not in loaded:
-                    loaded[namespace, kind] = load_tools(namespace, servers[kind]())
+                    loaded[namespace, kind] = load(namespace, kind)
                 tools[name] += loaded[namespace, kind]
     return tools
 
 
-def intake(sims: Mapping[str, SimAlertmanager | SimLegacyMonitor], lifecycle: Lifecycle) -> Webhook:
+def service_tools(
+    catalog: SourcesFile, simulator: ServiceBackend, check: actions.ApprovalCheck
+) -> dict[str, list[BaseTool]]:
+    """Each service's MCP tools from in-process servers, namespaced by source."""
+    servers = tool_servers(simulator, check)
+    return catalog_tools(catalog, lambda namespace, kind: load_tools(namespace, servers[kind]))
+
+
+def tool_source(
+    config: Config, catalog: SourcesFile, simulator: ServiceBackend, check: actions.ApprovalCheck
+) -> Callable[[], dict[str, list[BaseTool]]]:
+    """Each service's tools: through the Gateway when the AWS profile names one (#138), listed on
+    first use, since only the agent's process calls tools; otherwise from in-process servers."""
+    aws = config.aws
+    if aws is None or aws.gateway_url is None:
+        loaded = service_tools(catalog, simulator, check)
+        return lambda: loaded
+    connection = gateway(aws.gateway_url, boto3.Session(region_name=aws.region), aws.region)
+    return cache(lambda: gateway_service_tools(catalog, connection))
+
+
+def gateway_service_tools(catalog: SourcesFile, server: Server) -> dict[str, list[BaseTool]]:
+    """Each service's MCP tools through AgentCore Gateway, where each namespace is a target with
+    the tools `gateway_targets` lists for it (#138)."""
+    found = gateway_tools(server)
+    kinds = tool_kinds()
+    return catalog_tools(
+        catalog,
+        lambda namespace, kind: [
+            tool for tool in found.get(namespace, []) if kinds.get(bare_name(tool.name)) == kind
+        ],
+    )
+
+
+def gateway_property(schema: Mapping[str, Any]) -> dict[str, Any]:
+    """A tool parameter as a Gateway target declares it: one type, so an optional parameter has
+    its type without the null, and its default in the description."""
+    types = [schema] if "type" in schema else schema["anyOf"]
+    found: dict[str, Any] = {"type": next(t["type"] for t in types if t["type"] != "null")}
+    if schema.get("default") is not None:
+        found["description"] = f"Default: {json.dumps(schema['default'])}."
+    return found
+
+
+def gateway_targets(catalog: SourcesFile) -> dict[str, list[dict[str, Any]]]:
+    """The Gateway's targets: one per namespace the catalog names, with the definitions of the
+    tools it serves, as the agent stack makes them. `mutating` comes from the tool registry, so
+    AgentCore Policy treats the tools as the core does (#139)."""
+    registry = ToolRegistry()
+    listed = listed_tools()
+    targets: dict[str, dict[str, dict[str, Any]]] = {}
+    for service in catalog.services.values():
+        for kind, namespaces in wanted(service).items():
+            for namespace in namespaces:
+                for tool in listed[kind]:
+                    schema = tool.input_schema
+                    properties: dict[str, dict[str, Any]] = schema.get("properties", {})
+                    targets.setdefault(namespace, {})[tool.name] = {
+                        "name": tool.name,
+                        "mutating": registry.kind(tool.name) == "mutating",
+                        "description": tool.description or "",
+                        "inputSchema": {
+                            "type": "object",
+                            "properties": {
+                                name: gateway_property(value) for name, value in properties.items()
+                            },
+                            "required": list(schema.get("required", [])),
+                        },
+                    }
+    return {namespace: list(tools.values()) for namespace, tools in sorted(targets.items())}
+
+
+def intake(sims: Mapping[str, Source], lifecycle: Lifecycle) -> Webhook:
     def receive(
         source_id: str, payload: Mapping[str, Any]
     ) -> list[tuple[AlertEvent, Incident | None]]:
@@ -603,3 +827,16 @@ def notify(send: Webhook, source_id: str) -> Callable[[Mapping[str, Any]], None]
         send(source_id, payload)
 
     return notification
+
+
+def demo_environment(ssm: "SSMClient", name: str) -> Callable[[], DemoEnvironment | None]:
+    """Reads what the demo-env stack made from its SSM parameter, or None while it is down."""
+
+    def read() -> DemoEnvironment | None:
+        try:
+            value = ssm.get_parameter(Name=name)["Parameter"].get("Value", "")
+        except ssm.exceptions.ParameterNotFound:
+            return None
+        return DemoEnvironment.model_validate_json(value)
+
+    return read

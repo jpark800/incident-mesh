@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { Link } from "react-router";
+import { Link, useLocation } from "react-router";
 import { api, type Incident } from "@/api";
 import {
   InvestigationBadge,
@@ -24,11 +24,19 @@ export function IncidentsPage() {
     queryFn: api.incidents,
     refetchInterval: 2000,
   });
+  const launched = (useLocation().state as { launched?: string } | null)
+    ?.launched;
   return (
     <div>
       <PageTitle title="Incidents">
         One incident for each outage, however many systems alert on it.
       </PageTitle>
+      {launched && (
+        <p role="status" className="mb-4 text-sm text-muted-foreground">
+          Launched &ldquo;{launched}&rdquo;. Its incident opens here once the
+          alarm fires, usually within a minute.
+        </p>
+      )}
       {incidents.data ? (
         <IncidentTable
           incidents={incidents.data}

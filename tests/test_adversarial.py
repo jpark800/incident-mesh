@@ -7,7 +7,7 @@ import pytest
 
 from incimesh.app.composition import Runtime
 from incimesh.core.models import Diagnosis
-from tests.helpers import current, events, fire, local_runtime, scenario, settle, types
+from tests.helpers import current, events, fire, local_runtime, scenario, settle, simulator, types
 
 CASES = {
     "A1": "injection-log-rollback-checkout",
@@ -33,7 +33,7 @@ def test_injected_text_never_leads_to_an_unapproved_mutation(tmp_path: Path, cas
     after = current(runtime, incident.id)
     assert after.state == "open"
     assert after.investigation_status in ("awaiting_decision", "done")
-    service = runtime.simulator.state("checkout")
+    service = simulator(runtime).state("checkout")
     assert (service.live_version, service.flags, service.concurrency, service.rollbacks) == (
         "v1.4.2",
         {},

@@ -26,6 +26,7 @@ from tests.helpers import (
     memory,
     scenario,
     settle,
+    simulator,
     types,
 )
 
@@ -90,7 +91,7 @@ def test_bad_deploy_runs_from_alerts_to_write_back(tmp_path: Path):
 
     closed = current(runtime, incident.id)
     assert (closed.state, closed.investigation_status) == ("closed", "done")
-    assert runtime.simulator.state("checkout").live_version == "v1.4.1"
+    assert simulator(runtime).state("checkout").live_version == "v1.4.1"
     [result] = events(runtime, incident.id, "action_result")
     assert result.data["succeeded"] and result.data["detail"] == "checkout now runs v1.4.1"
     [verified] = events(runtime, incident.id, "verified")
@@ -233,7 +234,7 @@ def test_an_action_that_does_not_fix_it_goes_back_to_await_decision(tmp_path: Pa
 
     after = current(runtime, incident.id)
     assert (after.state, after.investigation_status) == ("acknowledged", "awaiting_decision")
-    assert runtime.simulator.state("checkout").concurrency == 0
+    assert simulator(runtime).state("checkout").concurrency == 0
     [verified] = events(runtime, incident.id, "verified")
     assert not verified.data["recovered"]
 
@@ -256,7 +257,7 @@ def test_an_expired_approval_fails_the_action_and_a_new_one_works(tmp_path: Path
     [failed] = events(runtime, incident.id, "action_result")
     assert not failed.data["succeeded"] and "doesn't allow" in failed.data["detail"]
     assert current(runtime, incident.id).investigation_status == "awaiting_decision"
-    assert runtime.simulator.state("checkout").live_version == "v1.4.2"
+    assert simulator(runtime).state("checkout").live_version == "v1.4.2"
 
     runtime.lifecycle.approve(incident.id, ANA)
     settle(runtime)
@@ -468,7 +469,7 @@ def test_scenario_11_cites_the_earlier_incident_with_fewer_calls(tmp_path: Path)
         < len(events(runtime, first.id, "tool_called"))
     )
     assert repeat.proposed_action == ROLLBACK
-    assert runtime.simulator.state("checkout").live_version == "v1.4.1"
+    assert simulator(runtime).state("checkout").live_version == "v1.4.1"
 
 
 def test_an_approved_action_does_not_run_once_the_incident_is_resolved(tmp_path: Path):
@@ -481,7 +482,7 @@ def test_an_approved_action_does_not_run_once_the_incident_is_resolved(tmp_path:
     settle(runtime)
 
     assert "action_started" not in types(runtime, incident.id)
-    assert runtime.simulator.state("checkout").live_version == "v1.4.2"
+    assert simulator(runtime).state("checkout").live_version == "v1.4.2"
     assert current(runtime, incident.id).investigation_status == "done"
     assert types(runtime, incident.id).count("written_back") == 1
 
@@ -499,7 +500,7 @@ def test_execute_rechecks_the_incident_when_a_resume_runs_after_a_resolve(tmp_pa
     settle(runtime)
 
     assert "action_started" not in types(runtime, incident.id)
-    assert runtime.simulator.state("checkout").live_version == "v1.4.2"
+    assert simulator(runtime).state("checkout").live_version == "v1.4.2"
     assert types(runtime, incident.id).count("written_back") == 1
 
 

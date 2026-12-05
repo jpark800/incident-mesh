@@ -1,6 +1,7 @@
 # The plain-code side on Lambda: the HTTP API (dashboard API, decisions, Slack's clicks and the
-# intake webhook), the jobs Lambda, and outbox delivery (DynamoDB stream, EventBridge Pipe, one
-# rule per source, the action adapter Lambda). Phase 6 adds the dashboard on S3 and CloudFront.
+# intake webhook), the jobs Lambda, the alarms Lambda (CloudWatch alarms' intake, through SNS), and
+# outbox delivery (DynamoDB stream, EventBridge Pipe, one rule per source, the action adapter
+# Lambda). Phase 6 adds the dashboard on S3 and CloudFront.
 
 terraform {
   required_version = ">= 1.11"
@@ -23,11 +24,6 @@ variable "region" {
 
 variable "state_bucket" {
   type = string
-}
-
-variable "lambda_zip" {
-  type    = string
-  default = "../../../dist/lambda.zip"
 }
 
 variable "sources_file" {
@@ -69,7 +65,7 @@ locals {
   })
 }
 
-# One role and one zip for the three Lambdas.
+# One role and one zip for the four Lambdas.
 
 resource "aws_iam_role" "lambdas" {
   name = "incimesh-lambdas"
@@ -111,11 +107,12 @@ resource "aws_iam_role_policy" "lambdas" {
   })
 }
 
-resource "aws_s3_object" "lambda" {
-  bucket      = local.agent.code_bucket
-  key         = "lambda-${filemd5(var.lambda_zip)}.zip"
-  source      = var.lambda_zip
-  source_hash = filemd5(var.lambda_zip)
+# The zip moved to the agent stack, which the tools Lambda needs it in (#138). The object stays.
+removed {
+  from = aws_s3_object.lambda
+  lifecycle {
+    destroy = false
+  }
 }
 
 locals {
@@ -123,6 +120,7 @@ locals {
     api     = { handler = "incimesh.app.aws.api", timeout = 30, memory = 2048 }
     jobs    = { handler = "incimesh.app.aws.jobs", timeout = 900, memory = 1024 }
     actions = { handler = "incimesh.app.aws.actions", timeout = 60, memory = 1024 }
+    alarms  = { handler = "incimesh.app.aws.alarms", timeout = 60, memory = 1024 }
   }
 }
 
@@ -135,8 +133,8 @@ resource "aws_lambda_function" "all" {
   handler       = each.value.handler
   timeout       = each.value.timeout
   memory_size   = each.value.memory
-  s3_bucket     = aws_s3_object.lambda.bucket
-  s3_key        = aws_s3_object.lambda.key
+  s3_bucket     = local.agent.code_bucket
+  s3_key        = local.agent.lambda_key
   environment {
     variables = local.environment
   }
@@ -207,6 +205,22 @@ resource "aws_lambda_event_source_mapping" "jobs" {
   event_source_arn = local.agent.jobs_queue_arn
   function_name    = aws_lambda_function.all["jobs"].arn
   batch_size       = 1
+}
+
+# CloudWatch alarms: their topic invokes the alarms Lambda with each state change (#134).
+
+resource "aws_sns_topic_subscription" "alarms" {
+  topic_arn = local.agent.alarms_topic_arn
+  protocol  = "lambda"
+  endpoint  = aws_lambda_function.all["alarms"].arn
+}
+
+resource "aws_lambda_permission" "alarms" {
+  statement_id  = "alarms-topic"
+  action        = "lambda:InvokeFunction"
+  function_name = aws_lambda_function.all["alarms"].function_name
+  principal     = "sns.amazonaws.com"
+  source_arn    = local.agent.alarms_topic_arn
 }
 
 # Outbox delivery: each new outbox item goes from the table's stream through the Pipe to the bus,

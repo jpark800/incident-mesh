@@ -28,7 +28,7 @@ from incimesh.core.memory import seed_documents
 from incimesh.core.models import RosterEntry, Settings
 from tests.contract.aws import FakeS3Vectors
 from tests.contract.harness import WordEmbeddings, WordRelevance
-from tests.helpers import LOCAL_SOURCES, ROOT, current, events, local_runtime
+from tests.helpers import LOCAL_SOURCES, ROOT, current, events, local_runtime, simulator
 
 REGION = "us-east-2"
 INTAKE = "https://intake.example/api/intake"
@@ -182,7 +182,7 @@ def test_a_scenario_runs_end_to_end_on_the_aws_adapters(
     drain(runtime)
     assert stream(runtime, monkeypatch) > 0
 
-    assert runtime.simulator.state("checkout").live_version == "v1.4.1"
+    assert simulator(runtime).state("checkout").live_version == "v1.4.1"
     assert [e.data["status"] for e in events(runtime, incident_id, "alert_action_result")]
     assert runtime.store.pending_actions() == []
     detail = client.get(f"/api/incidents/{incident_id}").json()

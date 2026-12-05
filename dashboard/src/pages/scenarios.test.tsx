@@ -47,6 +47,26 @@ test("launching a scenario opens its incident", async () => {
   );
 });
 
+test("a launch whose incident opens later goes to the incidents", async () => {
+  renderAt("/scenarios", {
+    "/api/scenarios": scenarios,
+    "POST /api/scenarios/bad-deploy-checkout/launch": { incident_id: null },
+    "/api/incidents": [],
+  });
+
+  await userEvent.click(
+    await screen.findByRole("button", {
+      name: "Launch Error burst after a deploy, alerting in two sources",
+    }),
+  );
+
+  expect(
+    await screen.findByText(/Its incident opens here once the alarm fires/),
+  ).toHaveTextContent(
+    "Launched \u201cError burst after a deploy, alerting in two sources\u201d.",
+  );
+});
+
 test("says why a scenario did not launch", async () => {
   renderAt("/scenarios", {
     "/api/scenarios": scenarios,

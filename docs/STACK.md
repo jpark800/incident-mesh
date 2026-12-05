@@ -27,7 +27,7 @@ Used by both reference implementations.
 | Purpose | Local | AWS |
 | :--- | :--- | :--- |
 | Alert sources | Two simulated sources (Alertmanager-style, legacy monitor) | CloudWatch alarms → SNS → Lambda; simulated legacy monitor on Lambda (#47) |
-| Telemetry and action tools | Local MCP servers reading scenario fixtures | AgentCore Gateway → Lambda tools |
+| Telemetry and action tools | Local MCP servers reading scenario fixtures | AgentCore Gateway with IAM inbound auth → one tools Lambda running the same MCP servers (#138) |
 | Agent hosting | One Python process | AgentCore Runtime, deployed as a zip of code and dependencies, without a container image (#12, #116) |
 | Other compute | Same process | Lambda for the API (with the intake webhook, decisions and Slack's clicks), jobs and action adapters; tools from phase 6 (#125) |
 | Model | Scripted fake model (default), scripted in the scenario file (#88); OpenRouter through `langchain-openrouter` (#93); Ollama through `langchain-ollama` (optional) | GPT-6 Luna on Bedrock, chosen by the model comparison (#59, #103), through OpenRouter until the account's Bedrock quota is raised (#120); OpenRouter or other endpoints where policy allows (#20, #31) |
@@ -42,7 +42,7 @@ Used by both reference implementations.
 | Auth | Off (single local user) | Cognito through a generic OIDC check, with one-time email codes; Google sign-in in phase 6 (#27, #119) |
 | Dashboard hosting | Served by FastAPI | S3 + CloudFront; API on API Gateway + Lambda |
 | Tracing | Off by default; Langfuse optional | Langfuse Cloud; AgentCore Observability (traces to CloudWatch) |
-| Second guardrail layer | — | AgentCore Policy (#16) |
+| Second guardrail layer | — | AgentCore Policy at the Gateway, in `ENFORCE` mode, with Cedar rules on callers, services and parameter limits (#16, #139) |
 
 ## Dashboard
 
@@ -61,9 +61,10 @@ Used by both reference implementations.
 | Purpose | Technology |
 | :--- | :--- |
 | Demo service (`checkout`) | Lambda with a `live` alias for rollback (#41) |
-| Faults and feature flags | SSM Parameter Store |
+| Faults | Played from the scenario's fixtures, written to S3 at launch; the state comes from the alias, the flags and reserved concurrency (#134) |
+| Feature flags | SSM Parameter Store |
 | Metrics | CloudWatch embedded metric format, high resolution |
-| Traffic generator | Lambda, started and stopped by EventBridge Scheduler |
+| Traffic generator | Lambda, run each minute for 30 minutes after a launch by an EventBridge Scheduler schedule (#134) |
 
 ## Infrastructure and delivery
 
@@ -87,7 +88,7 @@ Used by both reference implementations.
 | Every check | `npm run check` at the repo root; a git pre-commit hook, which `npm install` sets up, runs the format, lint, type and unit test checks ([PROCESS.md](PROCESS.md), #67) |
 | Python lint and format | ruff |
 | Python type checks | pyright |
-| Python tests (contracts, lifecycle, approval gate, adversarial cases, restart, eval code) | pytest, 80% coverage. The AWS adapters' contract suites run against moto by default, and against AWS with `make contract-aws`; moto has no S3 Vectors queries, so a fake following the documented rules stands in |
+| Python tests (contracts, lifecycle, approval gate, adversarial cases, restart, eval code) | pytest, 80% coverage. The AWS adapters' contract suites run against moto by default, and against AWS with `make contract-aws`; moto has no S3 Vectors queries, so a fake following the documented rules stands in. moto runs without Docker, so it records Lambda invocations without running them, and the tests call the demo service's handlers directly. The AgentCore Policy statements are tested with Cedar's own engine, through `cedarpy` (#139) |
 | Architecture rule: the core imports no adapter | import-linter |
 | TypeScript lint and format | ESLint, Prettier |
 | TypeScript type checks | tsc, strict mode |

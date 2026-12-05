@@ -14,7 +14,16 @@ from pathlib import Path
 import httpx
 
 from incimesh.core.models import utc_now
-from tests.helpers import LOCAL_SOURCES, ROOT, current, events, fire, local_runtime, types
+from tests.helpers import (
+    LOCAL_SOURCES,
+    ROOT,
+    current,
+    events,
+    fire,
+    local_runtime,
+    simulator,
+    types,
+)
 
 
 def free_port() -> int:
@@ -86,4 +95,4 @@ def test_killing_the_server_at_await_decision_then_approving_resumes_it(tmp_path
     assert (closed.state, closed.investigation_status) == ("closed", "done")
     assert types(runtime, incident.id).count("investigation_started") == 1
     assert len(events(runtime, incident.id, "tool_called")) == 5
-    assert runtime.simulator.state("checkout").live_version == "v1.4.1"
+    assert simulator(runtime).state("checkout").live_version == "v1.4.1"

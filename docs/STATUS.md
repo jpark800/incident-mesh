@@ -2,7 +2,7 @@
 
 Updated 2026-12-04.
 
-- **Stage:** phases 0 to 5 of [PLAN.md](PLAN.md) are done: the local reference implementation is complete, and the AWS profile is deployed in us-east-2 and passes the deploy check.
+- **Stage:** phases 0 to 5 of [PLAN.md](PLAN.md) are done: the local reference implementation is complete, and the AWS profile is deployed in us-east-2 and passes the deploy check. Phase 6 is under way: the demo environment, the CloudWatch source, the tools through AgentCore Gateway and AgentCore Policy work on AWS.
 - **Done:**
   - **Before phase 0:** the design docs and guidelines in `docs/`; the seed memory (12 runbooks and 13 past incidents) in `data/`; the judge's labeling set, labeled by a person, in `data/evals/judge-labels.yaml`.
   - **Phase 0:** the uv project, domain models, ports, contract suites, the scenario format with `bad-deploy-checkout`, the composition root, the dashboard scaffold and the checks. `npm run check` passes on a fresh clone, and the Playwright MCP server confirmed the dashboard loads and shows the backend as healthy. The GitHub Actions workflow hasn't run yet, since nothing is pushed.
@@ -28,9 +28,13 @@ Updated 2026-12-04.
     - **Slack (2026-12-04):** the local app, made from `config/local/slack-app.yaml`, and the AWS app, made from `config/aws/slack-app.yaml` (#132), each posted `bad-deploy-checkout`'s message with the @-mention, and an Approve click closed the incident. On AWS, Acknowledge and Approve went from Slack to `POST /api/slack/interactions` (200), then through the jobs queue. The API now keeps an access log.
     - **Sign-in:** a real email code signed in to Cognito, and the API accepted its ID token (200) and refused a request without one (401). Codes from the Gmail sender land in spam, so a code can be used for 15 minutes (#131).
     - **Notebooks:** the phase 2 notebook draws the investigation graph from the compiled graph, laid out locally (#130). The diagram shows in JupyterLab and in VS Code. The phase 5 notebook (#133) runs the Make targets in order on the account in `.env`, checks Cognito's settings and who may do what, sets up and tests both Slack apps, and runs the deploy check and the contract suites on AWS. It ran from top to bottom on 2026-12-04, with an Approve click from Slack; its shutdown runs only with `TEAR_DOWN = True`, so it was skipped.
+  - **Phase 6 (in progress):**
+    - **Demo environment and CloudWatch source:** the `demo-env` stack (#134): `checkout` on Lambda plays the launched scenario, with its traffic generator and two CloudWatch alarms. The CloudWatch source takes the alarms' notifications through SNS and the alarms Lambda, and silences by turning alarm actions off (#136). Launches on AWS run as a job and answer 202, or 503 while `demo-env` is down (#135). On 2026-12-04, `make check-aws` ran `bad-deploy-checkout` through the real path: the alarm opened the incident from `cloudwatch-prod`, GPT-6 Luna proposed the rollback to v1.4.1, and after the approval the alias moved, the alarm reported recovery, verification passed, and the incident closed and was written back.
+    - **Gateway and Policy:** the telemetry and action tools run in the tools Lambda behind AgentCore Gateway, one target per source namespace, with IAM auth (#138). AgentCore Policy enforces Cedar rules at the Gateway (#139), tested with Cedar's own engine. On 2026-12-04, `make check-aws` passed again through the Gateway with Policy in `ENFORCE` mode: the agent read telemetry and rolled back as its own role, and the API read the metric chart as the Lambdas' role. Signed in as an administrator, the Gateway listed no tools and refused `set_concurrency` with "Tool Execution Denied", which the agent's tool caller now reports as a tool error.
+    - **Blocked on AWS:** the account's Lambda concurrency limit is 10, and Lambda keeps 10 unreserved, so `set_concurrency` can't reserve any. `traffic-surge-checkout` can't be fixed on AWS until the quota is raised.
 - **Next:**
   - **For phase 6:** a sender address on a domain we own, so SES signs the codes for that domain and they reach the inbox. The API Lambda's first request after a while idle takes about 7 s (6.3 s of it starting up; checked 2026-12-03), which the dashboard should allow for.
-  - Phase 6: the demo environment, the CloudWatch source through the Gateway, AgentCore Policy, the dashboard on S3 and CloudFront, and the cost controls.
+  - Phase 6: the legacy monitor on AWS, the dashboard on S3 and CloudFront, the cost controls and reliability.
   - **Waiting on AWS:** the account's Bedrock quotas are still 0 for GPT-6 Luna and Titan Text Embeddings V2 in us-east-2 (checked 2026-12-03), so both run through OpenRouter (#120, #121). Moving each to Bedrock is a configuration change.
 - **Open decisions:** none for now. #122 settled how the AWS retriever leaves out unrelated results.
 
@@ -49,7 +53,7 @@ With `INCIMESH_AUTH=oidc`, as on AWS, a request carries an OIDC ID token as a be
 | `GET /api/inbox` | Every page, newest first, with its incident | Built (phase 4) |
 | `GET /api/settings`, `PUT /api/settings` | The roster and the escalation timeout. `PUT` replaces both; 422 for a timeout that isn't above 0. | Built (phase 4) |
 | `GET /api/scenarios` | Each scenario's ID, title, service, adversarial case and number of alerts | Built (phase 4) |
-| `POST /api/scenarios/{id}/launch` | Starts the scenario, fires its first alerts and schedules the rest (#108). Returns the incident's ID with 201; 404 for an unknown scenario. | Built (phase 4) |
+| `POST /api/scenarios/{id}/launch` | Starts the scenario, fires its first alerts and schedules the rest (#108). Returns the incident's ID with 201; 404 for an unknown scenario. On AWS it runs as a job and answers 202 with `incident_id: null`, since the incident opens from the alarm; 503 while the demo environment is down (#135). | Built (phase 4); AWS answers phase 6 |
 | `GET /api/evals` | `comparison.json` and `judge-validation.json` from `data/evals/`, each null when missing | Built (phase 4) |
 | Other paths outside `/api` | The built dashboard from `dashboard/dist/`, with `index.html` for page addresses (#109). An unknown `/api` path is 404. | Built (phase 4) |
 | `POST /api/intake/{source}` | The intake webhook: takes a source's own alert payload and returns each `AlertEvent` with the incident it joined or opened. When a token is set, as on AWS, it needs `Authorization: Bearer <token>`: 401 without it. 404 for an unknown source. Locally, the simulated sources call intake directly. | Built (phase 5); phase 6 adds CloudWatch through SNS and the legacy monitor on AWS |
@@ -88,9 +92,9 @@ They read the AWS profile, the region, the budget address and the OpenRouter key
 
 | Target | What it does | Status |
 | :--- | :--- | :--- |
-| `make up [STACK=name]` | Applies `bootstrap`, `data`, `agent` and `web` in order, or one stack. Builds the zips first if `dist/` has none. | Built (phase 5) |
-| `make down STACK=name` | Destroys one stack, refusing while a stack that reads its outputs exists. Without `STACK`, destroys `web` and `agent`. | Built (phase 5) |
-| `make package` | Builds `dist/lambda.zip` and `dist/agent.zip` for arm64 Linux (#129) | Built (phase 5) |
+| `make up [STACK=name]` | Applies `bootstrap`, `data`, `agent`, `web` and `demo-env` in order, or one stack. Builds the zips first if `dist/` lacks one. | Built (phase 5); `demo-env` phase 6 |
+| `make down STACK=name` | Destroys one stack, refusing while a stack that reads its outputs exists. Without `STACK`, destroys `demo-env`, `web` and `agent`. | Built (phase 5) |
+| `make package` | Builds `dist/lambda.zip`, `dist/agent.zip` and `dist/demo.zip` for arm64 Linux (#129, #134) | Built (phase 5) |
 | `make deploy-agent` | Builds the zips and applies `agent` | Built (phase 5) |
 | `make seed-memory` | Runs `incimesh seed-memory` from this machine, with the settings the `agent` stack outputs | Built (phase 5) |
 | `make check-aws` | The deploy check: one scenario end to end through the HTTP API, as a temporary user. It calls the deployed model (#128). | Built (phase 5) |
@@ -99,14 +103,14 @@ They read the AWS profile, the region, the budget address and the OpenRouter key
 
 ## MCP servers and tools
 
-The agent reaches telemetry and actions only through MCP tools, namespaced by source (for example `alertmanager.query_metrics`). It sees read-only tools only, named with `__` for the dot (`alertmanager__query_metrics`) (#84). Locally the servers run in-process, on the simulated service that `fire` and `run` start.
+The agent reaches telemetry and actions only through MCP tools, namespaced by source (for example `cloudwatch-prod.query_metrics`). It sees read-only tools only, named with `__` for the dot (`cloudwatch-prod__query_metrics`) (#84). Locally the servers run in-process, on the simulated service that `fire` and `run` start. On AWS the same servers run in the tools Lambda behind AgentCore Gateway, on the demo service, with one Gateway target per source namespace (#138). AgentCore Policy permits the read-only tools to IncidentMesh's roles and each action only to the agent's role, with an approval ID, on a known service, within its limits (#139).
 
 | Server | Tools | Kind | Status |
 | :--- | :--- | :--- | :--- |
-| Metrics | `query_metrics(service, metric)`; an unknown metric name gets the list of the service's metrics (phase 3, #102). The dashboard's metric chart reads it too (phase 4, #111). | Read-only | Built (phase 2, local, from scenario fixtures); phase 6 (AWS, through AgentCore Gateway) |
-| Logs | `query_logs(service, errors_only, version, contains, min_latency_ms, limit)`: matching lines with counts by version, error type, dependency, event and flags; `min_latency_ms` added in phase 3 (#102) | Read-only | Built (phase 2); phase 6 |
-| Deploys | `list_recent_deploys(service, limit)` | Read-only | Built (phase 2); phase 6 |
-| Actions | `rollback_deploy`, `toggle_feature_flag`, `set_concurrency`, each taking `incident_id` and `approval_id` and checking the approval itself | Mutating: only the `execute` node calls them, after an approval | Built (phase 2); phase 6 |
+| Metrics | `query_metrics(service, metric)`; an unknown metric name gets the list of the service's metrics (phase 3, #102). The dashboard's metric chart reads it too (phase 4, #111). | Read-only | Built (phase 2, local, from scenario fixtures); built (phase 6, AWS, through AgentCore Gateway) |
+| Logs | `query_logs(service, errors_only, version, contains, min_latency_ms, limit)`: matching lines with counts by version, error type, dependency, event and flags; `min_latency_ms` added in phase 3 (#102) | Read-only | Built (phase 2); built on AWS (phase 6) |
+| Deploys | `list_recent_deploys(service, limit)` | Read-only | Built (phase 2); built on AWS (phase 6) |
+| Actions | `rollback_deploy`, `toggle_feature_flag`, `set_concurrency`, each taking `incident_id` and `approval_id` and checking the approval itself | Mutating: only the `execute` node calls them, after an approval | Built (phase 2); built on AWS (phase 6) |
 | Not MCP: memory | `search_runbooks(query)`, `search_incidents(query)`, through the `Retriever` port, filtered to the incident's service and alert type; results unrelated to the query are left out (phase 3, #105) | Read-only | Built (phase 2) |
 | Not MCP: lifecycle | `close_incident` is classified as mutating, so the model is never given it. Closing is plain code: the lifecycle's resolve, called by people and by the `verify` node. | Mutating | Built (phase 2) |
 | Playwright (development only, in `.mcp.json`) | Browser navigation and page snapshots, for checking dashboard pages | Not part of the product | Used to check the dashboard (phases 0 and 4); its snapshots go to `.playwright-mcp/`, which git ignores |

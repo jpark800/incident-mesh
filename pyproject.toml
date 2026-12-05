@@ -68,17 +68,18 @@ forbidden_modules = [
 
 [dependency-groups]
 dev = [
+    "cedarpy>=4.12.2",
     "grandalf>=0.8",
     "httpx>=0.29.0",
     "httpx2>=2.17.0",
     "import-linter>=2.17",
     "ipykernel>=7.4.0",
-    "moto[dynamodb,s3,scheduler,sqs]>=5.2.6",
+    "moto[cloudwatch,dynamodb,lambda,logs,s3,scheduler,sns,sqs,ssm]>=5.2.6",
     "pyright>=1.1.414",
     "pytest>=9.2.0",
     "pytest-cov>=7.1.0",
     "ruff>=0.17.6",
-    "types-boto3-lite[bedrock-agentcore,cognito-idp,dynamodb,s3,s3vectors,scheduler,sqs,ssm]>=1.44.18",
+    "types-boto3-lite[bedrock-agentcore,cloudwatch,cognito-idp,dynamodb,lambda,logs,s3,s3vectors,scheduler,sns,sqs,ssm]>=1.44.18",
     "types-pyyaml>=6.0.12.20261122",
 ]
 embeddings = [

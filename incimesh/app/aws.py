@@ -6,30 +6,36 @@
 | Intake | `api` | API Gateway: `POST /api/intake/{source}`, the sources' webhooks |
 | Jobs | `jobs` | The jobs queue: timers, Slack clicks, later alerts and investigations |
 | Action adapters | `actions` | Each source's EventBridge rule: one new outbox action |
+| Alarms | `alarms` | A CloudWatch source's SNS topic: an alarm's state change |
+| Tools | `tools` | AgentCore Gateway: one call to a telemetry or action tool (#138) |
 
 The agent itself is `incimesh.app.agent`. Every process reads the OpenRouter key from AgentCore
 Identity (#120): the agent with the workload identity AgentCore Runtime gives each request, and
 the Lambdas with a workload identity of their own. Slack's secrets and the intake token come from
-SSM Parameter Store.
+SSM Parameter Store. The tools Lambda needs none of them: it builds only the tool servers.
 """
 
 import json
 import os
-from collections.abc import Callable
+from collections.abc import Callable, Iterable, Mapping
 from functools import cache
 from typing import TYPE_CHECKING, Any
 
 import boto3
 from botocore.config import Config as BotoConfig
 from mangum import Mangum
+from mcp.types import CallToolResult
 from pydantic import SecretStr
 
-from incimesh.app.composition import Job, Runtime, build
+from incimesh.adapters.aws.gateway import SEPARATOR
+from incimesh.adapters.mcp_tools import blocking, client, list_tools
+from incimesh.app.composition import Job, Runtime, aws_tool_servers, build
 from incimesh.app.config import AwsResources, Config
 from incimesh.app.main import create_app
 from incimesh.core.models import AlertAction
 
 if TYPE_CHECKING:
+    from mcp.server.mcpserver import MCPServer
     from types_boto3_bedrock_agentcore.client import BedrockAgentCoreClient
     from types_boto3_ssm.client import SSMClient
 
@@ -135,3 +141,58 @@ def actions(event: dict[str, Any], context: Any) -> None:
     """A new outbox action: the table's stream item, passed on by the Pipe and its source's rule."""
     image = event["detail"]["dynamodb"]["NewImage"]
     lambda_runtime().deliver(AlertAction.model_validate_json(image["data"]["S"]))
+
+
+def alarms(event: dict[str, Any], context: Any) -> None:
+    """CloudWatch alarm notifications, each from the SNS topic of the CloudWatch source it names
+    with `topic` in the sources file. A failure raises, so Lambda tries the notification again."""
+    runtime = lambda_runtime()
+    topics = {
+        str((source.model_extra or {}).get("topic")): source.id
+        for source in runtime.sources
+        if source.type == "cloudwatch"
+    }
+    for record in event["Records"]:
+        topic = record["Sns"]["TopicArn"].rsplit(":", 1)[-1]
+        if topic not in topics:
+            raise ValueError(f"no CloudWatch source in the sources file has the topic {topic}")
+        runtime.receive_webhook(topics[topic], json.loads(record["Sns"]["Message"]))
+
+
+def by_tool(servers: Iterable["MCPServer[Any]"]) -> dict[str, "MCPServer[Any]"]:
+    """Each tool's server, by the tool's name."""
+    return {tool.name: server for server in servers for tool in list_tools(server)}
+
+
+@cache
+def tool_servers() -> dict[str, "MCPServer[Any]"]:
+    config, aws = aws_config()
+    return by_tool(aws_tool_servers(config, aws).values())
+
+
+def tool_result(
+    servers: Mapping[str, "MCPServer[Any]"], name: str, arguments: dict[str, Any]
+) -> dict[str, Any]:
+    """The tool's MCP result, as the Gateway passes it on: its content, and whether it failed."""
+    server = servers.get(name)
+    if server is None:
+        return {"content": [{"type": "text", "text": f"no tool named {name}"}], "isError": True}
+
+    async def call() -> CallToolResult:
+        async with client(server) as session:
+            return await session.call_tool(name, arguments)
+
+    result = blocking(call)
+    content = [
+        part.model_dump(mode="json", by_alias=True, exclude_none=True) for part in result.content
+    ]
+    return {"content": content, "isError": result.is_error}
+
+
+def tools(event: dict[str, Any], context: Any) -> dict[str, Any]:
+    """One tool call from AgentCore Gateway: the event holds the tool's arguments, and the context
+    names the tool as `<target>___<tool>`. It answers with the MCP result itself, which the Gateway
+    passes on unchanged; a raised error would reach the agent only as "An internal error occurred"
+    (checked 2026-12-04), so a tool's error is an error result instead."""
+    name = context.client_context.custom["bedrockAgentCoreToolName"].partition(SEPARATOR)[2]
+    return tool_result(tool_servers(), name, event)

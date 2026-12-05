@@ -58,7 +58,10 @@ function ScenarioCard({ scenario }: { scenario: ScenarioSummary }) {
   const navigate = useNavigate();
   const launch = useMutation({
     mutationFn: () => api.launch(scenario.id),
-    onSuccess: ({ incident_id }) => navigate(`/incidents/${incident_id}`),
+    onSuccess: ({ incident_id }) =>
+      incident_id === null
+        ? navigate("/", { state: { launched: scenario.title } })
+        : navigate(`/incidents/${incident_id}`),
   });
   return (
     <li>

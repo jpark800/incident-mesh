@@ -81,6 +81,12 @@ class AwsResources(Model):
     """The workload identity a Lambda reads the OpenRouter key with. The agent uses its own."""
     ssm_prefix: str
     """SSM parameters under this path hold the Slack secrets and the intake token."""
+    demo_parameter: str | None = None
+    """The SSM parameter where the demo-env stack names what it made (#134). Without it, scenarios
+    run on the simulator, as in phase 5."""
+    gateway_url: str | None = None
+    """The AgentCore Gateway's MCP endpoint (#138). With it, the agent's telemetry and action tools
+    go through the Gateway; without it, they run in the process, as in phase 5."""
 
     @classmethod
     def from_env(cls, env: Mapping[str, str]) -> Self:
@@ -122,6 +128,10 @@ class Config(Model):
     investigation_workers: int = 4
     """Threads running investigations in the server; 0 runs each job as it is submitted."""
     grouping_window: timedelta = timedelta(minutes=15)
+    verify_delay: float = 0.0
+    """Seconds to wait after an action before checking its alerts' metrics. On AWS the tools read
+    one-minute averages, so the latest holds only requests made after the fix once a little over
+    two minutes have passed (#137)."""
     auto_close: bool = False
     """Close an incident on its own once every grouped alert has recovered."""
     slack_bot_token: SecretStr | None = None
@@ -152,6 +162,7 @@ class Config(Model):
             "scenarios_dir": env.get("INCIMESH_SCENARIOS"),
             "data_dir": env.get("INCIMESH_DATA"),
             "auto_close": env.get("INCIMESH_AUTO_CLOSE"),
+            "verify_delay": env.get("INCIMESH_VERIFY_DELAY"),
             "model": env.get("INCIMESH_MODEL"),
             "reasoning_effort": env.get("INCIMESH_REASONING_EFFORT"),
             "model_provider": env.get("INCIMESH_MODEL_PROVIDER"),

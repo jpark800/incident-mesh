@@ -2,11 +2,12 @@
 
 `make check-aws` runs it after `make up` and `make seed-memory`. It adds a check user to the user
 pool, signs in with admin password sign-in (which needs AWS credentials, so no browser can use it)
-and puts the user on the roster. Then it launches a scenario, whose alerts go to the intake
-webhook, waits for the agent's proposal, approves it, and waits for the incident to close with the
-action applied and written back to the source. At the end it restores the roster and deletes the
-user. It runs the deployed model, so it calls OpenRouter and costs a few cents; like the evals, it
-runs only when asked.
+and puts the user on the roster. Then it launches a scenario on the demo service, waits for the
+incident its CloudWatch alarm opens, waits for the agent's proposal, approves it, and waits for the
+incident to close with the action applied, recovery seen in CloudWatch, and status written back to
+the sources. Last, it reads the incident's metric chart, which the API reads through the Gateway.
+At the end it restores the roster and deletes the user. It runs the deployed model, so it calls
+OpenRouter and costs a few cents; like the evals, it runs only when asked.
 
 With `INCIMESH_CHECK_INCIDENT` set to an incident's ID, it carries on with that incident instead of
 launching the scenario, for a check that stopped partway.
@@ -82,6 +83,27 @@ def main() -> None:
         cognito.admin_delete_user(UserPoolId=pool, Username=email)
 
 
+def launch(api: httpx.Client) -> str:
+    """Launch the scenario, and wait for the incident its alarm opens: on the demo service the
+    launch runs in the background, so the API answers before the incident exists."""
+    before = {incident["id"] for incident in api.get("/api/incidents").raise_for_status().json()}
+    launched = api.post(f"/api/scenarios/{SCENARIO}/launch").raise_for_status().json()
+    if launched["incident_id"] is not None:
+        print(f"Launched {SCENARIO}: {launched['incident_id']}.")
+        return launched["incident_id"]
+    print(f"Launched {SCENARIO}. Waiting for its alarm to open an incident.")
+    started = time.monotonic()
+    while time.monotonic() - started < 300:
+        incidents = api.get("/api/incidents").raise_for_status().json()
+        new = [incident for incident in incidents if incident["id"] not in before]
+        if new:
+            sources = [alert["source"] for alert in new[0]["alerts"]]
+            print(f"  {new[0]['id']} opened, from {', '.join(sources)}")
+            return new[0]["id"]
+        time.sleep(5)
+    sys.exit("gave up waiting for the alarm's incident")
+
+
 def check(api: httpx.Client, email: str) -> None:
     print(f"API: {api.base_url}")
     assert api.get("/api/incidents/none").status_code == 404
@@ -93,11 +115,7 @@ def check(api: httpx.Client, email: str) -> None:
         "/api/settings", json={**settings, "roster": [*roster, {"name": CHECKER, "email": email}]}
     ).raise_for_status()
     try:
-        incident_id = os.environ.get("INCIMESH_CHECK_INCIDENT")
-        if incident_id is None:
-            launched = api.post(f"/api/scenarios/{SCENARIO}/launch").raise_for_status().json()
-            incident_id = launched["incident_id"]
-            print(f"Launched {SCENARIO}: {incident_id}.")
+        incident_id = os.environ.get("INCIMESH_CHECK_INCIDENT") or launch(api)
         print(f"Waiting for the agent's proposal on {incident_id}.")
 
         def read() -> dict[str, Any]:
@@ -135,6 +153,10 @@ def check(api: httpx.Client, email: str) -> None:
         assert result["data"]["succeeded"], result
         assert "alert_action_result" in types, "no status was written back to the sources"
         assert found["incident"]["investigation_status"] == "done", found["incident"]
+        # The API reads the chart through the Gateway, as the Lambdas' role: Policy must permit it.
+        series = api.get(f"/api/incidents/{incident_id}/metrics").raise_for_status().json()
+        assert series and series[0]["points"], series
+        print(f"Metric chart: {len(series[0]['points'])} points of {series[0]['metric']}.")
         print(f"Passed: {result['data']['detail']}")
     finally:
         api.put("/api/settings", json={**settings, "roster": roster}).raise_for_status()

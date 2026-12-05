@@ -163,11 +163,11 @@ The same core on AWS, passing the same contract tests.
 
 ## Phase 6: AWS demo environment
 
-- [ ] `demo-env` stack: the demo service, `checkout`, on Lambda (alias rollback, feature flags in SSM, reserved concurrency), embedded-metric-format metrics, CloudWatch alarms and the traffic generator.
-- [ ] CloudWatch source: intake (alarm → SNS → Lambda), action adapter (disable and enable alarm actions) and telemetry tools through the Gateway.
+- [x] `demo-env` stack: the demo service, `checkout`, on Lambda (alias rollback, feature flags in SSM, reserved concurrency), embedded-metric-format metrics, CloudWatch alarms and the traffic generator.
+- [x] CloudWatch source: intake (alarm → SNS → Lambda), action adapter (disable and enable alarm actions) and telemetry tools through the Gateway.
 - [ ] Simulated legacy monitor on AWS.
-- [ ] Scenario launch: fault injection plus `SetAlarmState`.
-- [ ] AgentCore Policy rules as the second guardrail layer.
+- [x] Scenario launch: fault injection plus `SetAlarmState`.
+- [x] AgentCore Policy rules as the second guardrail layer.
 - [ ] Dashboard on S3 and CloudFront: public replays, eval results and architecture; login for launches, on-call actions and settings.
 - [ ] Google sign-in in the Cognito user pool, beside the email codes (#119). It needs a Google OAuth client ID and secret in `.env`.
 - [ ] Cost controls: per-user and global daily scenario limits, and `make pause`, `make down` and `make nuke`.

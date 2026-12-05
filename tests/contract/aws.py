@@ -9,33 +9,56 @@ moto doesn't implement S3 Vectors queries, so against moto the retriever uses `F
 which follows the documented filter and distance rules; the run against AWS checks the real one.
 """
 
+import io
 import json
 import math
 import os
 import time
 import uuid
-from collections.abc import Callable, Iterator
+import zipfile
+from collections.abc import Callable, Iterator, Mapping
+from contextlib import suppress
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any, cast
 
+import anyio
 import boto3
 from langgraph.checkpoint.base import BaseCheckpointSaver
 from langgraph_checkpoint_aws import DynamoDBSaver
+from mcp.server.context import ServerRequestContext
+from mcp.server.lowlevel import Server as LowLevelServer
+from mcp.server.mcpserver import MCPServer
+from mcp.types import (
+    CallToolRequestParams,
+    CallToolResult,
+    ListToolsResult,
+    PaginatedRequestParams,
+    Tool,
+)
 
+from incimesh.adapters.aws.demo import DemoClients, DemoEnvironment, DemoService
 from incimesh.adapters.aws.dynamodb import DynamoEventStore, DynamoSettingsStore, Table
+from incimesh.adapters.aws.gateway import SEPARATOR
 from incimesh.adapters.aws.jobs import EventBridgeScheduler
 from incimesh.adapters.aws.s3 import S3BlobStore
 from incimesh.adapters.aws.sim import DynamoServiceStates, DynamoSimSystem
 from incimesh.adapters.aws.vectors import DOCUMENT, S3VectorsRetriever
 from incimesh.adapters.local.inbox import InboxNotifier
 from incimesh.adapters.local.simulator import Simulator, scenario_time
-from incimesh.app.composition import service_tools
-from incimesh.app.config import load_sources
+from incimesh.app.aws import by_tool, tool_result
+from incimesh.app.composition import (
+    gateway_service_tools,
+    gateway_targets,
+    service_tools,
+    tool_servers,
+)
+from incimesh.app.config import SourcesFile, load_sources
 from incimesh.core.approvals import use_action_approval
-from incimesh.core.models import ProposedAction
+from incimesh.core.models import ProposedAction, utc_now
 from incimesh.core.scenario import load_scenario
+from incimesh.sources.cloudwatch import CloudWatchSource
 from incimesh.sources.sim_alertmanager import SimAlertmanager
 from incimesh.sources.sim_legacy_monitor import SimLegacyMonitor
 from incimesh.sources.sim_system import SimSource
@@ -67,6 +90,10 @@ class Created:
     schedule_groups: list[str] = field(default_factory=list[str])
     queues: list[str] = field(default_factory=list[str])
     roles: list[str] = field(default_factory=list[str])
+    functions: list[str] = field(default_factory=list[str])
+    log_groups: list[str] = field(default_factory=list[str])
+    parameters: list[str] = field(default_factory=list[str])
+    alarms: list[str] = field(default_factory=list[str])
 
 
 CREATED = Created()
@@ -307,6 +334,252 @@ def dynamo_tool_servers(_: Path) -> ToolServerHarness:
     return ToolServerHarness(tools, store, lambda: simulator.state("checkout").live_version)
 
 
+def alarm_notification(alarm: dict[str, Any], state: str, at: datetime) -> dict[str, Any]:
+    """The message an alarm sends its SNS topic when its state changes."""
+    return {
+        "AlarmName": alarm["AlarmName"],
+        "AlarmArn": alarm["AlarmArn"],
+        "NewStateValue": state,
+        "NewStateReason": "Threshold Crossed: 1 datapoint [0.17] was greater than 0.05",
+        "StateChangeTime": at.strftime("%Y-%m-%dT%H:%M:%S.%f")[:-3] + "+0000",
+        "OldStateValue": "OK" if state == "ALARM" else "ALARM",
+        "Trigger": {
+            "MetricName": alarm["MetricName"],
+            "Namespace": alarm["Namespace"],
+            "Statistic": "AVERAGE",
+            "Dimensions": [{"value": d["Value"], "name": d["Name"]} for d in alarm["Dimensions"]],
+            "Period": alarm["Period"],
+            "EvaluationPeriods": alarm["EvaluationPeriods"],
+            "ComparisonOperator": alarm["ComparisonOperator"],
+            "Threshold": alarm["Threshold"],
+        },
+    }
+
+
+def new_alarm(prefix: str, service: str, metric: str, threshold: float) -> dict[str, Any]:
+    alarm = f"{prefix}{service}-{metric}"
+    cloudwatch = client("cloudwatch")
+    cloudwatch.put_metric_alarm(
+        AlarmName=alarm,
+        Namespace=name("namespace"),
+        MetricName=metric,
+        Dimensions=[{"Name": "Service", "Value": service}],
+        Statistic="Average",
+        Period=60,
+        EvaluationPeriods=1,
+        Threshold=threshold,
+        ComparisonOperator="GreaterThanThreshold",
+        TreatMissingData="ignore",
+    )
+    CREATED.alarms.append(alarm)
+    return cloudwatch.describe_alarms(AlarmNames=[alarm])["MetricAlarms"][0]
+
+
+def cloudwatch_source() -> tuple[CloudWatchSource, dict[str, Any]]:
+    prefix = name("alarm") + "-"
+    alarm = new_alarm(prefix, "checkout", "error_rate", 0.05)
+    ledger = DynamoSimSystem(sim_table(), "source-1")
+    return CloudWatchSource(
+        "source-1", ledger, client("cloudwatch"), prefix, lambda a: False
+    ), alarm
+
+
+def cloudwatch_intake(_: Path) -> IntakeHarness:
+    source, alarm = cloudwatch_source()
+    return IntakeHarness(
+        source,
+        alarm_notification(alarm, "ALARM", AT),
+        alarm_notification(alarm, "OK", AT + timedelta(minutes=5)),
+    )
+
+
+def cloudwatch_actions(_: Path) -> ActionHarness:
+    source = cloudwatch_source()[0]
+    return ActionHarness(source, source.ledger.applied)
+
+
+def lambda_role() -> str:
+    """A role the demo service's functions run as; moto only needs it to exist."""
+    role = name("role")
+    iam = client("iam")
+    trust = {
+        "Version": "2012-10-17",
+        "Statement": [
+            {
+                "Effect": "Allow",
+                "Action": "sts:AssumeRole",
+                "Principal": {"Service": "lambda.amazonaws.com"},
+            }
+        ],
+    }
+    arn = iam.create_role(RoleName=role, AssumeRolePolicyDocument=json.dumps(trust))["Role"]["Arn"]
+    CREATED.roles.append(role)
+    if REAL:
+        iam.attach_role_policy(
+            RoleName=role,
+            PolicyArn="arn:aws:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole",
+        )
+        time.sleep(10)  # IAM roles take a few seconds to be usable
+    return arn
+
+
+def demo_zip() -> bytes:
+    """The demo environment's own code, as `infra/package.sh` zips it."""
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w") as archive:
+        for module in ("checkout", "traffic"):
+            archive.write(ROOT / "incimesh" / "demo" / f"{module}.py", f"{module}.py")
+    return buffer.getvalue()
+
+
+def new_function(
+    role: str, handler: str, variables: dict[str, str], function: str | None = None
+) -> dict[str, Any]:
+    """A function of the demo code. Lambda makes its log group when it first runs, if the test
+    hasn't, so the cleanup deletes that too."""
+    function = function or name("function")
+    created = client("lambda").create_function(
+        FunctionName=function,
+        Runtime="python3.12",
+        Architectures=["arm64"],
+        Role=role,
+        Handler=handler,
+        Code={"ZipFile": demo_zip()},
+        Environment={"Variables": variables},
+    )
+    CREATED.functions.append(function)
+    if f"/aws/lambda/{function}" not in CREATED.log_groups:
+        CREATED.log_groups.append(f"/aws/lambda/{function}")
+    client("lambda").get_waiter("function_active_v2").wait(FunctionName=function)
+    return cast(dict[str, Any], created)
+
+
+def demo_environment() -> DemoEnvironment:
+    """A demo environment as the demo-env stack makes it, with its own names."""
+    bucket = new_bucket()
+    function, flags, namespace = name("checkout"), name("flags"), name("namespace")
+    group = f"/aws/lambda/{function}"  # the function's own, where its requests' lines go
+    client("ssm").put_parameter(Name=flags, Value="{}", Type="String")
+    CREATED.parameters.append(flags)
+    client("logs").create_log_group(logGroupName=group)
+    CREATED.log_groups.append(group)
+    role = lambda_role()
+    variables = {
+        "VERSION": "v0",
+        "PLAY_BUCKET": bucket,
+        "PLAY_KEY": "demo/checkout.json",
+        "FLAGS_PARAMETER": flags,
+    }
+    checkout = new_function(role, "checkout.handler", variables, function)
+    lambdas = client("lambda")
+    first = lambdas.publish_version(FunctionName=checkout["FunctionName"])["Version"]
+    lambdas.create_alias(FunctionName=checkout["FunctionName"], Name="live", FunctionVersion=first)
+    traffic = new_function(
+        role,
+        "traffic.handler",
+        {"CHECKOUT_FUNCTION": checkout["FunctionName"], "CHECKOUT_ALIAS": "live"},
+    )
+    return DemoEnvironment(
+        service="checkout",
+        function=checkout["FunctionName"],
+        alias="live",
+        flags_parameter=flags,
+        log_group=group,
+        namespace=namespace,
+        play_bucket=bucket,
+        play_key="demo/checkout.json",
+        traffic_function_arn=traffic["FunctionArn"],
+        traffic_role_arn=scheduler_role(),
+    )
+
+
+def demo_service(environment: DemoEnvironment) -> DemoService:
+    group = name("group")
+    client("scheduler").create_schedule_group(Name=group)
+    CREATED.schedule_groups.append(group)
+    clients = DemoClients(
+        lambdas=client("lambda"),
+        ssm=client("ssm"),
+        cloudwatch=client("cloudwatch"),
+        logs=client("logs"),
+        s3=client("s3"),
+        scheduler=client("scheduler"),
+    )
+    return DemoService(clients, sim_table(), ROOT / "scenarios", lambda: environment, group)
+
+
+def demo_tool_servers(_: Path) -> ToolServerHarness:
+    """The tools on the demo service, after launching bad-deploy-checkout on it. Against AWS,
+    CloudWatch takes a while to show new metrics and log lines, so this waits for them."""
+    store = DynamoEventStore(dynamo_table())
+    service = demo_service(demo_environment())
+    service.start(load_scenario(ROOT / "scenarios" / "bad-deploy-checkout.yaml"), utc_now())
+    deadline = time.monotonic() + 300
+    while REAL and time.monotonic() < deadline:
+        try:
+            if service.metrics("checkout", "error_rate") and service.logs("checkout"):
+                break
+        except LookupError:
+            pass
+        time.sleep(10)
+
+    def check(incident_id: str, action: ProposedAction, approval_id: str) -> bool:
+        return use_action_approval(store, approval_id, incident_id, action, AT)
+
+    catalog = load_sources(ROOT / "config" / "aws" / "sources.yaml")
+    tools = service_tools(catalog, service, check)["checkout"]
+    return ToolServerHarness(tools, store, lambda: service.live_version("checkout"))
+
+
+def fake_gateway(
+    catalog: SourcesFile, servers: Mapping[str, MCPServer[Any]]
+) -> LowLevelServer[Any]:
+    """AgentCore Gateway as the spike found it (checked 2026-12-04): each target's tools listed as
+    `<target>___<tool>`, and the tools Lambda's MCP result passed on unchanged."""
+    targets = gateway_targets(catalog)
+
+    async def list_tools(
+        context: ServerRequestContext[Any], params: PaginatedRequestParams | None
+    ) -> ListToolsResult:
+        return ListToolsResult(
+            tools=[
+                Tool(
+                    name=f"{target}{SEPARATOR}{tool['name']}",
+                    description=tool["description"],
+                    input_schema=tool["inputSchema"],
+                )
+                for target, tools in targets.items()
+                for tool in tools
+            ]
+        )
+
+    async def call_tool(
+        context: ServerRequestContext[Any], params: CallToolRequestParams
+    ) -> CallToolResult:
+        name, arguments = params.name.partition(SEPARATOR)[2], dict(params.arguments or {})
+        result = await anyio.to_thread.run_sync(lambda: tool_result(servers, name, arguments))
+        return CallToolResult.model_validate(result)
+
+    return LowLevelServer("gateway", on_list_tools=list_tools, on_call_tool=call_tool)
+
+
+def gateway_tool_servers(_: Path) -> ToolServerHarness:
+    """The tools through the Gateway: the agent's Gateway client, a fake Gateway, and the tools
+    Lambda's servers, around the simulator in DynamoDB."""
+    store = DynamoEventStore(dynamo_table())
+    simulator = Simulator(DynamoServiceStates(sim_table()), ROOT / "scenarios")
+    loaded = load_scenario(ROOT / "scenarios" / "bad-deploy-checkout.yaml")
+    simulator.start(loaded, scenario_time(loaded))
+
+    def check(incident_id: str, action: ProposedAction, approval_id: str) -> bool:
+        return use_action_approval(store, approval_id, incident_id, action, AT)
+
+    catalog = load_sources(ROOT / "config" / "aws" / "sources.yaml")
+    servers = by_tool(tool_servers(simulator, check).values())
+    tools = gateway_service_tools(catalog, fake_gateway(catalog, servers))["checkout"]
+    return ToolServerHarness(tools, store, lambda: simulator.state("checkout").live_version)
+
+
 def delete_created() -> Iterator[None]:
     """After a run against AWS, delete what it created."""
     yield
@@ -327,8 +600,21 @@ def delete_created() -> Iterator[None]:
         client("scheduler").delete_schedule_group(Name=group)
     for queue in CREATED.queues:
         client("sqs").delete_queue(QueueUrl=queue)
+    for function in CREATED.functions:
+        client("lambda").delete_function(FunctionName=function)
+    logs = client("logs")
+    for group in CREATED.log_groups:
+        with suppress(logs.exceptions.ResourceNotFoundException):
+            logs.delete_log_group(logGroupName=group)
+    for parameter in CREATED.parameters:
+        client("ssm").delete_parameter(Name=parameter)
+    if CREATED.alarms:
+        client("cloudwatch").delete_alarms(AlarmNames=CREATED.alarms)
     for role in CREATED.roles:
-        client("iam").delete_role(RoleName=role)
+        iam = client("iam")
+        for policy in iam.list_attached_role_policies(RoleName=role)["AttachedPolicies"]:
+            iam.detach_role_policy(RoleName=role, PolicyArn=policy["PolicyArn"])
+        iam.delete_role(RoleName=role)
 
 
 AWS_IMPLEMENTATIONS: dict[str, list[Callable[[Path], Any]]] = {
@@ -337,10 +623,14 @@ AWS_IMPLEMENTATIONS: dict[str, list[Callable[[Path], Any]]] = {
     "blob_store": [s3_blob_store],
     "retriever": [s3_vectors_retriever],
     "checkpointer": [dynamo_checkpointer],
-    "tool_servers": [dynamo_tool_servers],
+    "tool_servers": [dynamo_tool_servers, demo_tool_servers, gateway_tool_servers],
     "scheduler": [eventbridge_scheduler],
     "notifier": [dynamo_inbox_notifier],
-    "intake": [dynamo_sim_alertmanager_intake, dynamo_sim_legacy_monitor_intake],
-    "action_adapter": [dynamo_sim_alertmanager_actions, dynamo_sim_legacy_monitor_actions],
+    "intake": [dynamo_sim_alertmanager_intake, dynamo_sim_legacy_monitor_intake, cloudwatch_intake],
+    "action_adapter": [
+        dynamo_sim_alertmanager_actions,
+        dynamo_sim_legacy_monitor_actions,
+        cloudwatch_actions,
+    ],
 }
 """The AWS implementation of each port, by the port's name in `IMPLEMENTATIONS`."""

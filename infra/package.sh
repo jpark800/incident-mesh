@@ -1,18 +1,23 @@
 #!/bin/sh
-# Builds the two zips the AWS stacks deploy, for arm64 Linux, with no Docker (#116):
+# Builds the zips the AWS stacks deploy, for arm64 Linux, with no Docker (#116):
 #
-#   dist/lambda.zip   the API, jobs and action adapter Lambdas
+#   dist/lambda.zip   the API, jobs, action adapter and alarms Lambdas
 #   dist/agent.zip    the agent on AgentCore Runtime, which also holds fastembed and the
 #                     cross-encoder of the relevance step (#105), so the Lambdas stay small
+#   dist/demo.zip     the demo service and its traffic generator (#134): incimesh/demo alone,
+#                     which needs only the boto3 that the Lambda runtime has
 #
-# Both hold the incimesh package, the AWS sources file and the scenarios. Wheels must be built for
-# manylinux_2_28 or older: Lambda and AgentCore Runtime run Amazon Linux 2023.
+# and dist/gateway.json, the AgentCore Gateway's targets and tools, and the Cedar policies (#138, #139).
+#
+# The first two hold the incimesh package, the AWS sources file and the scenarios. Wheels must be
+# built for manylinux_2_28 or older: Lambda and AgentCore Runtime run Amazon Linux 2023.
 set -eu
 cd "$(dirname "$0")/.."
 
 RELEVANCE_MODEL="Xenova/ms-marco-MiniLM-L-6-v2"
 build=dist
-rm -rf "$build/lambda" "$build/agent" "$build/lambda.zip" "$build/agent.zip"
+rm -rf "$build/lambda" "$build/agent" "$build/demo" "$build/lambda.zip" "$build/agent.zip" \
+  "$build/demo.zip"
 mkdir -p "$build"
 
 install() {
@@ -62,9 +67,13 @@ done
 rm -rf "$build/agent/models/blobs" "$build/agent/models/.locks" "$build/agent/models"/models--*/blobs
 test -z "$(find "$build/agent" -type l)"
 
+mkdir -p "$build/demo"
+cp incimesh/demo/checkout.py incimesh/demo/traffic.py "$build/demo/"
+uv run --quiet python infra/gateway_tools.py config/aws/sources.yaml > "$build/gateway.json"
+
 # Fixed timestamps, so an unchanged build gives the same zip and Terraform has nothing to update.
-for name in lambda agent; do
+for name in lambda agent demo; do
   find "$build/$name" -exec touch -h -t 202601010000 {} +
   (cd "$build/$name" && find . -type f -o -type l | LC_ALL=C sort | zip -qX -y "../$name.zip" -@)
 done
-ls -lh "$build/lambda.zip" "$build/agent.zip" | awk '{print $5, $NF}'
+ls -lh "$build/lambda.zip" "$build/agent.zip" "$build/demo.zip" | awk '{print $5, $NF}'

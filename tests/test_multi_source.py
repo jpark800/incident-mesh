@@ -26,7 +26,7 @@ def fire_bad_deploy(runtime: Runtime) -> Incident:
     scenario = load_scenario(ROOT / "scenarios/bad-deploy-checkout.yaml")
     incident = None
     for alert in scenario.alerts:
-        sim = runtime.sim_for(alert.source)
+        sim = runtime.simulated(alert.source)
         for event in sim.to_events(sim.fire(alert, scenario.service, NOW)):
             incident = runtime.lifecycle.receive(event)
     assert incident is not None
@@ -59,7 +59,7 @@ def test_each_source_gets_the_right_result(runtime: Runtime):
         ("alertmanager", "acknowledge", "not_supported"),
         ("legacy-monitor", "acknowledge", "applied"),
     ]
-    assert runtime.sims["legacy-monitor"].system.alert("chk-checkout-http-5xx")["acknowledged"]
+    assert runtime.simulated("legacy-monitor").system.alert("chk-checkout-http-5xx")["acknowledged"]
     assert runtime.store.pending_actions() == []
 
 
@@ -88,7 +88,7 @@ def test_out_of_order_and_duplicate_actions_are_handled(runtime: Runtime):
     incident = fire_bad_deploy(runtime)
     runtime.lifecycle.acknowledge(incident.id, ANA)
     runtime.lifecycle.resolve(incident.id, ANA)
-    legacy = runtime.sims["legacy-monitor"]
+    legacy = runtime.simulated("legacy-monitor")
     acknowledge, resolve = [
         a for a in runtime.store.pending_actions() if a.source == legacy.source_id
     ]
@@ -109,7 +109,7 @@ def test_out_of_order_and_duplicate_actions_are_handled(runtime: Runtime):
 
 def test_a_silence_needs_a_matching_unused_approval(runtime: Runtime):
     incident = fire_bad_deploy(runtime)
-    sim = runtime.sims["alertmanager"]
+    sim = runtime.simulated("alertmanager")
     ref = incident.alerts[0]
     until = NOW + timedelta(hours=1)
 

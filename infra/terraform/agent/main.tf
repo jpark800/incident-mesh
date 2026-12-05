@@ -1,11 +1,15 @@
 # The agent on AgentCore Runtime, deployed as a zip (#116), with the OpenRouter key in AgentCore
 # Identity (#120), and what it shares with the Lambdas: the jobs queue, the schedule group, and
-# the policy that lets a process use the data stack. Phase 6 adds the Gateway and Policy.
+# the policy that lets a process use the data stack and the demo service (#134), the SNS topic
+# the demo service's alarms notify, and the tools through AgentCore Gateway: the Gateway, one target
+# per source namespace, and the tools Lambda behind them (#138). It also uploads the Lambdas' zip,
+# which the web stack's Lambdas share. AgentCore Policy checks each tool call at the Gateway (#139).
 
 terraform {
   required_version = ">= 1.11"
   required_providers {
-    aws = { source = "hashicorp/aws", version = "~> 6.75" }
+    aws  = { source = "hashicorp/aws", version = "~> 6.75" }
+    time = { source = "hashicorp/time", version = "~> 0.13" }
   }
   backend "s3" {}
 }
@@ -43,6 +47,17 @@ variable "agent_zip" {
   default = "../../../dist/agent.zip"
 }
 
+variable "lambda_zip" {
+  type    = string
+  default = "../../../dist/lambda.zip"
+}
+
+variable "gateway" {
+  description = "The Gateway's targets and tools, and the Cedar policies, from infra/gateway_tools.py."
+  type        = string
+  default     = "../../../dist/gateway.json"
+}
+
 variable "settings" {
   description = "The model settings, as environment variables, shared with the Lambdas."
   type        = map(string)
@@ -76,6 +91,37 @@ locals {
   account = data.aws_caller_identity.me.account_id
   data    = data.terraform_remote_state.data.outputs
   arn     = "arn:aws:bedrock-agentcore:${var.region}:${local.account}"
+  # Names the demo-env stack gives what it makes, so this policy can name them first (#134).
+  demo = {
+    function  = "arn:aws:lambda:${var.region}:${local.account}:function:incimesh-checkout"
+    traffic   = "arn:aws:lambda:${var.region}:${local.account}:function:incimesh-traffic"
+    log_group = "arn:aws:logs:${var.region}:${local.account}:log-group:/aws/lambda/incimesh-checkout"
+    alarms    = "arn:aws:cloudwatch:${var.region}:${local.account}:alarm:incimesh-*"
+    role      = "arn:aws:iam::${local.account}:role/incimesh-demo-traffic"
+    namespace = "IncidentMesh/Demo"
+    parameter = "${local.data.ssm_prefix}/demo/environment"
+  }
+}
+
+# The CloudWatch source's topic: the demo service's alarms notify it, and it invokes the alarms
+# Lambda in the web stack.
+
+resource "aws_sns_topic" "alarms" {
+  name = "incimesh-alarms"
+}
+
+resource "aws_sns_topic_policy" "alarms" {
+  arn = aws_sns_topic.alarms.arn
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [{
+      Effect    = "Allow"
+      Action    = "sns:Publish"
+      Principal = { Service = "cloudwatch.amazonaws.com" }
+      Resource  = aws_sns_topic.alarms.arn
+      Condition = { StringEquals = { "aws:SourceAccount" = local.account } }
+    }]
+  })
 }
 
 # The OpenRouter key, and the workload identity the Lambdas read it with. The agent reads it with
@@ -195,6 +241,43 @@ resource "aws_iam_policy" "runtime" {
         Action   = "secretsmanager:GetSecretValue"
         Resource = aws_bedrockagentcore_api_key_credential_provider.openrouter.api_key_secret_arn[0].secret_arn
       },
+      # The tools: the agent calls them, and the API reads the alerting metrics through them.
+      { Effect = "Allow", Action = "bedrock-agentcore:InvokeGateway", Resource = "${local.arn}:gateway/incimesh-*" },
+      # The demo service: launching scenarios on it, and the tools that read and change it.
+      {
+        Effect = "Allow"
+        Action = [
+          "lambda:GetFunctionConfiguration", "lambda:UpdateFunctionConfiguration",
+          "lambda:PublishVersion", "lambda:ListVersionsByFunction", "lambda:GetAlias",
+          "lambda:UpdateAlias", "lambda:PutFunctionConcurrency", "lambda:DeleteFunctionConcurrency",
+          "lambda:GetFunctionConcurrency", "lambda:GetFunction",
+        ]
+        Resource = [local.demo.function, "${local.demo.function}:*"]
+      },
+      { Effect = "Allow", Action = "lambda:InvokeFunction", Resource = local.demo.traffic },
+      { Effect = "Allow", Action = "iam:PassRole", Resource = local.demo.role },
+      {
+        Effect   = "Allow"
+        Action   = ["ssm:GetParameter", "ssm:PutParameter"]
+        Resource = "arn:aws:ssm:${var.region}:${local.account}:parameter${local.data.ssm_prefix}/demo/*"
+      },
+      {
+        Effect    = "Allow"
+        Action    = "cloudwatch:PutMetricData"
+        Resource  = "*"
+        Condition = { StringEquals = { "cloudwatch:namespace" = local.demo.namespace } }
+      },
+      { Effect = "Allow", Action = "cloudwatch:GetMetricData", Resource = "*" },
+      {
+        Effect   = "Allow"
+        Action   = ["cloudwatch:SetAlarmState", "cloudwatch:DisableAlarmActions", "cloudwatch:EnableAlarmActions", "cloudwatch:DescribeAlarms"]
+        Resource = local.demo.alarms
+      },
+      {
+        Effect   = "Allow"
+        Action   = ["logs:CreateLogStream", "logs:PutLogEvents", "logs:FilterLogEvents"]
+        Resource = [local.demo.log_group, "${local.demo.log_group}:*"]
+      },
     ]
   })
 }
@@ -258,8 +341,12 @@ resource "aws_iam_role_policy" "agent" {
 }
 
 locals {
-  # What the agent and the Lambdas share; the Lambdas add the intake URL and their identity.
-  environment = merge(var.settings, {
+  # What the agent and the Lambdas share; the Lambdas add the intake URL and their identity. The
+  # tools Lambda gets it without the Gateway's address, which it doesn't call.
+  environment = merge(local.base_environment, {
+    INCIMESH_AWS_GATEWAY_URL = aws_bedrockagentcore_gateway.tools.gateway_url
+  })
+  base_environment = merge(var.settings, {
     INCIMESH_PROFILE                = "aws"
     INCIMESH_SOURCES                = "config/aws/sources.yaml"
     INCIMESH_SCENARIOS              = "scenarios"
@@ -279,6 +366,9 @@ locals {
     INCIMESH_AWS_SCHEDULER_ROLE_ARN = aws_iam_role.scheduler.arn
     INCIMESH_AWS_KEY_PROVIDER       = aws_bedrockagentcore_api_key_credential_provider.openrouter.name
     INCIMESH_AWS_SSM_PREFIX         = local.data.ssm_prefix
+    INCIMESH_AWS_DEMO_PARAMETER     = local.demo.parameter
+    # The tools read one-minute averages: the latest is all after the fix after 130 s (#137).
+    INCIMESH_VERIFY_DELAY = "130"
   }, var.slack_channel == "" ? {} : { INCIMESH_SLACK_CHANNEL = var.slack_channel })
 }
 
@@ -308,6 +398,195 @@ resource "aws_bedrockagentcore_agent_runtime" "agent" {
   depends_on            = [aws_iam_role_policy.agent, aws_iam_role_policy_attachment.agent_runtime]
 }
 
+# The Lambdas' zip: the tools Lambda here, and the web stack's Lambdas.
+resource "aws_s3_object" "lambda" {
+  bucket      = aws_s3_bucket.code.id
+  key         = "lambda-${filemd5(var.lambda_zip)}.zip"
+  source      = var.lambda_zip
+  source_hash = filemd5(var.lambda_zip)
+}
+
+# The tools through AgentCore Gateway (#138). The Gateway checks each caller's IAM identity and calls
+# the tools Lambda with its own role. Each source namespace is a target, so the agent sees
+# `<namespace>___<tool>`.
+
+resource "aws_iam_role" "tools" {
+  name = "incimesh-tools"
+  assume_role_policy = jsonencode({
+    Version   = "2012-10-17"
+    Statement = [{ Effect = "Allow", Action = "sts:AssumeRole", Principal = { Service = "lambda.amazonaws.com" } }]
+  })
+}
+
+resource "aws_iam_role_policy_attachment" "tools_runtime" {
+  role       = aws_iam_role.tools.name
+  policy_arn = aws_iam_policy.runtime.arn
+}
+
+resource "aws_iam_role_policy_attachment" "tools_logs" {
+  role       = aws_iam_role.tools.name
+  policy_arn = "arn:aws:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole"
+}
+
+resource "aws_cloudwatch_log_group" "tools" {
+  name              = "/aws/lambda/incimesh-tools"
+  retention_in_days = 14
+}
+
+resource "aws_lambda_function" "tools" {
+  function_name = "incimesh-tools"
+  role          = aws_iam_role.tools.arn
+  runtime       = "python3.12"
+  architectures = ["arm64"]
+  handler       = "incimesh.app.aws.tools"
+  timeout       = 120
+  memory_size   = 1024
+  s3_bucket     = aws_s3_object.lambda.bucket
+  s3_key        = aws_s3_object.lambda.key
+  environment {
+    variables = local.base_environment
+  }
+  depends_on = [aws_iam_role_policy_attachment.tools_logs, aws_cloudwatch_log_group.tools]
+}
+
+resource "aws_iam_role" "gateway" {
+  name = "incimesh-gateway"
+  assume_role_policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [{
+      Effect    = "Allow"
+      Action    = "sts:AssumeRole"
+      Principal = { Service = "bedrock-agentcore.amazonaws.com" }
+      Condition = {
+        StringEquals = { "aws:SourceAccount" = local.account }
+        ArnLike      = { "aws:SourceArn" = "${local.arn}:gateway/*" }
+      }
+    }]
+  })
+}
+
+resource "aws_iam_role_policy" "gateway" {
+  role = aws_iam_role.gateway.id
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [
+      { Effect = "Allow", Action = "lambda:InvokeFunction", Resource = aws_lambda_function.tools.arn },
+      # Without these, AgentCore Policy denies every call (checked 2026-12-04).
+      {
+        Effect   = "Allow"
+        Action   = ["bedrock-agentcore:AuthorizeAction", "bedrock-agentcore:PartiallyAuthorizeActions", "bedrock-agentcore:GetPolicyEngine"]
+        Resource = [aws_bedrockagentcore_policy_engine.tools.policy_engine_arn, "${local.arn}:gateway/incimesh-*"]
+      },
+    ]
+  })
+}
+
+# The Gateway checks its role may read the policy engine when it is made or changed, so it waits
+# until IAM has the role's permissions everywhere (checked 2026-12-04).
+resource "time_sleep" "gateway_role" {
+  create_duration = "15s"
+  triggers        = { policy = aws_iam_role_policy.gateway.policy }
+}
+
+resource "aws_bedrockagentcore_gateway" "tools" {
+  name            = "incimesh-tools"
+  role_arn        = aws_iam_role.gateway.arn
+  protocol_type   = "MCP"
+  authorizer_type = "AWS_IAM"
+  # Without it the Gateway accepts only 2025-03-26, and the MCP client's first try at its own
+  # version, the stateless 2026-07-28, fails before it falls back (checked 2026-12-04).
+  protocol_configuration {
+    mcp {
+      supported_versions = ["2026-07-28", "2025-03-26"]
+    }
+  }
+  policy_engine_configuration {
+    arn  = aws_bedrockagentcore_policy_engine.tools.policy_engine_arn
+    mode = "ENFORCE"
+  }
+  depends_on = [time_sleep.gateway_role]
+}
+
+locals {
+  gateway       = jsondecode(file(var.gateway))
+  gateway_tools = local.gateway.targets
+}
+
+resource "aws_bedrockagentcore_gateway_target" "tools" {
+  for_each           = local.gateway_tools
+  name               = each.key
+  gateway_identifier = aws_bedrockagentcore_gateway.tools.gateway_id
+  credential_provider_configuration {
+    gateway_iam_role {}
+  }
+  target_configuration {
+    mcp {
+      lambda {
+        lambda_arn = aws_lambda_function.tools.arn
+        tool_schema {
+          dynamic "inline_payload" {
+            for_each = each.value
+            content {
+              name        = inline_payload.value.name
+              description = inline_payload.value.description
+              input_schema {
+                type = "object"
+                dynamic "property" {
+                  for_each = inline_payload.value.inputSchema.properties
+                  content {
+                    name        = property.key
+                    type        = property.value.type
+                    description = try(property.value.description, null)
+                    required    = contains(inline_payload.value.inputSchema.required, property.key)
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+  depends_on = [aws_iam_role_policy.gateway]
+}
+
+# AgentCore Policy (#139): Cedar rules the Gateway checks on every call, whatever the caller's code
+# does. infra/gateway_tools.py writes them, and tests/test_policy.py checks them with Cedar; this
+# fills in the names they need. Anything no rule permits is denied.
+
+locals {
+  policy_names = {
+    "{{account}}"      = local.account
+    "{{gateway_arn}}"  = aws_bedrockagentcore_gateway.tools.gateway_arn
+    "{{agent_role}}"   = aws_iam_role.agent.name
+    "{{lambdas_role}}" = "incimesh-lambdas"
+  }
+  policies = {
+    for name, statement in local.gateway.policies : name => replace(replace(replace(replace(
+      statement,
+      "{{account}}", local.policy_names["{{account}}"]),
+      "{{gateway_arn}}", local.policy_names["{{gateway_arn}}"]),
+      "{{agent_role}}", local.policy_names["{{agent_role}}"]),
+    "{{lambdas_role}}", local.policy_names["{{lambdas_role}}"])
+  }
+}
+
+resource "aws_bedrockagentcore_policy_engine" "tools" {
+  name = "incimesh_tools"
+}
+
+resource "aws_bedrockagentcore_policy" "tools" {
+  for_each         = local.policies
+  name             = each.key
+  policy_engine_id = aws_bedrockagentcore_policy_engine.tools.policy_engine_id
+  definition {
+    cedar {
+      statement = each.value
+    }
+  }
+  depends_on = [aws_bedrockagentcore_gateway_target.tools]
+}
+
 output "runtime_arn" {
   value = aws_bedrockagentcore_agent_runtime.agent.agent_runtime_arn
 }
@@ -317,11 +596,23 @@ output "runtime_policy_arn" {
 output "code_bucket" {
   value = aws_s3_bucket.code.id
 }
+output "lambda_key" {
+  value = aws_s3_object.lambda.key
+}
+output "gateway_url" {
+  value = aws_bedrockagentcore_gateway.tools.gateway_url
+}
 output "jobs_queue_arn" {
   value = aws_sqs_queue.jobs.arn
 }
 output "jobs_dead_queue_arn" {
   value = aws_sqs_queue.jobs_dead.arn
+}
+output "alarms_topic_arn" {
+  value = aws_sns_topic.alarms.arn
+}
+output "schedule_group" {
+  value = aws_scheduler_schedule_group.jobs.name
 }
 output "workload_name" {
   value = aws_bedrockagentcore_workload_identity.lambdas.name
