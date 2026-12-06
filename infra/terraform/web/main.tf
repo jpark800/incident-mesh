@@ -1,7 +1,8 @@
-# The plain-code side on Lambda: the HTTP API (dashboard API, decisions, Slack's clicks and the
-# intake webhook), the jobs Lambda, the alarms Lambda (CloudWatch alarms' intake, through SNS), and
-# outbox delivery (DynamoDB stream, EventBridge Pipe, one rule per source, the action adapter
-# Lambda), and the dashboard on S3 and CloudFront with its sign-in client (#142).
+# The plain-code side on Lambda: the HTTP API's routes (dashboard API, decisions, Slack's clicks and
+# the intake webhook) on the edge stack's API, the jobs Lambda, the alarms Lambda (CloudWatch
+# alarms' intake, through SNS), outbox delivery (DynamoDB stream, EventBridge Pipe, one rule per
+# source, the action adapter Lambda), and the dashboard's sign-in client and settings (#142). The
+# API and the dashboard themselves are in the edge stack, so their addresses outlive this one (#152).
 
 terraform {
   required_version = ">= 1.11"
@@ -43,6 +44,15 @@ data "terraform_remote_state" "data" {
   }
 }
 
+data "terraform_remote_state" "edge" {
+  backend = "s3"
+  config = {
+    bucket = var.state_bucket
+    key    = "edge.tfstate"
+    region = var.region
+  }
+}
+
 data "terraform_remote_state" "agent" {
   backend = "s3"
   config = {
@@ -55,10 +65,11 @@ data "terraform_remote_state" "agent" {
 locals {
   data    = data.terraform_remote_state.data.outputs
   agent   = data.terraform_remote_state.agent.outputs
+  edge    = data.terraform_remote_state.edge.outputs
   sources = [for source in yamldecode(file(var.sources_file)).sources : source.id]
   environment = merge(local.agent.environment, {
     INCIMESH_AWS_AGENT_RUNTIME_ARN = local.agent.runtime_arn
-    INCIMESH_AWS_INTAKE_URL        = "${aws_apigatewayv2_api.http.api_endpoint}/api/intake"
+    INCIMESH_AWS_INTAKE_URL        = "${local.edge.api_url}/api/intake"
     INCIMESH_AWS_WORKLOAD_NAME     = local.agent.workload_name
     # A Lambda reads the secrets once, when it starts: a new version starts them again.
     INCIMESH_SECRETS_VERSION = local.data.slack_secrets_version
@@ -176,46 +187,17 @@ resource "aws_cloudwatch_log_group" "lambdas" {
   retention_in_days = 14
 }
 
-# The HTTP API. The app checks sign-in itself (#119), so the API has no authorizer.
-
-resource "aws_apigatewayv2_api" "http" {
-  name          = "incimesh"
-  protocol_type = "HTTP"
-}
-
-resource "aws_apigatewayv2_stage" "default" {
-  api_id      = aws_apigatewayv2_api.http.id
-  name        = "$default"
-  auto_deploy = true
-  # One line per request, since the app doesn't log the requests it refuses.
-  access_log_settings {
-    destination_arn = aws_cloudwatch_log_group.api_access.arn
-    format = jsonencode({
-      id      = "$context.requestId"
-      time    = "$context.requestTime"
-      method  = "$context.httpMethod"
-      path    = "$context.path"
-      status  = "$context.status"
-      latency = "$context.responseLatency"
-      error   = "$context.integrationErrorMessage"
-    })
-  }
-}
-
-resource "aws_cloudwatch_log_group" "api_access" {
-  name              = "/aws/apigateway/incimesh"
-  retention_in_days = 14
-}
+# The API's one route, on the edge stack's HTTP API (#152).
 
 resource "aws_apigatewayv2_integration" "api" {
-  api_id                 = aws_apigatewayv2_api.http.id
+  api_id                 = local.edge.api_id
   integration_type       = "AWS_PROXY"
   integration_uri        = aws_lambda_function.all["api"].invoke_arn
   payload_format_version = "2.0"
 }
 
 resource "aws_apigatewayv2_route" "api" {
-  api_id    = aws_apigatewayv2_api.http.id
+  api_id    = local.edge.api_id
   route_key = "ANY /api/{proxy+}"
   target    = "integrations/${aws_apigatewayv2_integration.api.id}"
 }
@@ -225,7 +207,7 @@ resource "aws_lambda_permission" "api" {
   action        = "lambda:InvokeFunction"
   function_name = aws_lambda_function.all["api"].function_name
   principal     = "apigateway.amazonaws.com"
-  source_arn    = "${aws_apigatewayv2_api.http.execution_arn}/*/*"
+  source_arn    = "${local.edge.api_execution_arn}/*/*"
 }
 
 # Jobs: one message per invocation, so one job's failure retries only that job.
@@ -423,165 +405,9 @@ output "dead_letter_queues" {
   value       = local.dead_letter_queues
 }
 
+# The edge stack's addresses, passed on for demo-env and the Make targets.
 output "api_url" {
-  value = aws_apigatewayv2_api.http.api_endpoint
-}
-
-# The dashboard on S3 and CloudFront (#142). CloudFront serves the static build from a private
-# bucket, and passes /api/* to the HTTP API, so the dashboard and the API share one origin and
-# need no CORS. Paths without a file extension get index.html, for the dashboard's own routes.
-
-variable "dashboard_dir" {
-  description = "The dashboard's static build, from `npm run build -w dashboard`."
-  type        = string
-  default     = "../../../dashboard/dist"
-}
-
-resource "aws_s3_bucket" "dashboard" {
-  bucket_prefix = "incimesh-dashboard-"
-  force_destroy = true
-}
-
-resource "aws_s3_bucket_public_access_block" "dashboard" {
-  bucket                  = aws_s3_bucket.dashboard.id
-  block_public_acls       = true
-  block_public_policy     = true
-  ignore_public_acls      = true
-  restrict_public_buckets = true
-}
-
-resource "aws_cloudfront_origin_access_control" "dashboard" {
-  name                              = "incimesh-dashboard"
-  origin_access_control_origin_type = "s3"
-  signing_behavior                  = "always"
-  signing_protocol                  = "sigv4"
-}
-
-resource "aws_s3_bucket_policy" "dashboard" {
-  bucket = aws_s3_bucket.dashboard.id
-  policy = jsonencode({
-    Version = "2012-10-17"
-    Statement = [{
-      Effect    = "Allow"
-      Action    = "s3:GetObject"
-      Principal = { Service = "cloudfront.amazonaws.com" }
-      Resource  = "${aws_s3_bucket.dashboard.arn}/*"
-      Condition = { StringEquals = { "AWS:SourceArn" = aws_cloudfront_distribution.dashboard.arn } }
-    }]
-  })
-}
-
-resource "aws_cloudfront_function" "routes" {
-  name    = "incimesh-dashboard-routes"
-  runtime = "cloudfront-js-2.0"
-  publish = true
-  code    = <<-JS
-    function handler(event) {
-      var request = event.request;
-      if (request.uri.indexOf(".") === -1) {
-        request.uri = "/index.html";
-      }
-      return request;
-    }
-  JS
-}
-
-data "aws_cloudfront_cache_policy" "optimized" {
-  name = "Managed-CachingOptimized"
-}
-
-data "aws_cloudfront_cache_policy" "disabled" {
-  name = "Managed-CachingDisabled"
-}
-
-data "aws_cloudfront_origin_request_policy" "api" {
-  name = "Managed-AllViewerExceptHostHeader"
-}
-
-data "aws_cloudfront_response_headers_policy" "security" {
-  name = "Managed-SecurityHeadersPolicy"
-}
-
-resource "aws_cloudfront_distribution" "dashboard" {
-  enabled             = true
-  comment             = "IncidentMesh dashboard"
-  default_root_object = "index.html"
-  price_class         = "PriceClass_100"
-  http_version        = "http2and3"
-
-  origin {
-    origin_id                = "dashboard"
-    domain_name              = aws_s3_bucket.dashboard.bucket_regional_domain_name
-    origin_access_control_id = aws_cloudfront_origin_access_control.dashboard.id
-  }
-
-  origin {
-    origin_id   = "api"
-    domain_name = replace(aws_apigatewayv2_api.http.api_endpoint, "https://", "")
-    custom_origin_config {
-      http_port              = 80
-      https_port             = 443
-      origin_protocol_policy = "https-only"
-      origin_ssl_protocols   = ["TLSv1.2"]
-    }
-  }
-
-  default_cache_behavior {
-    target_origin_id           = "dashboard"
-    viewer_protocol_policy     = "redirect-to-https"
-    allowed_methods            = ["GET", "HEAD"]
-    cached_methods             = ["GET", "HEAD"]
-    compress                   = true
-    cache_policy_id            = data.aws_cloudfront_cache_policy.optimized.id
-    response_headers_policy_id = data.aws_cloudfront_response_headers_policy.security.id
-    function_association {
-      event_type   = "viewer-request"
-      function_arn = aws_cloudfront_function.routes.arn
-    }
-  }
-
-  ordered_cache_behavior {
-    path_pattern             = "/api/*"
-    target_origin_id         = "api"
-    viewer_protocol_policy   = "https-only"
-    allowed_methods          = ["GET", "HEAD", "OPTIONS", "PUT", "POST", "PATCH", "DELETE"]
-    cached_methods           = ["GET", "HEAD"]
-    compress                 = true
-    cache_policy_id          = data.aws_cloudfront_cache_policy.disabled.id
-    origin_request_policy_id = data.aws_cloudfront_origin_request_policy.api.id
-  }
-
-  restrictions {
-    geo_restriction {
-      restriction_type = "none"
-    }
-  }
-
-  viewer_certificate {
-    cloudfront_default_certificate = true
-  }
-}
-
-locals {
-  dashboard_url = "https://${aws_cloudfront_distribution.dashboard.domain_name}"
-  content_types = {
-    html  = "text/html; charset=utf-8", js = "text/javascript", css = "text/css",
-    json  = "application/json", svg = "image/svg+xml", png = "image/png", ico = "image/x-icon",
-    woff2 = "font/woff2", txt = "text/plain; charset=utf-8", map = "application/json",
-  }
-  dashboard_files = fileset(var.dashboard_dir, "**")
-}
-
-# The build's files. Names under assets/ carry a hash of their content, so they are cached for a
-# year; everything else is checked again on each visit.
-resource "aws_s3_object" "dashboard" {
-  for_each      = local.dashboard_files
-  bucket        = aws_s3_bucket.dashboard.id
-  key           = each.value
-  source        = "${var.dashboard_dir}/${each.value}"
-  etag          = filemd5("${var.dashboard_dir}/${each.value}")
-  content_type  = lookup(local.content_types, reverse(split(".", each.value))[0], "application/octet-stream")
-  cache_control = startswith(each.value, "assets/") ? "public, max-age=31536000, immutable" : "no-cache"
+  value = local.edge.api_url
 }
 
 # The browser's own app client (#142): sign-in through managed login, with the authorization code
@@ -596,8 +422,8 @@ resource "aws_cognito_user_pool_client" "web" {
   allowed_oauth_flows_user_pool_client = true
   allowed_oauth_flows                  = ["code"]
   allowed_oauth_scopes                 = ["openid", "email", "profile"]
-  callback_urls                        = ["${local.dashboard_url}/auth/callback"]
-  logout_urls                          = ["${local.dashboard_url}/"]
+  callback_urls                        = ["${local.edge.dashboard_url}/auth/callback"]
+  logout_urls                          = ["${local.edge.dashboard_url}/"]
   supported_identity_providers         = local.data.identity_providers
   id_token_validity                    = 60
   access_token_validity                = 60
@@ -617,9 +443,9 @@ resource "aws_cognito_managed_login_branding" "web" {
 }
 
 # What the dashboard reads when it starts: where to sign in. Locally there is no such file, and
-# auth is off.
+# auth is off. It goes into the edge stack's bucket, and with this stack.
 resource "aws_s3_object" "dashboard_config" {
-  bucket        = aws_s3_bucket.dashboard.id
+  bucket        = local.edge.dashboard_bucket
   key           = "config.json"
   content_type  = "application/json"
   cache_control = "no-cache"
@@ -629,5 +455,5 @@ resource "aws_s3_object" "dashboard_config" {
 }
 
 output "dashboard_url" {
-  value = local.dashboard_url
+  value = local.edge.dashboard_url
 }

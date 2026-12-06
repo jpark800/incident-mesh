@@ -179,7 +179,7 @@ The same core on AWS, passing the same contract tests.
 - [ ] Each demo moment works on AWS from the public link, checked with the Playwright MCP server.
 - [x] After `make pause`, nothing that bills by the hour is left running, checked with the AWS CLI.
 - [ ] After `make down`, `make up` rebuilds the environment from scratch.
-- [ ] The phase 6 notebook runs from top to bottom, from deploying to tearing down, and afterward the AWS CLI finds nothing of the project's that bills, besides the `bootstrap` stack.
+- [ ] The phase 6 notebook runs from top to bottom, from deploying to tearing down, and afterward the AWS CLI finds nothing of the project's that bills, besides the `bootstrap` and `edge` stacks, which bill only for what they store and for requests (#152).
 
 ## Demo moments
 

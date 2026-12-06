@@ -303,3 +303,4 @@ def test_clicks_over_http_are_queued_then_carried_out(
 
     body, headers = signed_click("wrong", "U0ANA", "resolve", incident.id)
     assert client.post("/api/slack/interactions", content=body, headers=headers).status_code == 401
+    assert client.post("/api/slack/interactions", content=body).status_code == 401  # unsigned

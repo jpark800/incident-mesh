@@ -469,9 +469,10 @@ The AWS reference is defined in Terraform, split into separate stacks so parts c
 | Stack | Contents | Safe to destroy? |
 | :--- | :--- | :--- |
 | `bootstrap` | S3 bucket for Terraform state, using S3's native state locking; the AWS Budgets alarm (#118) | Last, and only for a full teardown |
+| `edge` | The HTTP API with its stage and its access log, a line per request. The dashboard's bucket and build, and the CloudFront distribution, which also sends `/api/*` to the API (#142). It reads no other stack (#152) | Only for a full teardown: `make down` keeps it, so the API's and the dashboard's addresses don't change |
 | `data` | DynamoDB tables (the main table with a stream, the simulated sources' table, the checkpoints), the S3 bucket, the S3 Vectors index, the Cognito user pool with its SES sender, its managed login domain and, once set up, the Google identity provider (#142), SSM parameters, and the `incimesh-ops` topic with the operator's email subscription (#145) | Loses incidents, memory and users unless `retain_data = true` |
 | `agent` | AgentCore Runtime with the bucket for its zip and the Lambdas' zip, the OpenRouter key in AgentCore Identity (#120) and the Lambdas' workload identity (#123), the runtime's log group, which AgentCore makes and the stack adopts (#148), the jobs queue, the schedule group and its role, the jobs' and timers' dead-letter queues (#145), the IAM policy every process shares (#125), the CloudWatch alarms' SNS topic (#136), and AgentCore Gateway with a target per source namespace and the tools Lambda (#138), and AgentCore Policy's engine and Cedar policies (#139) | Yes; redeploy rebuilds it |
-| `web` | API Gateway, the API, jobs, action adapter and alarms Lambdas, and outbox delivery: the EventBridge Pipe, the bus, one rule per source and the actions' dead-letter queue (#125), the alarm notifications' dead-letter queue (#145), and the API's access log, a line per request. The dashboard: its bucket and build, the CloudFront distribution, which also sends `/api/*` to the API, the dashboard's Cognito app client and its `config.json` (#142) | Yes |
+| `web` | The API's route on `edge`'s HTTP API, the API, jobs, action adapter and alarms Lambdas, and outbox delivery: the EventBridge Pipe, the bus, one rule per source and the actions' dead-letter queue (#125), and the alarm notifications' dead-letter queue (#145). The dashboard's Cognito app client and its `config.json`, in `edge`'s bucket (#142, #152) | Yes |
 | `demo-env` | The demo service and its `live` alias, its flags parameter, the traffic generator and its scheduler role, the CloudWatch alarms and the dead-letter alarm (#145), the simulated legacy monitor with its table, API key and function URL (#140), and the parameter that tells the other stacks' processes about them (#134) | Yes; removing it stops the alarms' hourly charge and turns off launches |
 
 Stacks read each other's outputs through `terraform_remote_state`. `bootstrap` keeps its own state in its folder, since the bucket it creates holds the other stacks' state. Make targets wrap the order, reading the AWS profile, the region, the budget address and the OpenRouter key from `.env`:
@@ -483,9 +484,9 @@ Stacks read each other's outputs through `terraform_remote_state`. `bootstrap` k
 | `make down STACK=<name>` | Destroys one stack, refusing if a dependent stack still exists |
 | `make pause` | Deletes the traffic generator's schedule and destroys `demo-env`, which turns off the scenario launcher; data and the dashboard stay up (#143) |
 | `make check-paused` | Lists what of the project's could still bill by the hour, and fails if anything does (#143) |
-| `make down` | Destroys everything except `bootstrap` and `data` |
+| `make down` | Destroys everything except `bootstrap`, `edge` and `data` |
 | `make nuke` | Destroys everything, including data, state and the budget alarm, after the account's ID is typed |
-| `make package` | Builds the Lambda, agent and demo service zips for arm64 Linux into `dist/` (#129, #134), the Gateway's tool definitions (#138) and the dashboard, which `make up` uploads with the `web` stack (#142) |
+| `make package` | Builds the Lambda, agent and demo service zips for arm64 Linux into `dist/` (#129, #134), the Gateway's tool definitions (#138) and the dashboard, which `make up` uploads with the `edge` stack (#142, #152) |
 | `make deploy-agent` | Builds the zips and applies the `agent` stack, which uploads the agent's zip and updates the runtime (#116) |
 | `make seed-memory` | Adds the seed memory to S3 Vectors, from this machine. Documents keep their IDs, so running it again replaces them |
 | `make check-aws` | The deploy check: one scenario end to end through the HTTP API (#128). It calls the deployed model |

@@ -9,12 +9,13 @@ REGION := $(call env,AWS_REGION)
 export AWS_REGION := $(REGION)
 export AWS_DEFAULT_REGION := $(REGION)
 
-STACKS := data agent web demo-env
+STACKS := edge data agent web demo-env
 STACK ?=
 TERRAFORM = terraform -chdir=infra/terraform/$(1)
 ACCOUNT = $(shell aws sts get-caller-identity --query Account --output text)
 STATE_BUCKET = incimesh-tfstate-$(ACCOUNT)-$(REGION)
 # The stacks that read a stack's outputs, so it can't go while they exist.
+DEPENDENTS_edge := web demo-env
 DEPENDENTS_data := agent web demo-env
 DEPENDENTS_agent := web demo-env
 DEPENDENTS_web := demo-env
@@ -83,14 +84,16 @@ pause: init-agent
 	fi
 	$(MAKE) --no-print-directory down-demo-env
 
-# Everything, data and Terraform state included, and the budget alarm with them, after typing the
-# account's ID. For a full teardown; `make down` keeps the data stack.
+# Everything, data, the front door and Terraform state included, and the budget alarm with them,
+# after typing the account's ID. For a full teardown; `make down` keeps the data and edge stacks,
+# and the API's and the dashboard's addresses with edge (#152).
 nuke:
 	@printf 'This destroys every stack, the data, the Terraform state and the budget alarm.\n'; \
 	printf 'Type the AWS account ID to go on: '; read answer; \
 	if [ "$$answer" != "$(ACCOUNT)" ]; then echo "That isn't this account's ID. Nothing was destroyed."; exit 1; fi
 	$(MAKE) --no-print-directory down
 	$(MAKE) --no-print-directory down-data
+	$(MAKE) --no-print-directory down-edge
 	$(call TERRAFORM,bootstrap) init -input=false
 	TF_VAR_budget_email=$(call secret,INCIMESH_BUDGET_EMAIL) \
 		$(call TERRAFORM,bootstrap) destroy -input=false -auto-approve -var region=$(REGION)

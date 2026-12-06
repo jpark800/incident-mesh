@@ -72,7 +72,7 @@ Used by both reference implementations.
 
 | Purpose | Technology |
 | :--- | :--- |
-| Infrastructure as code | Terraform, split into `bootstrap`, `data`, `agent`, `web` and `demo-env` stacks (#38) |
+| Infrastructure as code | Terraform, split into `bootstrap`, `edge`, `data`, `agent`, `web` and `demo-env` stacks (#38, #152) |
 | Terraform state | S3 with native state locking |
 | Cost alarm | AWS Budgets, in the `bootstrap` stack (#118) |
 | AgentCore Policy | Terraform's AgentCore Policy resources, with Cedar policies (#117) |

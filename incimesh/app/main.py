@@ -391,10 +391,10 @@ def create_app(runtime: Runtime, tick_seconds: float = 1.0, background: bool = T
         if runtime.slack is None or secret is None:
             raise HTTPException(404, "Slack isn't set up for HTTP interactivity")
         body = await request.body()
-        if not SignatureVerifier(secret.get_secret_value()).is_valid(
-            body,
-            request.headers.get("X-Slack-Request-Timestamp", ""),
-            request.headers.get("X-Slack-Signature", ""),
+        timestamp = request.headers.get("X-Slack-Request-Timestamp", "")
+        # The verifier reads the timestamp as a number, so a request without one is refused first.
+        if not timestamp.isdigit() or not SignatureVerifier(secret.get_secret_value()).is_valid(
+            body, timestamp, request.headers.get("X-Slack-Signature", "")
         ):
             raise HTTPException(401, "invalid Slack signature")
         payload: dict[str, Any] = json.loads(parse_qs(body.decode())["payload"][0])

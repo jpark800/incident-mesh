@@ -1,6 +1,7 @@
 # The Slack app for the AWS profile, separate from the local one: Socket Mode is off, and Slack
 # sends clicks to the HTTP API, signed with this app's signing secret. Before pasting it under
-# "Create New App", then "From a manifest", put the web stack's api_url output in request_url.
+# "Create New App", then "From a manifest", put the edge stack's api_url output in request_url. It
+# stays the same when the other stacks are rebuilt (#152).
 # Copy the bot token and the signing secret to .env as SLACK_AWS_BOT_TOKEN and
 # SLACK_AWS_SIGNING_SECRET (checked 2026-12-04).
 _metadata:
