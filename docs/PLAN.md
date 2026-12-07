@@ -183,25 +183,9 @@ The same core on AWS, passing the same contract tests.
 
 ## Phase 7: Self-hosted Langfuse, and CI/CD
 
-Traces and evals stop depending on Langfuse Cloud, and every change reaches AWS through one pipeline: local development and tests, a pull request that builds and tests, a merge to `main` that deploys to staging and tests it there, and an optional release (#155 to #161).
+Traces and evals stop depending on Langfuse Cloud, and every change reaches AWS through one pipeline: local development and tests, a pull request that builds and tests, a merge to `main` that deploys to staging and tests it there, and an optional release (#155 to #162).
 
-**Environments (#156):**
-
-| Environment | Where | Deployed by | Tracing |
-| :--- | :--- | :--- | :--- |
-| Local | The developer's Mac: `npm run dev`, SQLite, the scripted or a real model | The developer | Off by default; self-hosted Langfuse when on |
-| Staging | AWS: the environment built in phase 6, under its current names and addresses | The Deploy workflow, on every push to `main` | Off; AgentCore Observability |
-| Production | None yet | The Release workflow's production job, which deploys nothing | — |
-
-**The flow:**
-
-1. **Local:** work on a branch; `npm run check` and the pre-commit hook as now.
-2. **Pull request to `main`:** the Check workflow builds and runs the unit, contract and end-to-end tests. Merging needs it green.
-3. **Push to `main`:** the Deploy workflow builds once, brings staging up if it's paused or down, deploys that build in place, and tests staging. If the checks fail, it rolls back to the last good build.
-4. **Rollback, when needed:** automatic after a failed deploy, or by hand to any earlier release or commit.
-5. **Release, optional:** after reviewing staging, run the Release workflow. It tags the commit staging runs with the next SemVer version and publishes a GitHub release with notes from the pull requests merged since the last one.
-
-Evals stay on demand and run locally; no workflow runs them. Agents still never push: the user pushes, opens and merges pull requests, and runs the Release workflow.
+[CICD.md](CICD.md) describes the environments, the pipeline, versions, rollback, staying up during a deploy, and what production would need. This phase builds it; evals stay out of every workflow, and agents still never push.
 
 ### 7a: Self-hosted Langfuse (#155)
 
@@ -234,7 +218,7 @@ Evals stay on demand and run locally; no workflow runs them. Agents still never 
 - [ ] Staging keeps its names, state keys, the public link, the API's address and the Cognito domain, so the Slack and Google settings don't change (#152, #153, #156).
 - [ ] Each deploy's build is kept in the `bootstrap` stack's artifacts bucket under its commit, for 90 days, so a rollback reuses it without rebuilding (#160).
 
-**Staying up during a deploy (#161):** a deploy over a running staging updates it in place and never takes a stack down.
+**Staying up during a deploy (#161; see CICD.md):** a deploy over a running staging updates it in place and never takes a stack down.
 
 - [ ] The Deploy workflow only runs `terraform apply`; no workflow path runs `make down` or destroys a stack, except Pause, which only removes `demo-env`.
 - [ ] Before applying, the workflow reads each stack's plan. If a change would delete or replace a resource that holds data or an address (the `data` and `edge` stacks' tables, buckets, user pool, Cognito domain, API and distribution), it stops and waits for an approval in the `staging-destructive` environment.
@@ -243,7 +227,7 @@ Evals stay on demand and run locally; no workflow runs them. Agents still never 
 - [ ] An investigation that is running when the agent is updated finishes: either the runtime lets the session complete, or the stuck-run sweeper resumes it from its checkpoint on the new version. Which one AgentCore Runtime does is checked and dated at implementation.
 - [ ] Intake, paging and escalation keep working through a deploy: alerts queue in SQS and timers in EventBridge Scheduler, and Lambda swaps each function's code between requests.
 
-### 7d: Rollback (#160)
+### 7d: Rollback (#160; see CICD.md)
 
 - [ ] **Automatic:** if the deploy fails, or the health, dashboard or contract checks fail afterward, the Deploy workflow redeploys the last commit that passed on staging, from its stored build, and runs the same checks on it. The run is marked failed, and the rollback is noted in its summary. A failed `check-aws` alone marks the run failed without rolling back, since one model run can fail by chance; the summary links the incident to look at.
 - [ ] **By hand:** a Rollback workflow takes a release tag or commit, by default the previous successful staging deployment, and redeploys it the same way. It uses that commit's Terraform code with its stored build, and records a staging deployment for that commit.
