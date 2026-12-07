@@ -2,7 +2,7 @@
 
 Updated 2026-12-07.
 
-- **Stage:** phases 0 to 6 of [PLAN.md](PLAN.md) are done: the local reference implementation is complete, and the AWS demo environment runs in us-east-2 from a public link. Phase 7 (self-hosted Langfuse, and CI/CD on GitHub Actions with local, staging and production environments) is planned, not started; the phase 6 environment becomes staging (#155 to #162); [CICD.md](CICD.md) holds its design. Phase 8, the Jira integration, is staged for planning after it.
+- **Stage:** phases 0 to 6 of [PLAN.md](PLAN.md) are done: the local reference implementation is complete, and the AWS demo environment runs in us-east-2 from a public link. Phase 7 (self-hosted Langfuse, and CI/CD on GitHub Actions with local, staging and production environments) is planned, not started; the phase 6 environment becomes staging (#155 to #163); [CICD.md](CICD.md) holds its design. Phase 8, the Jira integration, is staged for planning after it.
 - **Done:**
   - **Before phase 0:** the design docs and guidelines in `docs/`; the seed memory (12 runbooks and 13 past incidents) in `data/`; the judge's labeling set, labeled by a person, in `data/evals/judge-labels.yaml`.
   - **Phase 0:** the uv project, domain models, ports, contract suites, the scenario format with `bad-deploy-checkout`, the composition root, the dashboard scaffold and the checks. `npm run check` passes on a fresh clone, and the Playwright MCP server confirmed the dashboard loads and shows the backend as healthy. The GitHub Actions workflow hasn't run yet, since nothing is pushed.

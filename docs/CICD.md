@@ -1,6 +1,6 @@
 # CI/CD
 
-How a change gets from a laptop to AWS: the environments, the pipeline, rollback, how staging stays up during a deploy, and what production would need. [PLAN.md](PLAN.md) holds phase 7's tasks and success criteria; this file holds the design they build. Decisions #155 to #162.
+How a change gets from a laptop to AWS: the environments, the pipeline, rollback, how staging stays up during a deploy, and what production would need. [PLAN.md](PLAN.md) holds phase 7's tasks and success criteria; this file holds the design they build. Decisions #155 to #163.
 
 ## Environments
 
@@ -23,9 +23,9 @@ How a change gets from a laptop to AWS: the environments, the pipeline, rollback
 | Workflow | Runs on | Does |
 | :--- | :--- | :--- |
 | Check | Pull requests to `main`, pushes to `main` | Tests, Terraform checks, the package build |
-| Deploy | Pushes to `main`, after Check | Build, `make up`, `make seed-memory`, staging tests, automatic rollback |
+| Deploy | Pushes to `main` and to `hotfix/*` branches, after Check | Build, `make up`, `make seed-memory`, staging tests, automatic rollback |
 | Rollback | By hand, with a tag or commit | Redeploys that commit's stored build and checks it |
-| Release | By hand, with `patch`, `minor` or `major` | Tags the last good staging commit, publishes the release, runs the no-op production job |
+| Release | By hand, with `patch`, `minor` or `major` | Tags the last good staging commit, publishes the release, runs the no-op production job. From a hotfix branch: `patch` only, and it opens the pull request that brings the fix back to `main` |
 | Pause | By hand, and nightly at 02:00 Pacific | `make pause` (#159) |
 
 **Not in any workflow:** the evals. They call real models, so they run locally and only when asked.
@@ -42,6 +42,39 @@ How a change gets from a laptop to AWS: the environments, the pipeline, rollback
 - **What gets tagged:** the commit of the last successful staging deployment, not the tip of `main`. A release names what was reviewed.
 - **Notes:** GitHub generates them from the pull requests merged since the previous tag, grouped by label as `.github/release.yml` sets out.
 - **Production job:** runs in the `production` environment, records the release and deploys nothing. A real deployment goes in that job later.
+- **The bump matches the changes:** `patch` is refused if a pull request since the previous tag carries the `feature` label, and `major` is the only choice when one carries `breaking`.
+- **Data changes wait for a release:** a field is removed (the contract step) only after a release that no longer writes it. So any released version can read what later code writes, which a hotfix or a rollback to a release relies on.
+
+## Hotfixes
+
+A hotfix fixes the latest release without shipping what `main` has gained since (#163).
+
+**Two routes:**
+
+| `main` since the latest release | Route | Version |
+| :--- | :--- | :--- |
+| Only fixes, or changes ready to ship | **Roll forward:** fix on `main` through the normal pipeline, then release | `patch`, or `minor` if a feature is in |
+| Changes not ready to ship | **Hotfix branch** from the release's tag | `patch` on the release, such as `v0.3.0` → `v0.3.1` |
+
+Rolling forward is the default; a hotfix branch is for when `main` can't be released.
+
+**Hotfix branch steps:**
+
+1. **Branch from the tag:** `git switch -c hotfix/v0.3.1 v0.3.0`, and push the branch.
+2. **Fix through a pull request** into `hotfix/v0.3.1`, labeled `hotfix`. Check runs as on `main`; the same branch rule applies to `hotfix/*`.
+3. **Deploy:** the merge deploys the branch to staging and runs the staging tests. Staging now runs the release plus the fix, without `main`'s newer work; the run summary says so.
+4. **Review staging,** then run Release on the hotfix branch with `patch`. It tags `v0.3.1` on the deployed commit, publishes notes from `v0.3.0` (the fix's pull requests), and runs the production job.
+5. **Bring the fix back:** the Release workflow opens a pull request from `hotfix/v0.3.1` into `main`. Merging it deploys `main` to staging again, now with the fix; until then, a push to `main` would put staging back on a version without it.
+6. **Delete the branch** once the pull request is merged. The tag keeps the commit.
+
+**Rules:**
+
+- **Latest release only.** A hotfix branch starts from the latest tag; there are no long-lived release lines to patch.
+- **One version, one commit.** Release refuses a tag that already exists, and refuses `minor` or `major` from a hotfix branch.
+- **Versions stay in order.** `v0.3.1` follows `v0.3.0`; the next release from `main` is `v0.4.0` or later, and its notes start from `v0.3.1`, so the fix appears in both releases' notes.
+- **Rollback during a hotfix** goes to the last good staging deployment, as always.
+
+**No pre-release tags** (such as `v0.3.1-rc.1`): staging is where a candidate is reviewed, and its deployments are recorded by commit.
 
 ## Rollback
 

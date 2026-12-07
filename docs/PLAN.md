@@ -183,7 +183,7 @@ The same core on AWS, passing the same contract tests.
 
 ## Phase 7: Self-hosted Langfuse, and CI/CD
 
-Traces and evals stop depending on Langfuse Cloud, and every change reaches AWS through one pipeline: local development and tests, a pull request that builds and tests, a merge to `main` that deploys to staging and tests it there, and an optional release (#155 to #162).
+Traces and evals stop depending on Langfuse Cloud, and every change reaches AWS through one pipeline: local development and tests, a pull request that builds and tests, a merge to `main` that deploys to staging and tests it there, and an optional release (#155 to #163).
 
 [CICD.md](CICD.md) describes the environments, the pipeline, versions, rollback, staying up during a deploy, and what production would need. This phase builds it; evals stay out of every workflow, and agents still never push.
 
@@ -244,10 +244,17 @@ Traces and evals stop depending on Langfuse Cloud, and every change reaches AWS 
   - [ ] Tags that commit and publishes a GitHub release whose notes list the pull requests merged since the previous tag.
   - [ ] Runs a production job in the `production` environment that records the release and deploys nothing.
 - [ ] The tag is the version; no workflow commits a version bump.
+- [ ] Release refuses `patch` when a pull request since the previous tag has the `feature` label, anything but `major` when one has `breaking`, and a tag that already exists.
+
+**Hotfixes (#163; see CICD.md):**
+
+- [ ] Deploy also runs on pushes to `hotfix/*` branches, in the same queue as `main`, and the run summary says staging is on a hotfix branch.
+- [ ] Release run on a `hotfix/*` branch allows only `patch`, bumps the version of the tag the branch started from, writes notes from that tag, and opens a pull request from the branch into `main`.
+- [ ] The README's one-time settings apply the `main` branch rule to `hotfix/*` too, and add the `hotfix` label, which `.github/release.yml` groups first.
 
 ### 7f: Phase 7 notebook
 
-- [ ] Phase 7 notebook: starting, using and resetting the self-hosted Langfuse; the one-time GitHub setup (repository, branch rule, environments, secrets, the deploy role); the life of a change from branch to release; a rollback, automatic and by hand; pausing staging; and phase 7's success criteria checked.
+- [ ] Phase 7 notebook: starting, using and resetting the self-hosted Langfuse; the one-time GitHub setup (repository, branch rule, environments, secrets, the deploy role); the life of a change from branch to release; a hotfix; a rollback, automatic and by hand; pausing staging; and phase 7's success criteria checked.
 
 **Success criteria:**
 
@@ -264,6 +271,8 @@ Traces and evals stop depending on Langfuse Cloud, and every change reaches AWS 
 - [ ] The backward-compatibility contract test fails on a change that removes a field the previous release writes.
 - [ ] Two pushes in a row deploy one after the other, the second after the first finishes.
 - [ ] The Pause workflow leaves nothing that bills by the hour, checked with `make check-paused`.
+- [ ] A hotfix from `v0.1.0`, with an unreleased feature already on `main`: the hotfix branch deploys to staging without the feature, Release creates `v0.1.1` with only the fix's pull request in its notes, and the pull request back to `main` is opened; once merged, staging runs `main` with the fix. Checked with `gh` and the health endpoint.
+- [ ] Release refuses `patch` on `main` while it holds a pull request labeled `feature`, and `minor` on a hotfix branch.
 - [ ] The Release workflow with `patch` creates `v0.1.0` on the commit staging runs, with release notes listing the pull requests merged since the start, and a production deployment that changed nothing on AWS. Checked with `gh release view` and the AWS CLI.
 - [ ] No workflow runs the evals, and no workflow log prints a secret, checked by searching the logs for each secret's value.
 - [ ] The phase 7 notebook runs from top to bottom.
