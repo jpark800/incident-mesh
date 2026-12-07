@@ -172,14 +172,14 @@ The same core on AWS, passing the same contract tests.
 - [ ] Google sign-in in the Cognito user pool, beside the email codes (#119). It needs a Google OAuth client ID and secret in `.env`.
 - [x] Cost controls: per-user and global daily scenario limits, and `make pause`, `make down` and `make nuke`.
 - [x] Reliability: idempotent intake, dead-letter queues with an alarm, the stuck-run sweeper and the health page.
-- [ ] Phase 6 notebook, like the phase 5 one (#133): deploy what's built locally to AWS with the Make targets, verify each piece on AWS, including the demo moments, then tear everything down. Have the stacks own the log groups AWS now creates outside Terraform, such as the agent runtime's, so the teardown removes them.
+- [x] Phase 6 notebook, like the phase 5 one (#133): deploy what's built locally to AWS with the Make targets, verify each piece on AWS, including the demo moments, then tear everything down. Have the stacks own the log groups AWS now creates outside Terraform, such as the agent runtime's, so the teardown removes them.
 
 **Success criteria:**
 
-- [ ] Each demo moment works on AWS from the public link, checked with the Playwright MCP server.
+- [x] Each demo moment works on AWS from the public link, checked with the Playwright MCP server.
 - [x] After `make pause`, nothing that bills by the hour is left running, checked with the AWS CLI.
-- [ ] After `make down`, `make up` rebuilds the environment from scratch.
-- [ ] The phase 6 notebook runs from top to bottom, from deploying to tearing down, and afterward the AWS CLI finds nothing of the project's that bills, besides the `bootstrap` and `edge` stacks, which bill only for what they store and for requests (#152).
+- [x] After `make down`, `make up` rebuilds the environment from scratch.
+- [x] The phase 6 notebook runs from top to bottom, from deploying to tearing down, and afterward the AWS CLI finds nothing of the project's that bills, besides the `bootstrap` and `edge` stacks, which bill only for what they store and for requests (#152).
 
 ## Demo moments
 

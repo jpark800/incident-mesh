@@ -237,14 +237,12 @@ resource "aws_cognito_user_pool_client" "dashboard" {
 
 # The user pool's domain, for managed login (#142): the sign-in page offers email codes, and
 # Google once its OAuth client is in .env. Google's OAuth client sends people back to
-# https://<domain>.auth.<region>.amazoncognito.com/oauth2/idpresponse. The prefix is random,
-# since Cognito domains are shared by every account in the region.
-resource "random_id" "domain" {
-  byte_length = 4
-}
-
+# https://<domain>.auth.<region>.amazoncognito.com/oauth2/idpresponse. Cognito domains are shared
+# by every account in the region, so the prefix comes from a hash of the account's ID: unlikely to
+# clash, it doesn't show the ID, and it is the same after the stack is rebuilt, so Google's
+# redirect URI never needs changing (#153).
 resource "aws_cognito_user_pool_domain" "users" {
-  domain                = "incimesh-${random_id.domain.hex}"
+  domain                = "incimesh-${substr(sha256(data.aws_caller_identity.me.account_id), 0, 8)}"
   user_pool_id          = aws_cognito_user_pool.users.id
   managed_login_version = 2
 }

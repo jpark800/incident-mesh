@@ -24,7 +24,8 @@ variable "region" {
 }
 
 # The HTTP API, with no routes of its own: the web stack adds them. The app checks sign-in itself
-# (#119), so the API has no authorizer. While the web stack is down, every path answers 404.
+# (#119), so the API has no authorizer. While the web stack is down, API Gateway keeps the last
+# deployment, since it won't deploy an API with no routes, so /api/* answers 500 until it's back.
 
 resource "aws_apigatewayv2_api" "http" {
   name          = "incimesh"
