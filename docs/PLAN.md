@@ -181,6 +181,94 @@ The same core on AWS, passing the same contract tests.
 - [x] After `make down`, `make up` rebuilds the environment from scratch.
 - [x] The phase 6 notebook runs from top to bottom, from deploying to tearing down, and afterward the AWS CLI finds nothing of the project's that bills, besides the `bootstrap` and `edge` stacks, which bill only for what they store and for requests (#152).
 
+## Phase 7: Self-hosted Langfuse, and CI/CD
+
+Traces and evals stop depending on Langfuse Cloud, and every change reaches AWS through one pipeline: local development and tests, a pull request that builds and tests, a merge to `main` that deploys to staging and tests it there, and an optional release (#155 to #159).
+
+**Environments (#156):**
+
+| Environment | Where | Deployed by | Tracing |
+| :--- | :--- | :--- | :--- |
+| Local | The developer's Mac: `npm run dev`, SQLite, the scripted or a real model | The developer | Off by default; self-hosted Langfuse when on |
+| Staging | AWS: the environment built in phase 6, under its current names and addresses | The Deploy workflow, on every push to `main` | Off; AgentCore Observability |
+| Production | None yet | The Release workflow's production job, which deploys nothing | — |
+
+**The flow:**
+
+1. **Local:** work on a branch; `npm run check` and the pre-commit hook as now.
+2. **Pull request to `main`:** the Check workflow builds and runs the unit, contract and end-to-end tests. Merging needs it green.
+3. **Push to `main`:** the Deploy workflow builds once, brings staging up if it's paused or down, deploys that build, and tests staging.
+4. **Release, optional:** after reviewing staging, run the Release workflow. It tags the commit staging runs with the next SemVer version and publishes a GitHub release with notes from the pull requests merged since the last one.
+
+Evals stay on demand and run locally; no workflow runs them. Agents still never push: the user pushes, opens and merges pull requests, and runs the Release workflow.
+
+### 7a: Self-hosted Langfuse (#155)
+
+- [ ] `infra/langfuse/`: Langfuse's Docker Compose setup (web, worker, Postgres, ClickHouse, Redis and S3-compatible storage), with each image pinned to a version and the date it was checked. Every port binds to `127.0.0.1` only. Its passwords and keys come from `.env`; `.env.example` lists them.
+- [ ] Langfuse's headless initialization creates the organization, the project and its API key pair from `.env`, so a fresh instance needs no clicks in its web interface.
+- [ ] Make targets: `langfuse-up` (start and wait until healthy), `langfuse-down` (stop, keep the data) and `langfuse-nuke` (stop and delete the volumes, after a confirmation). They run on Colima's Docker.
+- [ ] `.env.example` points `LANGFUSE_BASE_URL` at the local instance. The tracing setup and `evals/compare.py` refuse a Langfuse address other than `localhost` or `127.0.0.1` unless `INCIMESH_LANGFUSE_ALLOW_REMOTE=1`, so traces can't go to a cloud by a leftover key.
+- [ ] `infra/check_langfuse.py`, run by `make check-langfuse`: one scenario with the scripted model and tracing on, then a two-item experiment with the scripted model, then reads the trace, the dataset run and its scores back through the local instance's API. It calls no model.
+- [ ] Docs: ARCHITECTURE.md's "Tracing and evals", STACK.md and `.env.example` describe the self-hosted instance; Langfuse Cloud moves to "Considered and not used".
+
+### 7b: Check on pull requests (#157)
+
+- [ ] The Check workflow runs on pull requests to `main` and on pushes to `main`, no longer on every push to any branch.
+- [ ] It adds `terraform fmt -check` and `terraform validate` for every stack, without a backend or AWS credentials, also as `make tf-check`, with Terraform pinned to the version used locally.
+- [ ] It builds the packages (`make package` and the dashboard build), so a pull request that breaks the build fails.
+- [ ] Workflow actions are pinned to a commit, and each job's `permissions` allow only what it uses.
+- [ ] `docs/README.md` lists the repository settings the user makes once: a branch rule on `main` that requires a pull request and a green Check, the `staging` and `production` environments, and the staging secrets.
+
+### 7c: Deploy to staging on push to `main` (#157)
+
+- [ ] `bootstrap` adds GitHub's OIDC provider and a deploy role that only the repository's `staging` environment can assume. The repository's name comes from `.env` (`INCIMESH_GITHUB_REPOSITORY`), not from a committed file. No long-lived AWS keys go to GitHub.
+- [ ] The Deploy workflow runs on pushes to `main` after Check passes, one at a time (a later push waits; none is cancelled), in the `staging` environment:
+  - [ ] Build once: the packages and the dashboard, kept as the run's artifact.
+  - [ ] Write `.env` from the environment's secrets inside the job, so the Makefile reads it as it does locally. No secret is printed.
+  - [ ] `make up` with the built packages. It brings back a paused (`demo-env` missing) or downed (`agent`, `web` and `demo-env` missing) environment, and deploys over a running one.
+  - [ ] `make seed-memory`.
+  - [ ] Test staging: the health endpoint reports the deployed commit, the dashboard loads from the public link, `make contract-aws` passes, and `make check-aws` runs one scenario end to end. `check-aws` calls the deployed model, a few cents per deploy (#157).
+- [ ] The API's health endpoint and the dashboard's health page show the deployed commit and, once one exists, the release tag it carries.
+- [ ] A Pause workflow runs `make pause`, by hand and every night at 02:00 Pacific, so a forgotten staging doesn't bill overnight (#159). The next deploy brings it back.
+- [ ] Staging keeps its names, state keys, the public link, the API's address and the Cognito domain, so the Slack and Google settings don't change (#152, #153, #156).
+
+### 7d: Releases (#158)
+
+- [ ] `.github/release.yml` groups the generated notes by pull request label: features, fixes, infrastructure, docs, other.
+- [ ] A Release workflow, run by hand with a bump (`patch`, `minor` or `major`):
+  - [ ] Finds the commit of the last successful staging deployment, and stops if there is none.
+  - [ ] Works out the next version from the latest `vX.Y.Z` tag, starting at `v0.1.0`, the version in `pyproject.toml`.
+  - [ ] Tags that commit and publishes a GitHub release whose notes list the pull requests merged since the previous tag.
+  - [ ] Runs a production job in the `production` environment that records the release and deploys nothing.
+- [ ] The tag is the version; no workflow commits a version bump.
+
+### 7e: Phase 7 notebook
+
+- [ ] Phase 7 notebook: starting, using and resetting the self-hosted Langfuse; the one-time GitHub setup (repository, branch rule, environments, secrets, the deploy role); the life of a change from branch to release; pausing staging; and phase 7's success criteria checked.
+
+**Success criteria:**
+
+- [ ] `make langfuse-up` brings up Langfuse on `127.0.0.1`, and `make check-langfuse` passes: a scripted-model investigation's trace, tagged with the incident ID, and a scored experiment run are read back from the local instance.
+- [ ] With `LANGFUSE_BASE_URL` set to a non-local address and no override, tracing and `evals/compare.py` refuse to start, checked by tests that make no network call.
+- [ ] After `make langfuse-down` and `make langfuse-up`, the earlier trace is still there; after `make langfuse-nuke`, it's gone and a fresh instance initializes itself.
+- [ ] A pull request with a failing test shows a red Check and can't be merged; fixed, it turns green and merges. Checked with `gh`.
+- [ ] A push to `main` with staging paused deploys and passes its tests, and the health endpoint reports that push's commit. Checked with `gh` and `curl`.
+- [ ] A push to `main` with staging running deploys over it, with the same public link and API address as before.
+- [ ] Two pushes in a row deploy one after the other, the second after the first finishes.
+- [ ] The Pause workflow leaves nothing that bills by the hour, checked with `make check-paused`.
+- [ ] The Release workflow with `patch` creates `v0.1.0` on the commit staging runs, with release notes listing the pull requests merged since the start, and a production deployment that changed nothing on AWS. Checked with `gh release view` and the AWS CLI.
+- [ ] No workflow runs the evals, and no workflow log prints a secret, checked by searching the logs for each secret's value.
+- [ ] The phase 7 notebook runs from top to bottom.
+
+## Phase 8: Jira integration (staged)
+
+To plan after phase 7. Jira is a new integration, so it needs a recorded decision and an update to OVERVIEW.md's scope first. Questions to settle then:
+
+- **What syncs:** a Jira issue per incident, with the diagnosis, approvals and actions as comments, and the issue closed when the incident closes; or more, such as follow-up tasks from the review.
+- **Direction:** IncidentMesh to Jira only, or Jira's changes back to IncidentMesh through webhooks.
+- **Shape:** an outbound adapter behind the outbox, like `AlertAction` delivery, so paging never waits for Jira.
+- **Account:** Jira Cloud's free plan, a local fake for tests and the local run, and the credentials in `.env` and the staging secrets.
+
 ## Demo moments
 
 | Moment | Works locally after | Works on AWS after |
@@ -205,7 +293,10 @@ The same core on AWS, passing the same contract tests.
 | The explanation judge is experimental and may disagree with people. | Validate each typed question against hand labels before using its scores, and keep exact checks (root-cause label, action name and parameters) as the primary result. |
 | Public scenario launches run up AWS costs. | Login, daily limits, a budget alarm and `make pause`. |
 | Scope grows into more vendors and integrations. | The out-of-scope list holds unless a decision changes it. |
+| The staging deploy role can do what Terraform does, IAM included. | Only the repository's `staging` environment can assume it, and only after a push to `main` that passed Check. Narrowing it to the project's resource names is a later step. |
+| Self-hosted Langfuse is heavy for a laptop. | It runs only when wanted (`make langfuse-up`); tracing and evals work without it, offline. Arize Phoenix is the lighter fallback, with a new decision. |
+| A deploy fails halfway and leaves staging mixed. | Deploys run one at a time, Terraform state is locked, and a rerun of the workflow, or `make up` locally, converges. |
 
 ## Open decisions
 
-- How the AWS retriever leaves out unrelated results, as the `Retriever` contract requires (by phase 5, #105; see Open decisions in ARCHITECTURE.md).
+- Phase 8's scope, direction and shape (see phase 8).
