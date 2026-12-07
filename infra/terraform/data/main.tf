@@ -21,10 +21,17 @@ variable "region" {
   type = string
 }
 
-variable "email" {
-  description = "The .env address (INCIMESH_BUDGET_EMAIL), which sends the sign-in codes."
+variable "ops_email" {
+  description = "INCIMESH_BUDGET_EMAIL in .env: where the ops alarms go (#145)."
   type        = string
   sensitive   = true
+}
+
+variable "sender_email" {
+  description = "INCIMESH_SENDER_EMAIL in .env: what users' emails come from (#154). Empty uses ops_email."
+  type        = string
+  sensitive   = true
+  default     = ""
 }
 
 variable "retain_data" {
@@ -179,8 +186,12 @@ resource "aws_s3vectors_index" "memory" {
 # sending through SES. Until the SES account leaves the sandbox, SES sends only to verified
 # addresses, and the sender address must be verified once, from the email SES sends it.
 
+locals {
+  sender_email = var.sender_email != "" ? var.sender_email : var.ops_email
+}
+
 resource "aws_sesv2_email_identity" "sender" {
-  email_identity = var.email
+  email_identity = local.sender_email
 }
 
 resource "aws_cognito_user_pool" "users" {
@@ -203,7 +214,7 @@ resource "aws_cognito_user_pool" "users" {
   email_configuration {
     email_sending_account = "DEVELOPER"
     source_arn            = aws_sesv2_email_identity.sender.arn
-    from_email_address    = var.email
+    from_email_address    = local.sender_email
   }
 
   account_recovery_setting {
@@ -252,10 +263,18 @@ resource "aws_cognito_identity_provider" "google" {
   user_pool_id  = aws_cognito_user_pool.users.id
   provider_name = "Google"
   provider_type = "Google"
+  # Cognito fills in the rest of Google's settings itself; they are listed so that a plan shows
+  # no change (provider 6.75.0, checked 2026-12-07).
   provider_details = {
-    client_id        = var.google_client_id
-    client_secret    = var.google_client_secret
-    authorize_scopes = "openid email profile"
+    client_id                     = var.google_client_id
+    client_secret                 = var.google_client_secret
+    authorize_scopes              = "openid email profile"
+    attributes_url                = "https://people.googleapis.com/v1/people/me?personFields="
+    attributes_url_add_attributes = "true"
+    authorize_url                 = "https://accounts.google.com/o/oauth2/v2/auth"
+    oidc_issuer                   = "https://accounts.google.com"
+    token_request_method          = "POST"
+    token_url                     = "https://www.googleapis.com/oauth2/v4/token"
   }
   attribute_mapping = {
     email          = "email"
@@ -397,7 +416,7 @@ resource "aws_sns_topic_policy" "ops" {
 resource "aws_sns_topic_subscription" "ops_email" {
   topic_arn = aws_sns_topic.ops.arn
   protocol  = "email"
-  endpoint  = var.email
+  endpoint  = var.ops_email
 }
 
 output "ops_topic_arn" {

@@ -1,5 +1,5 @@
 # Deploy and tear down the AWS reference (docs/ARCHITECTURE.md, "Infrastructure"). The AWS profile,
-# region, budget address and OpenRouter key come from .env.
+# region, email addresses and OpenRouter key come from .env.
 
 env = $(shell grep '^$(1)=' .env | cut -d= -f2-)
 # For secrets: read in the recipe's shell, so make echoes the lookup, not the value.
@@ -45,7 +45,8 @@ init-%:
 
 # Each stack gets only the variables it declares. Slack on AWS is on when .env holds the AWS
 # Slack app's bot token (#132).
-VARS_data = TF_VAR_email=$(call secret,INCIMESH_BUDGET_EMAIL) \
+VARS_data = TF_VAR_ops_email=$(call secret,INCIMESH_BUDGET_EMAIL) \
+	TF_VAR_sender_email=$(call secret,INCIMESH_SENDER_EMAIL) \
 	TF_VAR_slack=$$(grep -q '^SLACK_AWS_BOT_TOKEN=.' .env && echo true || echo false) \
 	TF_VAR_slack_bot_token=$(call secret,SLACK_AWS_BOT_TOKEN) \
 	TF_VAR_slack_signing_secret=$(call secret,SLACK_AWS_SIGNING_SECRET) \
