@@ -25,6 +25,7 @@ Needs Terraform 1.11 or later, the AWS CLI signed in to the profile in `.env`, a
 
 - `make up` applies every stack, building the zips first if `dist/` has none; `make package` rebuilds them after a code change. The first run creates the Terraform state bucket and the budget alarm, and SES emails `INCIMESH_SENDER_EMAIL` a link to verify it; Cognito's user pool waits for that.
 - `make seed-memory` adds the seed memory to S3 Vectors. Run it once after the first `make up`.
+- Admins, who can change settings and the roster, are added in AWS, with the AWS CLI or the Cognito console. Part 10 of [notebooks/phase-6.ipynb](notebooks/phase-6.ipynb) has the commands and the console steps, and the steps to bring the demo up, pause it and take it down.
 - `make check-aws` runs one scenario end to end through the deployed API. It calls the deployed model.
 - Slack is optional. Create the AWS app from `config/aws/slack-app.yaml`, with the edge stack's `api_url` in its request URL, which stays the same when the other stacks are rebuilt (#152), add its bot token and signing secret to `.env` as `.env.example` describes, and run `make up`. Each person's Slack member ID goes in the roster.
 - `make pause` stops the demo between sessions, `make down` destroys everything but `bootstrap`, `edge` and `data`, and `make nuke` destroys everything. `edge` keeps the public link and the API's address.

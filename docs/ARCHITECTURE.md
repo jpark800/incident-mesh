@@ -348,7 +348,7 @@ Managed in the dashboard and stored through `SettingsStore`.
 
 - **On-call roster:** an ordered list of people, each with a name, Slack ID and email. The order is the escalation order. The person paged acts as incident commander, so in a larger organization the roster is the incident-commander rotation, not a per-team rotation.
 - **Escalation timeout:** default 10 minutes.
-- Only users in the `admin` group can change settings on AWS. Syncing with existing on-call systems is out of scope, and so is paging the rotations of the teams that own affected systems: the incident commander brings them in, using the owner link from the service catalog.
+- Only users in the `admin` group can change settings on AWS. The dashboard has no page for groups: an admin is added in AWS, with the AWS CLI or the Cognito console, as Part 10 of the phase 6 notebook shows. Syncing with existing on-call systems is out of scope, and so is paging the rotations of the teams that own affected systems: the incident commander brings them in, using the owner link from the service catalog.
 - Sources and the service catalog are configured in `sources.yaml`, not the dashboard.
 
 ## Dashboard
