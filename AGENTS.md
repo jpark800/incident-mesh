@@ -9,7 +9,8 @@ IncidentMesh is an AI incident-response agent that works across several monitori
 - [docs/OVERVIEW.md](docs/OVERVIEW.md): what it is and why. Technology-neutral where possible.
 - [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md): how it is built.
 - [docs/DECISIONS.md](docs/DECISIONS.md): numbered log of decisions and the reasons for them.
-- [docs/PLAN.md](docs/PLAN.md): build order, phases and success criteria.
+- [docs/PLAN.md](docs/PLAN.md): build order, phases and success criteria for the product's features.
+- [docs/PLAN_CICD_JIRA.md](docs/PLAN_CICD_JIRA.md): the productionization plan: CI/CD, then the Jira integration.
 - [docs/CICD.md](docs/CICD.md): environments, the CI/CD pipeline, releases, rollback, and deploying without downtime.
 - [docs/STACK.md](docs/STACK.md): the technologies used, per implementation.
 - [docs/STATUS.md](docs/STATUS.md): where the work stands.
@@ -23,7 +24,7 @@ IncidentMesh is an AI incident-response agent that works across several monitori
 ## Working on the docs
 
 - **Where files go.** Docs, including the README, go in `docs/`; only `AGENTS.md` and `CLAUDE.md` stay at the root. Seed memory goes in `data/runbooks/` and `data/incidents/`; eval data goes in `data/evals/`. Configuration goes in `config/<profile>/`, and scenarios in `scenarios/` with their fixtures in `scenarios/fixtures/<id>/`.
-- **Keep the docs consistent.** When a decision changes, update OVERVIEW.md, ARCHITECTURE.md, CICD.md, STACK.md and PLAN.md where they are affected, and add a row to DECISIONS.md. When a phase 0 or later choice settles an item under "To decide" in STACK.md, move it into the right table.
+- **Keep the docs consistent.** When a decision changes, update OVERVIEW.md, ARCHITECTURE.md, CICD.md, STACK.md, PLAN.md and PLAN_CICD_JIRA.md where they are affected, and add a row to DECISIONS.md. When a phase 0 or later choice settles an item under "To decide" in STACK.md, move it into the right table.
 - **Keep STATUS.md current,** including its HTTP API, CLI and MCP tables, when an endpoint, command or tool is added or changed.
 - **DECISIONS.md is append-only.** New rows go at the end, numbered in sequence, under a dated heading, with a reason. To reverse a decision, add a new row saying what it replaces and mark the old row "Superseded by #N". Don't delete old rows.
 - **Claims rest on the architecture.** Don't claim what evals "prove", compliance, or anything the design doesn't enforce in code.
