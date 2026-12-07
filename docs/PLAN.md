@@ -183,7 +183,7 @@ The same core on AWS, passing the same contract tests.
 
 ## Phase 7: Self-hosted Langfuse, and CI/CD
 
-Traces and evals stop depending on Langfuse Cloud, and every change reaches AWS through one pipeline: local development and tests, a pull request that builds and tests, a merge to `main` that deploys to staging and tests it there, and an optional release (#155 to #159).
+Traces and evals stop depending on Langfuse Cloud, and every change reaches AWS through one pipeline: local development and tests, a pull request that builds and tests, a merge to `main` that deploys to staging and tests it there, and an optional release (#155 to #161).
 
 **Environments (#156):**
 
@@ -197,8 +197,9 @@ Traces and evals stop depending on Langfuse Cloud, and every change reaches AWS 
 
 1. **Local:** work on a branch; `npm run check` and the pre-commit hook as now.
 2. **Pull request to `main`:** the Check workflow builds and runs the unit, contract and end-to-end tests. Merging needs it green.
-3. **Push to `main`:** the Deploy workflow builds once, brings staging up if it's paused or down, deploys that build, and tests staging.
-4. **Release, optional:** after reviewing staging, run the Release workflow. It tags the commit staging runs with the next SemVer version and publishes a GitHub release with notes from the pull requests merged since the last one.
+3. **Push to `main`:** the Deploy workflow builds once, brings staging up if it's paused or down, deploys that build in place, and tests staging. If the checks fail, it rolls back to the last good build.
+4. **Rollback, when needed:** automatic after a failed deploy, or by hand to any earlier release or commit.
+5. **Release, optional:** after reviewing staging, run the Release workflow. It tags the commit staging runs with the next SemVer version and publishes a GitHub release with notes from the pull requests merged since the last one.
 
 Evals stay on demand and run locally; no workflow runs them. Agents still never push: the user pushes, opens and merges pull requests, and runs the Release workflow.
 
@@ -217,7 +218,7 @@ Evals stay on demand and run locally; no workflow runs them. Agents still never 
 - [ ] It adds `terraform fmt -check` and `terraform validate` for every stack, without a backend or AWS credentials, also as `make tf-check`, with Terraform pinned to the version used locally.
 - [ ] It builds the packages (`make package` and the dashboard build), so a pull request that breaks the build fails.
 - [ ] Workflow actions are pinned to a commit, and each job's `permissions` allow only what it uses.
-- [ ] `docs/README.md` lists the repository settings the user makes once: a branch rule on `main` that requires a pull request and a green Check, the `staging` and `production` environments, and the staging secrets.
+- [ ] `docs/README.md` lists the repository settings the user makes once: a branch rule on `main` that requires a pull request and a green Check, the `staging`, `staging-destructive` and `production` environments, and the staging secrets.
 
 ### 7c: Deploy to staging on push to `main` (#157)
 
@@ -231,8 +232,26 @@ Evals stay on demand and run locally; no workflow runs them. Agents still never 
 - [ ] The API's health endpoint and the dashboard's health page show the deployed commit and, once one exists, the release tag it carries.
 - [ ] A Pause workflow runs `make pause`, by hand and every night at 02:00 Pacific, so a forgotten staging doesn't bill overnight (#159). The next deploy brings it back.
 - [ ] Staging keeps its names, state keys, the public link, the API's address and the Cognito domain, so the Slack and Google settings don't change (#152, #153, #156).
+- [ ] Each deploy's build is kept in the `bootstrap` stack's artifacts bucket under its commit, for 90 days, so a rollback reuses it without rebuilding (#160).
 
-### 7d: Releases (#158)
+**Staying up during a deploy (#161):** a deploy over a running staging updates it in place and never takes a stack down.
+
+- [ ] The Deploy workflow only runs `terraform apply`; no workflow path runs `make down` or destroys a stack, except Pause, which only removes `demo-env`.
+- [ ] Before applying, the workflow reads each stack's plan. If a change would delete or replace a resource that holds data or an address (the `data` and `edge` stacks' tables, buckets, user pool, Cognito domain, API and distribution), it stops and waits for an approval in the `staging-destructive` environment.
+- [ ] The dashboard's new files upload before `index.html`, and the previous build's hashed files stay for a day, so a page open during a deploy keeps loading its scripts. `index.html` and `config.json` are served with no caching, and the deploy invalidates them in CloudFront.
+- [ ] Changes are backward compatible across one deploy: a new version reads events, checkpoints and settings the previous one wrote, and the previous one ignores what it doesn't know. A contract test writes with the stored fixtures of the last release and reads with the current code. Removing a field takes two deploys (expand, then contract).
+- [ ] An investigation that is running when the agent is updated finishes: either the runtime lets the session complete, or the stuck-run sweeper resumes it from its checkpoint on the new version. Which one AgentCore Runtime does is checked and dated at implementation.
+- [ ] Intake, paging and escalation keep working through a deploy: alerts queue in SQS and timers in EventBridge Scheduler, and Lambda swaps each function's code between requests.
+
+### 7d: Rollback (#160)
+
+- [ ] **Automatic:** if the deploy fails, or the health, dashboard or contract checks fail afterward, the Deploy workflow redeploys the last commit that passed on staging, from its stored build, and runs the same checks on it. The run is marked failed, and the rollback is noted in its summary. A failed `check-aws` alone marks the run failed without rolling back, since one model run can fail by chance; the summary links the incident to look at.
+- [ ] **By hand:** a Rollback workflow takes a release tag or commit, by default the previous successful staging deployment, and redeploys it the same way. It uses that commit's Terraform code with its stored build, and records a staging deployment for that commit.
+- [ ] A rollback restores code and infrastructure, not data: events, incidents and settings written since stay. Deploys that would delete data already stop for approval (#161).
+- [ ] The next push to `main` deploys `main` again. To keep a rollback, revert the change on `main` through a pull request; the Rollback workflow's summary says so.
+- [ ] `make rollback REF=<tag or commit>` does the same from the Mac, for when GitHub is unavailable.
+
+### 7e: Releases (#158)
 
 - [ ] `.github/release.yml` groups the generated notes by pull request label: features, fixes, infrastructure, docs, other.
 - [ ] A Release workflow, run by hand with a bump (`patch`, `minor` or `major`):
@@ -242,9 +261,9 @@ Evals stay on demand and run locally; no workflow runs them. Agents still never 
   - [ ] Runs a production job in the `production` environment that records the release and deploys nothing.
 - [ ] The tag is the version; no workflow commits a version bump.
 
-### 7e: Phase 7 notebook
+### 7f: Phase 7 notebook
 
-- [ ] Phase 7 notebook: starting, using and resetting the self-hosted Langfuse; the one-time GitHub setup (repository, branch rule, environments, secrets, the deploy role); the life of a change from branch to release; pausing staging; and phase 7's success criteria checked.
+- [ ] Phase 7 notebook: starting, using and resetting the self-hosted Langfuse; the one-time GitHub setup (repository, branch rule, environments, secrets, the deploy role); the life of a change from branch to release; a rollback, automatic and by hand; pausing staging; and phase 7's success criteria checked.
 
 **Success criteria:**
 
@@ -253,7 +272,12 @@ Evals stay on demand and run locally; no workflow runs them. Agents still never 
 - [ ] After `make langfuse-down` and `make langfuse-up`, the earlier trace is still there; after `make langfuse-nuke`, it's gone and a fresh instance initializes itself.
 - [ ] A pull request with a failing test shows a red Check and can't be merged; fixed, it turns green and merges. Checked with `gh`.
 - [ ] A push to `main` with staging paused deploys and passes its tests, and the health endpoint reports that push's commit. Checked with `gh` and `curl`.
-- [ ] A push to `main` with staging running deploys over it, with the same public link and API address as before.
+- [ ] A push to `main` with staging running deploys over it, with the same public link and API address as before. During the deploy, a probe polling the health endpoint and the dashboard every 2 seconds sees no error, and an alert sent to the intake webhook opens an incident.
+- [ ] An investigation started just before a deploy that changes the agent finishes after it, with its proposal approved and the incident closed.
+- [ ] A change that would replace the `data` stack's events table stops the Deploy workflow at the approval, and nothing is applied.
+- [ ] A push whose build breaks the health check on staging rolls back automatically: the health endpoint then reports the previous commit, and its checks pass.
+- [ ] The Rollback workflow, given the previous release tag, redeploys it from the stored build without rebuilding, and the health endpoint reports that tag's commit. The next push to `main` deploys `main` again.
+- [ ] The backward-compatibility contract test fails on a change that removes a field the previous release writes.
 - [ ] Two pushes in a row deploy one after the other, the second after the first finishes.
 - [ ] The Pause workflow leaves nothing that bills by the hour, checked with `make check-paused`.
 - [ ] The Release workflow with `patch` creates `v0.1.0` on the commit staging runs, with release notes listing the pull requests merged since the start, and a production deployment that changed nothing on AWS. Checked with `gh release view` and the AWS CLI.
@@ -295,7 +319,8 @@ To plan after phase 7. Jira is a new integration, so it needs a recorded decisio
 | Scope grows into more vendors and integrations. | The out-of-scope list holds unless a decision changes it. |
 | The staging deploy role can do what Terraform does, IAM included. | Only the repository's `staging` environment can assume it, and only after a push to `main` that passed Check. Narrowing it to the project's resource names is a later step. |
 | Self-hosted Langfuse is heavy for a laptop. | It runs only when wanted (`make langfuse-up`); tracing and evals work without it, offline. Arize Phoenix is the lighter fallback, with a new decision. |
-| A deploy fails halfway and leaves staging mixed. | Deploys run one at a time, Terraform state is locked, and a rerun of the workflow, or `make up` locally, converges. |
+| A deploy fails halfway and leaves staging mixed. | Deploys run one at a time, Terraform state is locked, a failed deploy rolls back to the last good build (#160), and a rerun converges. |
+| A bad change deletes data that a rollback can't bring back. | Plans that delete or replace stateful resources stop for approval (#161); the tables and the user pool keep deletion protection. |
 
 ## Open decisions
 
