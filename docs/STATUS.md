@@ -113,6 +113,12 @@ Run with `uv run incimesh`. Every command reads and writes `.incimesh/`, or `INC
 | `uv run evals/validate_judge.py` | Runs the judge on the hand-labeled explanations and writes each question's kappa to `data/evals/judge-validation.json` | Built (phase 3) |
 | `uv run --group embeddings evals/embedding_models.py MODEL ... [--relevance-model M]` | Compares embedding models and BM25 on the retrieval ground truth, and checks that unrelated searches find nothing | Built (phase 3) |
 
+## Make targets (this machine)
+
+| Target | What it does | Status |
+| :--- | :--- | :--- |
+| `make clean` | Deletes build output, test reports and caches, all gitignored: `dist/`, `dashboard/dist/`, coverage, Playwright's results, the Python tools' caches and `__pycache__` folders, `.terraform-check/` and `.playwright-mcp/`. Keeps `.env`, `.incimesh/`, the installed packages and everything in `infra/terraform/` | Built (P1) |
+
 ## Make targets (AWS)
 
 They read the AWS profile, the region, the budget address and the OpenRouter key from `.env`. See "Infrastructure (Terraform)" in [ARCHITECTURE.md](ARCHITECTURE.md).

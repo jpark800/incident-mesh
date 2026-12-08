@@ -16,6 +16,7 @@ cp .env.example .env
 
 - `npm run dev` starts the backend and the dashboard, at http://localhost:5173. Slack is optional; `.env.example` lists what it needs.
 - `npm run check` runs every check: see [PROCESS.md](PROCESS.md).
+- `make clean` deletes build output, test reports and caches. It keeps `.env`, the local state in `.incimesh/` and the installed packages.
 - `uv run incimesh --help` lists the CLI commands. `uv run incimesh roster Ana` then `uv run incimesh run bad-deploy-checkout` runs a scenario from alerts to write-back with the scripted model. Local state is kept in `.incimesh/`; delete it to start over.
 - [notebooks/phase-2.ipynb](notebooks/phase-2.ipynb) walks through phase 2's tasks and success criteria. Open it with the `.venv` kernel, or run `uv run --with jupyter jupyter lab docs/notebooks/phase-2.ipynb`.
 

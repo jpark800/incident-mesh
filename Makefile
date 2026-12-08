@@ -23,7 +23,7 @@ DEPENDENTS_demo-env :=
 
 # Not the up-, down- and init- pattern targets: make skips pattern rules for phony targets.
 .PHONY: up down pause nuke package deploy-agent seed-memory check-aws check-paused contract-aws tf-check \
-	bootstrap langfuse-env langfuse-up langfuse-down langfuse-nuke check-langfuse
+	clean bootstrap langfuse-env langfuse-up langfuse-down langfuse-nuke check-langfuse
 
 ifeq ($(STACK),)
 up: bootstrap $(addprefix up-,$(STACKS))
@@ -103,6 +103,16 @@ package:
 	./infra/package.sh
 
 deploy-agent: package up-agent
+
+# Build output, test reports and caches, all gitignored, which the next build, check or test run
+# makes again; `make up` builds the zips first when they're missing. Keeps .env, the local state in
+# .incimesh/, the installed packages and everything in infra/terraform/, where bootstrap keeps its
+# state.
+clean:
+	rm -rf dist dashboard/dist dashboard/coverage coverage htmlcov playwright-report test-results \
+		.coverage .pytest_cache .ruff_cache .import_linter_cache .mypy_cache .terraform-check .playwright-mcp
+	find . \( -name .git -o -name .venv -o -name node_modules \) -prune -o \
+		-type d -name __pycache__ -prune -exec rm -rf {} +
 
 # The AWS profile's settings, as the agent stack gives them, for commands run from here.
 AWS_ENV = eval "$$($(call TERRAFORM,agent) output -json environment \
