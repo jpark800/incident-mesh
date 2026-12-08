@@ -15,7 +15,7 @@ P3 to P5 list only what PLAN.md's phases 0 to 7 and P1 leave to do. Their tasks 
 
 ## Phase P1: CI/CD
 
-Every change reaches AWS through one pipeline: local development and tests, a pull request that builds and tests, a merge to `main` that deploys to staging and tests it there, and an optional release (#156 to #163). [CICD.md](CICD.md) describes the environments, the pipeline, versions, rollback, hotfixes, staying up during a deploy, and what production would need. Evals stay out of every workflow, and agents still never push.
+Every change reaches AWS through one pipeline: local development and tests, a pull request that builds and tests, a merge to `main` that deploys to staging and tests it there, and an optional release (#156 to #163). [CICD.md](CICD.md) describes the environments, the pipeline, versions, rollback, hotfixes, staying up during a deploy, and what production would need. Evals stay out of every workflow. The repository is public (#166); agents push feature and `hotfix/*` branches and open pull requests, and the user merges them (#167).
 
 ### P1a: Check on pull requests (#157)
 

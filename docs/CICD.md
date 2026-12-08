@@ -30,7 +30,9 @@ How a change gets from a laptop to AWS: the environments, the pipeline, rollback
 
 **Not in any workflow:** the evals. They call real models, so they run locally and only when asked.
 
-**Who does what:** agents never push. The user pushes, opens and merges pull requests, and runs Release and Rollback.
+**Repository:** public on GitHub, since GitHub Free configures environments only for public repositories (#166). Its name is in `.env`, not in a committed file.
+
+**Who does what:** agents push feature and `hotfix/*` branches and open pull requests, and never push to `main` or merge into it (#167). The user merges pull requests and runs Release and Rollback.
 
 **AWS access:** GitHub's OIDC provider and a deploy role in `bootstrap` that only the repository's `staging` environment can assume. No long-lived AWS key is stored in GitHub. The deploy job writes `.env` from the environment's secrets, so the Makefile works the same way it does locally.
 

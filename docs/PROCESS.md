@@ -37,7 +37,7 @@ When the last phase is done, run `npm run check` and report the results.
 - Never use `git commit --no-verify`.
 - Never lower a threshold, turn off a rule or exclude a file to get a green run. If a rule looks wrong, stop and ask.
 - Keep `docs/STATUS.md` up to date.
-- Never push.
+- Never push to `main` or merge into it. Agents may push feature branches and `hotfix/*` branches and open pull requests; the user merges them (#167).
 - Keys and secrets go in `.env`, which is never committed.
 - Don't open `data/evals/` unless you're asked to.
 - No need to support Windows for local dev.
