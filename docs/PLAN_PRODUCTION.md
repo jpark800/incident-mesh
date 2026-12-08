@@ -9,6 +9,7 @@ Productionization: what it takes to run IncidentMesh for others, beyond its feat
 | P3 | Observability | Scoped; tasks to plan after P1 and P2 |
 | P4 | Security and secrets | Scoped; tasks to plan after P1 and P2 |
 | P5 | Data governance and safety | Scoped; tasks to plan after P1 and P2 |
+| — | Production readiness review | Placeholder; written after P1 to P5 are planned |
 
 P3 to P5 list only what PLAN.md's phases 0 to 7 and P1 leave to do. Their tasks and success criteria are written once P1 and P2 are done, since both change what there is to watch, protect and govern (#165).
 
@@ -143,6 +144,17 @@ To plan after P1. Jira is a new integration, so it needs a recorded decision and
 - **An audit log that can't be edited:** the event log is append-only by convention; decide whether it must be enforced, for example with S3 Object Lock on an exported copy.
 - **Memory safety:** who reviews what an incident writes back into memory, since memory steers later diagnoses, and how a bad entry is found and removed.
 - **Where data lives:** the region, and which data leaves it (the model provider, Slack, Google, Jira after P2).
+
+## Production readiness (placeholder)
+
+A go/no-go review before anything runs as production. To write once P1 to P5 have their tasks: each item links to the phase criterion that proves it, plus the checks no single phase owns. Not a task list until then. Items to cover at least:
+
+- **On call for IncidentMesh itself:** who is paged when it fails, and its own runbooks.
+- **Restore tested:** a restore drill done, with the time it took.
+- **Load:** behavior at the expected alert volume and during an alert storm.
+- **Cost:** the monthly cost at production volume, models included.
+- **Provider terms:** the data terms of each provider that receives data, recorded and dated.
+- **Every phase's criteria met:** P1 to P5 ticked off.
 
 ## Risks
 
