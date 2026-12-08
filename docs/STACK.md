@@ -79,7 +79,7 @@ Used by both reference implementations.
 | AWS region | us-east-2 (#121) |
 | Lambda and agent packages | Zips in S3, built by `infra/package.sh`: dependencies for arm64 Linux by `uv pip install --python-platform aarch64-manylinux_2_28` (#116, #129). The agent's zip adds fastembed and the cross-encoder (#122) |
 | Local setup and development | `uv sync` and `npm install`; `npm run dev` starts the backend and the dashboard. macOS or Linux; Windows isn't supported for local dev (#69) |
-| Deploy and teardown | Make targets (`make up`, `make pause`, `make down`, `make nuke`, plus `make package`, `make deploy-agent`, `make seed-memory`, `make check-aws` and `make contract-aws`) |
+| Deploy and teardown | Make targets (`make up`, `make pause`, `make down`, `make nuke`, plus `make package`, `make deploy-agent`, `make seed-memory`, `make check-aws`, `make contract-aws` and `make tf-check`) |
 | CI | GitHub Actions runs `npm run check` on every push and pull request (#76) |
 | Editor (VS Code or Cursor) | Workspace settings in `.vscode/`: the Ruff extension formats on save and lints, and Pylance or Cursor's pyright checks types, all from `pyproject.toml`. Pylint, mypy and Black are off for this project (#79) |
 

@@ -1,16 +1,30 @@
+# Check (#157): the tests, Terraform's checks and the package build, on pull requests into `main`
+# and `hotfix/*` and on pushes to them. The branch rule requires the `Check` job, which passes only
+# when both of the others do. Actions are pinned to a commit, with their release in a comment
+# (checked 2026-12-08). The evals never run here: they call real models.
 name: Check
 
 on:
-  push:
   pull_request:
+    branches: [main, "hotfix/**"]
+  push:
+    branches: [main, "hotfix/**"]
+  workflow_call:
+
+permissions:
+  contents: read
 
 jobs:
-  check:
+  test:
+    name: Tests
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v5
-      - uses: astral-sh/setup-uv@v6
-      - uses: actions/setup-node@v5
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 26
           cache: npm
@@ -18,3 +32,44 @@ jobs:
       - run: npm ci
       - run: npx playwright install-deps chromium
       - run: npm run check
+
+  build:
+    name: Build and Terraform
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26
+          cache: npm
+      - id: terraform
+        run: echo "version=$(cat .terraform-version)" >> "$GITHUB_OUTPUT"
+      - uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1
+        with:
+          terraform_version: ${{ steps.terraform.outputs.version }}
+          terraform_wrapper: false
+      - run: uv sync --locked
+      - run: npm ci
+      - name: Build the packages and the dashboard
+        run: make package
+      - name: Terraform format and validate
+        run: make tf-check
+
+  check:
+    name: Check
+    if: always()
+    needs: [test, build]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Both jobs passed
+        env:
+          TESTS: ${{ needs.test.result }}
+          BUILD: ${{ needs.build.result }}
+        run: |
+          echo "Tests: $TESTS. Build and Terraform: $BUILD."
+          test "$TESTS" = success && test "$BUILD" = success

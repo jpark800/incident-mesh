@@ -27,5 +27,6 @@ test-results/
 
 # Packaging and Terraform
 .terraform/
+.terraform-check/
 *.tfstate
 *.tfstate.backup

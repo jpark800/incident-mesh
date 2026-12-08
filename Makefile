@@ -1,7 +1,7 @@
 # Deploy and tear down the AWS reference (docs/ARCHITECTURE.md, "Infrastructure"). The AWS profile,
 # region, email addresses and OpenRouter key come from .env.
 
-env = $(shell grep '^$(1)=' .env | cut -d= -f2-)
+env = $(shell grep '^$(1)=' .env 2>/dev/null | cut -d= -f2-)
 # For secrets: read in the recipe's shell, so make echoes the lookup, not the value.
 secret = "$$(grep '^$(1)=' .env | cut -d= -f2-)"
 export AWS_PROFILE := $(call env,AWS_PROFILE)
@@ -22,7 +22,7 @@ DEPENDENTS_web := demo-env
 DEPENDENTS_demo-env :=
 
 # Not the up-, down- and init- pattern targets: make skips pattern rules for phony targets.
-.PHONY: up down pause nuke package deploy-agent seed-memory check-aws check-paused contract-aws \
+.PHONY: up down pause nuke package deploy-agent seed-memory check-aws check-paused contract-aws tf-check \
 	bootstrap langfuse-env langfuse-up langfuse-down langfuse-nuke check-langfuse
 
 ifeq ($(STACK),)
@@ -116,6 +116,24 @@ check-aws: init-data init-web
 	INCIMESH_USER_POOL_ID=$$($(call TERRAFORM,data) output -raw user_pool_id) \
 	INCIMESH_CLIENT_ID=$$($(call TERRAFORM,data) output -raw client_id) \
 		uv run python infra/check_aws.py
+
+# Terraform's format and validate checks for every stack, with no backend and no AWS access, as the
+# Check workflow runs them (#157). Each stack initializes in .terraform-check/<stack>, so the stacks'
+# real backends here are left alone. CI installs the version in .terraform-version.
+TF_CHECK = $(CURDIR)/.terraform-check
+
+tf-check:
+	@want=$$(cat .terraform-version); have=$$(terraform version -json | jq -r .terraform_version); \
+	if [ "$$want" != "$$have" ]; then \
+		echo "Warning: Terraform $$have here, but .terraform-version says $$want."; \
+	fi
+	terraform -chdir=infra/terraform fmt -check -recursive
+	@mkdir -p $(TF_CHECK)/plugins
+	@set -e; for stack in bootstrap $(STACKS); do \
+		export TF_DATA_DIR=$(TF_CHECK)/$$stack TF_PLUGIN_CACHE_DIR=$(TF_CHECK)/plugins; \
+		$(call TERRAFORM,$$stack) init -backend=false -input=false -no-color >/dev/null; \
+		printf '%s: ' $$stack; $(call TERRAFORM,$$stack) validate -no-color; \
+	done
 
 check-paused:
 	uv run python infra/check_paused.py

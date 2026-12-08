@@ -493,6 +493,7 @@ Stacks read each other's outputs through `terraform_remote_state`. `bootstrap` k
 | `make seed-memory` | Adds the seed memory to S3 Vectors, from this machine. Documents keep their IDs, so running it again replaces them |
 | `make check-aws` | The deploy check: one scenario end to end through the HTTP API (#128). It calls the deployed model |
 | `make contract-aws` | Runs the contract suites against AWS. Each test creates its own resources, and the run deletes them |
+| `make tf-check` | Terraform's format and validate checks for every stack, with no backend and no AWS access, as the Check workflow runs them (#157). CI installs the version in `.terraform-version` |
 
 For a clean full teardown, buckets set `force_destroy`, and DynamoDB deletion protection is off unless `retain_data = true`. Each stack owns its log groups. A function's role may write to its own group but not make one, so a group deleted with its stack stays deleted (#148, #149).
 
