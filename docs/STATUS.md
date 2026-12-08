@@ -2,7 +2,7 @@
 
 Updated 2026-12-07.
 
-- **Stage:** phases 0 to 6 of [PLAN.md](PLAN.md) are done: the local reference implementation is complete, and the AWS demo environment runs in us-east-2 from a public link. Phase 7 of PLAN.md, a self-hosted Langfuse (#155), is planned, not started. Productionization is planned separately in [PLAN_PRODUCTION.md](PLAN_PRODUCTION.md): P1, CI/CD on GitHub Actions with local, staging and production environments, where the phase 6 environment becomes staging (#156 to #163; [CICD.md](CICD.md) holds its design); P2, the Jira integration, staged for planning after P1 (#164); and P3 to P5, observability, security and secrets, and data governance and safety, scoped with their tasks to plan after P1 and P2 (#165).
+- **Stage:** phases 0 to 7 of [PLAN.md](PLAN.md) are done: the local reference implementation is complete, and the AWS demo environment runs in us-east-2 from a public link. Phase 7, the self-hosted Langfuse (#155), is done: traces and evals stay on this machine. Productionization is planned separately in [PLAN_PRODUCTION.md](PLAN_PRODUCTION.md): P1, CI/CD on GitHub Actions with local, staging and production environments, where the phase 6 environment becomes staging (#156 to #163; [CICD.md](CICD.md) holds its design); P2, the Jira integration, staged for planning after P1 (#164); and P3 to P5, observability, security and secrets, and data governance and safety, scoped with their tasks to plan after P1 and P2 (#165).
 - **Done:**
   - **Before phase 0:** the design docs and guidelines in `docs/`; the seed memory (12 runbooks and 13 past incidents) in `data/`; the judge's labeling set, labeled by a person, in `data/evals/judge-labels.yaml`.
   - **Phase 0:** the uv project, domain models, ports, contract suites, the scenario format with `bad-deploy-checkout`, the composition root, the dashboard scaffold and the checks. `npm run check` passes on a fresh clone, and the Playwright MCP server confirmed the dashboard loads and shows the backend as healthy. The GitHub Actions workflow hasn't run yet, since nothing is pushed.
@@ -52,9 +52,15 @@ Updated 2026-12-07.
     - **Stable Cognito domain (#153):** the managed login domain's prefix comes from a hash of the account's ID, so Google's redirect URI survives a rebuild of `data`.
     - **Google sign-in and two addresses (#154, 2026-12-07):** with Google's OAuth client in `.env`, managed login offers "Sign in with Google", and on 2026-12-07 a person signed in with Google through to the dashboard. `INCIMESH_SENDER_EMAIL` is now the address users' emails come from, and `INCIMESH_BUDGET_EMAIL` gets the budget and ops alarms.
     - **Blocked on AWS:** the account's Lambda concurrency limit is 10, and Lambda keeps 10 unreserved, so `set_concurrency` can't reserve any. `traffic-surge-checkout` can't be fixed on AWS until the quota is raised.
+  - **Phase 7 (2026-12-07):** the self-hosted Langfuse (#155).
+    - **Langfuse 4.94.0 in Docker** on Colima, from `infra/langfuse/docker-compose.yml`: Langfuse's own Compose setup less its optional AI gateway, with every image pinned, its usage telemetry off and no AWS credentials passed in. Only the web interface and API (`127.0.0.1:3100`; 3000 was taken on this Mac) and MinIO (`127.0.0.1:9190`) are published. Headless initialization makes the organization, the `incimesh` project, the keys and a sign-in user from `.env`; sign-up is off.
+    - **`.env`:** `make langfuse-env` adds the passwords and keys at random where missing, without printing them, and refuses while `.env` points Langfuse elsewhere. The Langfuse Cloud keys are kept in `.env` as comments, unused.
+    - **Traces stay local:** `incimesh/app/langfuse_address.py` refuses an address that isn't `localhost`, `127.0.0.1` or `::1`, including no address at all, which the SDK reads as Langfuse Cloud, unless `INCIMESH_LANGFUSE_ALLOW_REMOTE=1`. Tracing and `evals/compare.py`'s hosted mode check it first.
+    - **`make check-langfuse`:** two scenarios with the scripted model as an experiment on an `incimesh-check` dataset, read back through Langfuse's API: each investigation with its incident ID, its scores, and the experiment run. `evals/compare.py` takes the dataset name for this; the evals keep `incimesh-scenarios`.
+    - **Phase 7 notebook:** `docs/notebooks/phase-7.ipynb` starts Langfuse and lists what it publishes, shows the address check and its tests, traces `bad-deploy-checkout` from the CLI (two traces: up to the proposal, then after the approval), runs `make check-langfuse`, restarts Langfuse with the traces kept, and with `RESET = True` deletes its data and starts it fresh. Its outputs come from a run with `RESET = True`, so the instance it left is empty.
 - **Next:**
   - **For phase 6:** a sender address on a domain we own, so SES signs the codes for that domain and they reach the inbox. The API Lambda's first request after a while idle takes about 7 s (6.3 s of it starting up; checked 2026-12-03), which the dashboard should allow for.
-  - Phase 6's items are done. Signing in with Google makes a separate user in the pool, in no group but Cognito's own `…_Google`; making someone an admin is done in AWS (the CLI or the console), not the dashboard. The pool's `demo` group isn't used by any code: every signed-in person gets the same access. The memory search can rank incidents closed without an action above those fixed by one, which needs the evals, so a decision; they can run offline now, or on the self-hosted Langfuse after phase 7. The demo is deployed again (2026-12-07), with the seed memory loaded; Part 10 of the notebook lists the steps to bring it back, pause it and take it down.
+  - Phase 6's items are done. Signing in with Google makes a separate user in the pool, in no group but Cognito's own `…_Google`; making someone an admin is done in AWS (the CLI or the console), not the dashboard. The pool's `demo` group isn't used by any code: every signed-in person gets the same access. The memory search can rank incidents closed without an action above those fixed by one, which needs the evals, so a decision; they can run on the self-hosted Langfuse now. The demo is deployed again (2026-12-07), with the seed memory loaded; Part 10 of the notebook lists the steps to bring it back, pause it and take it down.
   - **Waiting on AWS:** the account's Bedrock quotas are still 0 for GPT-6 Luna and Titan Text Embeddings V2 in us-east-2 (checked 2026-12-03), so both run through OpenRouter (#120, #121). Moving each to Bedrock is a configuration change.
 - **Open decisions:** none for now. #122 settled how the AWS retriever leaves out unrelated results.
 
@@ -121,6 +127,18 @@ They read the AWS profile, the region, the budget address and the OpenRouter key
 | `make check-aws` | The deploy check: one scenario end to end through the HTTP API, as a temporary user. It calls the deployed model (#128). | Built (phase 5) |
 | `make contract-aws` | The contract suites against AWS, each test with resources of its own, deleted at the end | Built (phase 5) |
 | `make pause`, `make nuke` | Destroy the demo environment; destroy everything, data and state included | Phase 6 |
+
+## Make targets (self-hosted Langfuse)
+
+They read the Langfuse settings from `.env` (#155). See "Tracing and evals" in [ARCHITECTURE.md](ARCHITECTURE.md).
+
+| Target | What it does | Status |
+| :--- | :--- | :--- |
+| `make langfuse-env` | Adds the self-hosted Langfuse's passwords and keys to `.env` where missing, never printing them; refuses while `.env` points Langfuse elsewhere | Built (phase 7) |
+| `make langfuse-up` | Runs `langfuse-env`, starts Langfuse in Docker and waits until every container is healthy | Built (phase 7) |
+| `make langfuse-down` | Stops it and keeps the data | Built (phase 7) |
+| `make langfuse-nuke` | Stops it and deletes its volumes, after typing `nuke` | Built (phase 7) |
+| `make check-langfuse` | Two scripted-model scenarios as a traced experiment, read back through Langfuse's API | Built (phase 7) |
 
 ## MCP servers and tools
 

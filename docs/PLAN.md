@@ -185,20 +185,20 @@ The same core on AWS, passing the same contract tests.
 
 Traces, eval datasets and experiments stop depending on Langfuse Cloud and stay on the developer's Mac (#155).
 
-- [ ] `infra/langfuse/`: Langfuse's Docker Compose setup (web, worker, Postgres, ClickHouse, Redis and S3-compatible storage), with each image pinned to a version and the date it was checked. Every port binds to `127.0.0.1` only. Its passwords and keys come from `.env`; `.env.example` lists them.
-- [ ] Langfuse's headless initialization creates the organization, the project and its API key pair from `.env`, so a fresh instance needs no clicks in its web interface.
-- [ ] Make targets: `langfuse-up` (start and wait until healthy), `langfuse-down` (stop, keep the data) and `langfuse-nuke` (stop and delete the volumes, after a confirmation). They run on Colima's Docker.
-- [ ] `.env.example` points `LANGFUSE_BASE_URL` at the local instance. The tracing setup and `evals/compare.py` refuse a Langfuse address other than `localhost` or `127.0.0.1` unless `INCIMESH_LANGFUSE_ALLOW_REMOTE=1`, so traces can't go to a cloud by a leftover key.
-- [ ] `infra/check_langfuse.py`, run by `make check-langfuse`: one scenario with the scripted model and tracing on, then a two-item experiment with the scripted model, then reads the trace, the dataset run and its scores back through the local instance's API. It calls no model.
-- [ ] Docs: ARCHITECTURE.md's "Tracing and evals", STACK.md and `.env.example` describe the self-hosted instance; Langfuse Cloud moves to "Considered and not used".
-- [ ] Phase 7 notebook: starting, using and resetting the self-hosted Langfuse, a traced scenario, and phase 7's success criteria checked.
+- [x] `infra/langfuse/`: Langfuse's Docker Compose setup (web, worker, Postgres, ClickHouse, Redis and S3-compatible storage), with each image pinned to a version and the date it was checked. Every port binds to `127.0.0.1` only. Its passwords and keys come from `.env`; `.env.example` lists them.
+- [x] Langfuse's headless initialization creates the organization, the project and its API key pair from `.env`, so a fresh instance needs no clicks in its web interface.
+- [x] Make targets: `langfuse-up` (start and wait until healthy), `langfuse-down` (stop, keep the data) and `langfuse-nuke` (stop and delete the volumes, after a confirmation). They run on Colima's Docker.
+- [x] `.env.example` points `LANGFUSE_BASE_URL` at the local instance. The tracing setup and `evals/compare.py` refuse a Langfuse address other than `localhost` or `127.0.0.1` unless `INCIMESH_LANGFUSE_ALLOW_REMOTE=1`, so traces can't go to a cloud by a leftover key.
+- [x] `infra/check_langfuse.py`, run by `make check-langfuse`: one scenario with the scripted model and tracing on, then a two-item experiment with the scripted model, then reads the trace, the dataset run and its scores back through the local instance's API. It calls no model.
+- [x] Docs: ARCHITECTURE.md's "Tracing and evals", STACK.md and `.env.example` describe the self-hosted instance; Langfuse Cloud moves to "Considered and not used".
+- [x] Phase 7 notebook: starting, using and resetting the self-hosted Langfuse, a traced scenario, and phase 7's success criteria checked.
 
 **Success criteria:**
 
-- [ ] `make langfuse-up` brings up Langfuse on `127.0.0.1`, and `make check-langfuse` passes: a scripted-model investigation's trace, tagged with the incident ID, and a scored experiment run are read back from the local instance.
-- [ ] With `LANGFUSE_BASE_URL` set to a non-local address and no override, tracing and `evals/compare.py` refuse to start, checked by tests that make no network call.
-- [ ] After `make langfuse-down` and `make langfuse-up`, the earlier trace is still there; after `make langfuse-nuke`, it's gone and a fresh instance initializes itself.
-- [ ] The phase 7 notebook runs from top to bottom.
+- [x] `make langfuse-up` brings up Langfuse on `127.0.0.1`, and `make check-langfuse` passes: a scripted-model investigation's trace, tagged with the incident ID, and a scored experiment run are read back from the local instance.
+- [x] With `LANGFUSE_BASE_URL` set to a non-local address and no override, tracing and `evals/compare.py` refuse to start, checked by tests that make no network call.
+- [x] After `make langfuse-down` and `make langfuse-up`, the earlier trace is still there; after `make langfuse-nuke`, it's gone and a fresh instance initializes itself.
+- [x] The phase 7 notebook runs from top to bottom.
 
 Productionization (CI/CD, Jira, observability, security, data governance) is planned separately in [PLAN_PRODUCTION.md](PLAN_PRODUCTION.md).
 

@@ -16,6 +16,7 @@ from scoring import score, summarize
 
 from incimesh.adapters.local.simulator import scenario_time
 from incimesh.app.config import Config
+from incimesh.app.langfuse_address import RemoteLangfuseError
 
 
 class AgreeingJudge:
@@ -237,3 +238,15 @@ def test_dataset_items_carry_the_expected_answer():
     assert expected["red_herring"] == "An inventory outage"
     assert item["metadata"] == {"adversarial": None}
     assert Path(compare.ROOT / expected["memory"][0]).is_file()
+
+
+def test_hosted_runs_refuse_a_langfuse_that_isnt_on_this_machine(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    monkeypatch.setenv("LANGFUSE_PUBLIC_KEY", "pk-lf-test")
+    monkeypatch.setenv("LANGFUSE_BASE_URL", "https://cloud.langfuse.com")
+    monkeypatch.delenv("INCIMESH_LANGFUSE_ALLOW_REMOTE", raising=False)
+
+    with pytest.raises(RemoteLangfuseError, match="cloud.langfuse.com"):
+        compare.client(hosted=True)
+    assert isinstance(compare.client(hosted=False), Langfuse)  # offline needs no address

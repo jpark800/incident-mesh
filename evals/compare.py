@@ -6,8 +6,10 @@ Run, for example:
 
 Evals call real models, so they run only when asked, never in `npm run check`. With Langfuse
 keys in the environment, each pass over the suite is a run of an experiment on the
-`incimesh-scenarios` dataset, with every investigation traced and scored; without them it runs
-the same way, offline. Each run's result and scores are added to data/evals/runs/<label>.jsonl.
+`incimesh-scenarios` dataset in the self-hosted Langfuse (`make langfuse-up`, #155), with every
+investigation traced and scored; without them it runs the same way, offline. A Langfuse address
+that isn't on this machine is refused unless `INCIMESH_LANGFUSE_ALLOW_REMOTE=1`. Each run's
+result and scores are added to data/evals/runs/<label>.jsonl.
 """
 
 import argparse
@@ -28,6 +30,7 @@ from validate_judge import validated_questions
 
 from incimesh.app.composition import embedding_model, relevance_model
 from incimesh.app.config import Config
+from incimesh.app.langfuse_address import require_local_langfuse
 from incimesh.core.scenario import Scenario
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -114,16 +117,17 @@ def run_suite(
     concurrency: int,
     langfuse: Langfuse,
     hosted: bool,
+    dataset_name: str = DATASET,
 ) -> list[dict[str, Any]]:
     name = label(config)
     validated = validated_questions()
     loaded = [scenario(i) for i in ids]
     data: ExperimentData
     if hosted:
-        langfuse.create_dataset(name=DATASET, description="IncidentMesh's scenario suite")
+        langfuse.create_dataset(name=dataset_name, description="IncidentMesh's scenario suite")
         for one in loaded:
-            langfuse.create_dataset_item(dataset_name=DATASET, id=one.id, **item(one))
-        dataset = langfuse.get_dataset(DATASET)
+            langfuse.create_dataset_item(dataset_name=dataset_name, id=one.id, **item(one))
+        dataset = langfuse.get_dataset(dataset_name)
         data = [i for i in dataset.items if i.input["scenario"] in ids]
     else:
         data = [item(one) for one in loaded]
@@ -161,6 +165,15 @@ def run_suite(
     return rows
 
 
+def client(hosted: bool) -> Langfuse:
+    """The self-hosted Langfuse, or with no keys an offline client. A Langfuse elsewhere is
+    refused unless allowed (#155)."""
+    if not hosted:
+        return Langfuse(tracing_enabled=False)
+    require_local_langfuse()
+    return get_client()
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="Run the scenario suite on one model.")
     parser.add_argument("--model", required=True, help="openrouter:<model ID> or ollama:<model>")
@@ -181,7 +194,7 @@ def main() -> None:
         retriever=args.retriever,
         tracing="langfuse" if hosted else "off",
     )
-    langfuse = get_client() if hosted else Langfuse(tracing_enabled=False)
+    langfuse = client(hosted)
     judge = None if args.no_judge else Judge()
     rows = run_suite(
         config,

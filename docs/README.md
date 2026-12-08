@@ -19,6 +19,16 @@ cp .env.example .env
 - `uv run incimesh --help` lists the CLI commands. `uv run incimesh roster Ana` then `uv run incimesh run bad-deploy-checkout` runs a scenario from alerts to write-back with the scripted model. Local state is kept in `.incimesh/`; delete it to start over.
 - [notebooks/phase-2.ipynb](notebooks/phase-2.ipynb) walks through phase 2's tasks and success criteria. Open it with the `.venv` kernel, or run `uv run --with jupyter jupyter lab docs/notebooks/phase-2.ipynb`.
 
+## Traces and evals
+
+Optional. Langfuse runs on this machine, in Docker (#155); nothing goes to Langfuse Cloud. It needs Docker with about 4 CPUs and 16 GiB of memory for its VM, such as Colima.
+
+- `make langfuse-up` adds its passwords and keys to `.env` if they're missing, starts it, and waits until it's healthy, about 1 to 3 minutes. Its web interface is at http://localhost:3100; sign in as `admin@example.com` with `.env`'s `LANGFUSE_LOCAL_USER_PASSWORD`.
+- `make check-langfuse` runs two scenarios with the scripted model, traced, as an experiment, and reads them back. It calls no model.
+- `INCIMESH_TRACING=langfuse` in `.env` traces each investigation in `npm run dev`. Evals (`evals/compare.py`) use it when the keys are set, and run offline otherwise.
+- `make langfuse-down` stops it and keeps the data; `make langfuse-nuke` deletes the data too.
+- [notebooks/phase-7.ipynb](notebooks/phase-7.ipynb) walks through it.
+
 ## AWS
 
 Needs Terraform 1.11 or later, the AWS CLI signed in to the profile in `.env`, and jq. The stacks are in us-east-2.

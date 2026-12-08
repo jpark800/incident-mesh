@@ -68,7 +68,7 @@ flowchart LR
 | Dead-letter depths, for the health page | own: `DeadLetters` (#146) | none: a failed job is logged | SQS queue attributes |
 | Event delivery (`AlertAction`) | own: outbox dispatcher | in-process worker reading the SQLite outbox | DynamoDB Streams → EventBridge Pipe → event bus → per-source rules |
 | Notifications | own: `Notifier` | dashboard inbox (always); Slack via Socket Mode (optional) | dashboard inbox (always); Slack via HTTP interactivity |
-| Tracing and evals | OpenTelemetry / Langfuse | off by default; Langfuse optional | Langfuse Cloud; AgentCore Observability |
+| Tracing and evals | OpenTelemetry / Langfuse | off by default; the self-hosted Langfuse when on (#155) | off; AgentCore Observability |
 | Hosting | thin entry points | one Python process (FastAPI) | AgentCore Runtime for the agent; Lambda for the API (with the intake webhook, decisions and Slack's clicks), jobs, action adapters and, from phase 6, tools (#125) |
 | Auth | OIDC token check | off (single local user) | Cognito managed login, with one-time email codes (#119) and Google (#142) |
 
@@ -382,7 +382,7 @@ Managed in the dashboard and stored through `SettingsStore`.
 
 ## Tracing and evals
 
-- **Langfuse** hosts the eval datasets and experiments. When tracing is on, it also records a trace of each investigation: model calls, tool calls and retrieval results. Tracing is off by default (#98). Experiments run each scenario across models and score the results, including the explanation judge below.
+- **Langfuse,** self-hosted on the developer's machine (#155), hosts the eval datasets and experiments. When tracing is on, it also records a trace of each investigation: model calls, tool calls and retrieval results. Tracing is off by default (#98). Experiments run each scenario across models and score the results, including the explanation judge below.
 - **Explanation judge: jev-1.13** (TypeSafe, through OpenRouter). Exact checks cover the root-cause label, the proposed action and calibration: how often a high-confidence diagnosis names the wrong root cause, read from the `Diagnosis` confidence field. jev-1.13 judges the agent's free-text explanation against the scenario's reference explanation by answering typed questions, each with a probability:
   - Does it name the same root cause as the reference? The cause it settles on counts.
   - Which of the reference's key evidence points does it cite? A point counts when it is stated in any words.
@@ -403,8 +403,10 @@ Managed in the dashboard and stored through `SettingsStore`.
   - `evals/validate_judge.py` writes the judge's agreement with the hand labels to `data/evals/judge-validation.json`, which decides the questions explanation quality uses.
   - `evals/embedding_models.py` compares embedding models and BM25 on the retrieval ground truth (#97). It also checks that searches for topics nothing in checkout's memory covers find nothing (#105).
 - **Deterministic tests (pytest)** cover what must pass or fail exactly: contract tests, the approval gate, and adversarial cases. The eval code's own tests use the scripted model and a stub judge.
-- **Local:** tracing is off by default so the one-command run needs no account. `INCIMESH_TRACING=langfuse` enables it against Langfuse Cloud or a self-hosted instance, with the keys and `LANGFUSE_BASE_URL` in `.env` (#98).
-- **AWS:** Langfuse Cloud for the demo. Self-hosting Langfuse (Postgres, ClickHouse, Redis and S3) is the option for customers who need traces kept in their environment, and is out of scope here. AgentCore Observability also sends traces to CloudWatch.
+- **Local:** tracing is off by default so the one-command run needs nothing more. `INCIMESH_TRACING=langfuse` enables it against the self-hosted Langfuse, with the keys and `LANGFUSE_BASE_URL` in `.env` (#98, #155).
+- **The self-hosted Langfuse (#155):** Langfuse's Docker Compose setup in `infra/langfuse/` (web, worker, Postgres, ClickHouse, Redis and MinIO), with pinned images, on Colima's Docker. Only its web interface and API (port 3100) and its object storage (9190) are published, both on `127.0.0.1`. Its own usage telemetry is off. Headless initialization makes the organization, the `incimesh` project, the API keys in `.env` and a sign-in user, so a fresh instance needs no setup by hand. `make langfuse-up`, `langfuse-down` (keeps the data) and `langfuse-nuke` (deletes it) run it; `make check-langfuse` checks it with the scripted model.
+- **Traces stay on this machine:** Langfuse's SDK sends to Langfuse Cloud when no address is set, so tracing and `evals/compare.py` first check the address (`incimesh/app/langfuse_address.py`) and refuse one that isn't `localhost`, `127.0.0.1` or `::1`, unless `INCIMESH_LANGFUSE_ALLOW_REMOTE=1`.
+- **AWS:** tracing is off, so staging sends no traces to Langfuse; AgentCore Observability sends the agent's traces to CloudWatch. A Langfuse that staging could reach would need hosting of its own, which isn't planned.
 
 ## Demo environment (AWS)
 

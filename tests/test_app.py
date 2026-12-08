@@ -14,6 +14,7 @@ from pydantic import ValidationError
 
 from incimesh.app.composition import Runtime, build, chat_model, tracers
 from incimesh.app.config import AwsResources, Config, load_sources
+from incimesh.app.langfuse_address import RemoteLangfuseError
 from incimesh.app.main import app, create_app, run_worker
 from incimesh.core.models import Actor, AlertEvent
 from tests.helpers import current, events, fire, local_runtime, settle
@@ -130,9 +131,21 @@ def test_configuration_selects_the_model_without_calling_it(monkeypatch: pytest.
     assert local.model == "qwen3:8b"
 
 
-def test_tracing_is_off_by_default_and_langfuse_when_configured():
+def test_tracing_is_off_by_default_and_langfuse_when_configured(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    monkeypatch.setenv("LANGFUSE_BASE_URL", "http://localhost:3100")
     assert tracers(Config()) == []
     assert [type(t) for t in tracers(Config(tracing="langfuse"))] == [CallbackHandler]
+
+
+def test_tracing_refuses_a_langfuse_that_isnt_on_this_machine(monkeypatch: pytest.MonkeyPatch):
+    for key in ("LANGFUSE_BASE_URL", "LANGFUSE_HOST", "INCIMESH_LANGFUSE_ALLOW_REMOTE"):
+        monkeypatch.delenv(key, raising=False)
+    monkeypatch.setenv("LANGFUSE_PUBLIC_KEY", "pk-lf-test")
+
+    with pytest.raises(RemoteLangfuseError, match="cloud.langfuse.com"):
+        tracers(Config(tracing="langfuse"))
 
 
 def test_build_rejects_sources_the_profile_has_no_adapter_for(tmp_path: Path):

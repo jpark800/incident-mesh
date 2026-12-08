@@ -42,7 +42,7 @@ Used by both reference implementations.
 | Secrets | `.env` file, kept out of git; `.env.example` lists the keys | SSM Parameter Store for Slack's secrets and the intake webhook's token; AgentCore Identity for the OpenRouter key, which the agent and the Lambdas each read with their own workload identity (#120, #123) |
 | Auth | Off (single local user) | Cognito through a generic OIDC check, signing in through managed login with one-time email codes, and Google once its OAuth client is in `.env` (#27, #119, #142) |
 | Dashboard hosting | Served by FastAPI | S3 + CloudFront, which also sends `/api/*` to the API on API Gateway + Lambda (#142) |
-| Tracing | Off by default; Langfuse optional | Langfuse Cloud; AgentCore Observability (traces to CloudWatch) |
+| Tracing | Off by default; the self-hosted Langfuse when on (#155) | Off; AgentCore Observability (traces to CloudWatch) |
 | Second guardrail layer | — | AgentCore Policy at the Gateway, in `ENFORCE` mode, with Cedar rules on callers, services and parameter limits (#16, #139) |
 
 ## Dashboard
@@ -97,7 +97,7 @@ Used by both reference implementations.
 | TypeScript unit tests | vitest with Testing Library, 80% coverage |
 | Phase walkthroughs | Jupyter notebooks in `docs/notebooks/`, run on the project's `.venv` kernel (`ipykernel` is a dev dependency). ruff lints and formats them; `npm run check` doesn't run them. The phase 2 notebook lays out the investigation graph with grandalf, a dev dependency (#130) |
 | End-to-end tests | Playwright, against the built dashboard with a backend per test (#112); agents also check pages with the Playwright MCP server, configured in `.mcp.json` |
-| Traces, eval datasets, experiments, model comparison | Langfuse, through its Python SDK and LangChain callback handler (#32, #98) |
+| Traces, eval datasets, experiments, model comparison | Langfuse 4.94.0, self-hosted with Docker Compose on Colima (checked 2026-12-07), through its Python SDK and LangChain callback handler (#32, #98, #155) |
 | Explanation judge | jev-1.13 (`typesafe/jev-1.13-20260917`) through OpenRouter's Decisions API; scores recorded in Langfuse; validated against the hand labels per question (#61, #101) |
 | Models compared | GPT-6 Luna (`openai/gpt-6-luna-20260922`, served by OpenAI), DeepSeek V4.1 Flash (`deepseek/deepseek-v4.1-flash-20260910`, served by Fireworks) and Claude Haiku 5.5 (`anthropic/claude-haiku-5.5-20261007`, served by Anthropic), all through OpenRouter at reasoning effort `low` (#59, #95, #96) |
 
@@ -113,6 +113,7 @@ Nothing at the moment.
 | Aurora with pgvector | S3 Vectors | #21 |
 | AgentCore Memory | Retrieval under our own control | #14 |
 | promptfoo | Langfuse, plus pytest | #32 |
+| Langfuse Cloud | The self-hosted Langfuse | #155 |
 | Clerk | Cognito; Clerk remains a configuration swap | #27 |
 | ECS for the demo service | Lambda | #41 |
 | Container image in ECR for the agent | A zip, through AgentCore Runtime's direct code deployment | #116 |

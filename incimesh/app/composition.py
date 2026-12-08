@@ -71,6 +71,7 @@ from incimesh.app.config import (
     SourcesFile,
     load_sources,
 )
+from incimesh.app.langfuse_address import require_local_langfuse
 from incimesh.app.worker import Runner
 from incimesh.core.approvals import use_action_approval, use_silence_approval
 from incimesh.core.investigation import Investigator
@@ -714,6 +715,7 @@ def constant(chat: BaseChatModel) -> Callable[[Incident], BaseChatModel]:
 
 def tracers(config: Config) -> list[BaseCallbackHandler]:
     if config.tracing == "langfuse":
+        require_local_langfuse()  # traces stay on this machine (#155)
         return [CallbackHandler()]
     return []
 

@@ -23,7 +23,7 @@ DEPENDENTS_demo-env :=
 
 # Not the up-, down- and init- pattern targets: make skips pattern rules for phony targets.
 .PHONY: up down pause nuke package deploy-agent seed-memory check-aws check-paused contract-aws \
-	bootstrap
+	bootstrap langfuse-env langfuse-up langfuse-down langfuse-nuke check-langfuse
 
 ifeq ($(STACK),)
 up: bootstrap $(addprefix up-,$(STACKS))
@@ -122,3 +122,29 @@ check-paused:
 
 contract-aws:
 	INCIMESH_CONTRACT_AWS=1 uv run pytest tests/contract --no-cov -q
+
+# Self-hosted Langfuse on this machine (#155), on Colima's Docker. Its settings come from .env,
+# where `langfuse-env` adds any that are missing. `langfuse-down` keeps the data;
+# `langfuse-nuke` deletes it.
+LANGFUSE = docker compose --env-file .env -f infra/langfuse/docker-compose.yml
+
+langfuse-env:
+	@./infra/langfuse/env.sh
+
+langfuse-up: langfuse-env
+	$(LANGFUSE) up -d --wait --wait-timeout 600
+	@echo "Langfuse is up at http://localhost:3100. Sign in as admin@example.com with the password" \
+		"in .env's LANGFUSE_LOCAL_USER_PASSWORD."
+
+langfuse-down:
+	$(LANGFUSE) down
+
+langfuse-nuke:
+	@printf 'This deletes every trace, dataset and experiment in the self-hosted Langfuse.\n'; \
+	printf 'Type nuke to go on: '; read answer; \
+	if [ "$$answer" != nuke ]; then echo "Nothing was deleted."; exit 1; fi
+	$(LANGFUSE) down --volumes
+
+# Scripted model only, so it calls no model (#155).
+check-langfuse:
+	uv run --env-file .env python infra/check_langfuse.py
