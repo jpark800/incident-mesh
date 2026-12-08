@@ -40,7 +40,7 @@ Needs Terraform 1.11 or later, the AWS CLI signed in to the profile in `.env`, a
 - Slack is optional. Create the AWS app from `config/aws/slack-app.yaml`, with the edge stack's `api_url` in its request URL, which stays the same when the other stacks are rebuilt (#152), add its bot token and signing secret to `.env` as `.env.example` describes, and run `make up`. Each person's Slack member ID goes in the roster.
 - `make pause` stops the demo between sessions, `make down` destroys everything but `bootstrap`, `edge` and `data`, and `make nuke` destroys everything. `edge` keeps the public link and the API's address.
 
-See "Infrastructure (Terraform)" in [ARCHITECTURE.md](ARCHITECTURE.md) for every target.
+See "Infrastructure (Terraform)" in [ARCHITECTURE.md](ARCHITECTURE.md) for every target. [notebooks/phase-5.ipynb](notebooks/phase-5.ipynb) runs the targets in order on your account, with Cognito's and Slack's setup and tests; it shuts the stacks down only with `TEAR_DOWN = True`.
 
 ## CI/CD (GitHub)
 
@@ -50,4 +50,4 @@ GitHub Actions runs the pipeline in [CICD.md](CICD.md). The repository is public
 
 **One-time settings,** in the repository's Settings on GitHub, after the first push of `main`:
 
-1. **Branch rule:** under Rules, Rulesets, add a branch ruleset for `main` and `hotfix/**`, active, with no bypass list. Turn on "Require a pull request before merging" (0 approvals: GitHub doesn't let you approve your own pull request), "Require status checks to pass" with the `Check` check, and "Block force pushes". Leave deletions allowed: GitHub never deletes the default branch, and a hotfix branch is deleted once merged. [notebooks/phase-5.ipynb](notebooks/phase-5.ipynb) runs the targets in order on your account, with Cognito's and Slack's setup and tests; it shuts the stacks down only with `TEAR_DOWN = True`.
+1. **Branch rule:** under Rules, Rulesets, add a branch ruleset for `main` and `hotfix/**`, active, with no bypass list. Turn on "Require a pull request before merging" (0 approvals: GitHub doesn't let you approve your own pull request), "Require status checks to pass" with the `Check` check, and "Block force pushes". Leave deletions allowed: GitHub never deletes the default branch, and a hotfix branch is deleted once merged.
