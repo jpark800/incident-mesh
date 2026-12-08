@@ -1,6 +1,6 @@
 # CI/CD
 
-How a change gets from a laptop to AWS: the environments, the pipeline, rollback, how staging stays up during a deploy, and what production would need. [PLAN_CICD_JIRA.md](PLAN_CICD_JIRA.md) holds phase P1's tasks and success criteria; this file holds the design they build. Decisions #155 to #163.
+How a change gets from a laptop to AWS: the environments, the pipeline, rollback, how staging stays up during a deploy, and what production would need. [PLAN_PRODUCTION.md](PLAN_PRODUCTION.md) holds phase P1's tasks and success criteria; this file holds the design they build. Decisions #155 to #163.
 
 ## Environments
 

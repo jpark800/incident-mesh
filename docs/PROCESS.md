@@ -12,7 +12,7 @@ The pre-commit hook runs the format, lint, type and unit test checks on every co
 
 ## Planning
 
-When asked to plan, as in "Please plan the pilot", write the plan to `docs/PLAN.md` and write no code. Productionization (CI/CD, and integrations such as Jira) is planned in `docs/PLAN_CICD_JIRA.md` the same way, with its phases named P1, P2 and so on.
+When asked to plan, as in "Please plan the pilot", write the plan to `docs/PLAN.md` and write no code. Productionization (CI/CD, integrations such as Jira, observability, security, data governance) is planned in `docs/PLAN_PRODUCTION.md` the same way, with its phases named P1, P2 and so on.
 
 - Split the work into phases, usually between 5 and 7, each building on the last.
 - Give each phase detailed success criteria that you can verify yourself: tests that pass, commands and their output, API calls and their responses, and pages you check in the browser with the Playwright MCP server. Write each one as a checkbox.

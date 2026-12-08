@@ -200,7 +200,7 @@ Traces, eval datasets and experiments stop depending on Langfuse Cloud and stay 
 - [ ] After `make langfuse-down` and `make langfuse-up`, the earlier trace is still there; after `make langfuse-nuke`, it's gone and a fresh instance initializes itself.
 - [ ] The phase 7 notebook runs from top to bottom.
 
-Productionization, CI/CD and then the Jira integration, is planned separately in [PLAN_CICD_JIRA.md](PLAN_CICD_JIRA.md).
+Productionization (CI/CD, Jira, observability, security, data governance) is planned separately in [PLAN_PRODUCTION.md](PLAN_PRODUCTION.md).
 
 ## Demo moments
 
@@ -230,4 +230,4 @@ Productionization, CI/CD and then the Jira integration, is planned separately in
 
 ## Open decisions
 
-- None at the moment. Productionization's are in [PLAN_CICD_JIRA.md](PLAN_CICD_JIRA.md).
+- None at the moment. Productionization's are in [PLAN_PRODUCTION.md](PLAN_PRODUCTION.md).
