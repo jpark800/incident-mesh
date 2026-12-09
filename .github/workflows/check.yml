@@ -96,7 +96,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - name: Both jobs passed
+      - name: The other jobs passed
         env:
           TESTS: ${{ needs.test.result }}
           BUILD: ${{ needs.build.result }}

@@ -67,7 +67,7 @@ Updated 2026-12-08.
       - **Plan guard (#174):** a destroy plan for `edge`, made and not applied, was refused: the check named the API, the distribution and the bucket, and exited 2.
       - **Build store (#160):** `make store-build` put the zips and the dashboard build in the artifacts bucket under the commit.
       - **Compatibility (#170, #175):** both stores read stored records that carry fields they don't know. `make compat` passes with nothing to check until the first release.
-      - **Found by running it:** applying a saved plan needs the stack's ephemeral variables, the Slack secrets, again, so `make up` passes them to apply as well.
+      - **Found by running it:** applying a saved plan needs the stack's ephemeral variables, the Slack secrets, again, so `make up` passes them to apply as well. On GitHub, the launch quota's concurrency test failed against moto, as it did locally 4 times in 25: moto applies a transaction's writes without a lock. Its moto fixture now runs transactions one at a time, as DynamoDB isolates them; it then passed 25 times in 25.
 - **Next:**
   - **For P1b:** the one-time GitHub settings in docs/README.md (the `staging` and `staging-destructive` environments, then `make github-secrets`), then the merge, whose push runs the first Deploy. Its remaining criteria are checked on that run. Then P1c to P1e.
   - **For phase 6:** a sender address on a domain we own, so SES signs the codes for that domain and they reach the inbox. The API Lambda's first request after a while idle takes about 7 s (6.3 s of it starting up; checked 2026-12-03), which the dashboard should allow for.
