@@ -84,7 +84,7 @@ Rolling forward is the default; a hotfix branch is for when `main` can't be rele
 - **Automatic:** a failed deploy, or failed health, dashboard or contract checks after it, redeploys the last commit that passed on staging and checks it again. A failed `check-aws` alone marks the run failed without rolling back: it runs a real model, and one failure can be chance.
 - **By hand:** the Rollback workflow, or `make rollback REF=<tag or commit>` from the Mac when GitHub is unavailable. Either uses that commit's Terraform code with its stored build.
 - **Code, not data:** events, incidents and settings written since stay. Plans that would delete data stop for approval before they apply (see below).
-- **Keeping a rollback:** the next push to `main` deploys `main` again, so revert the change on `main` through a pull request.
+- **Keeping a rollback:** the next push to `main` deploys `main` again, so revert the change on `main` through a pull request. Pull requests merge with a merge commit (#168), so the revert undoes that commit: the Revert button on the merged pull request, or `git revert -m 1 <merge commit>`.
 
 ## Staying up during a deploy (staging)
 
