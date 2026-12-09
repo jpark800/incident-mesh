@@ -52,7 +52,7 @@ class StoredMemory:
         self.documents: dict[str, MemoryDocument] = {}
         with database.transaction() as db:
             rows = db.execute("SELECT data FROM documents").fetchall()
-        self.load(MemoryDocument.model_validate_json(data) for (data,) in rows)
+        self.load(MemoryDocument.model_validate_json(data, extra="ignore") for (data,) in rows)
 
     def load(self, documents: Iterable[MemoryDocument]) -> None:
         """Add documents for this process only, such as the seed memory read from its files."""

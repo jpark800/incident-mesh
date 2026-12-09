@@ -470,8 +470,8 @@ The AWS reference is defined in Terraform, split into separate stacks so parts c
 
 | Stack | Contents | Safe to destroy? |
 | :--- | :--- | :--- |
-| `bootstrap` | S3 bucket for Terraform state, using S3's native state locking; the AWS Budgets alarm (#118) | Last, and only for a full teardown |
-| `edge` | The HTTP API with its stage and its access log, a line per request. The dashboard's bucket and build, and the CloudFront distribution, which also sends `/api/*` to the API (#142). It reads no other stack (#152) | Only for a full teardown: `make down` keeps it, so the API's and the dashboard's addresses don't change |
+| `bootstrap` | S3 bucket for Terraform state, using S3's native state locking; the AWS Budgets alarm (#118); the artifacts bucket, with each deploy's build and the deploy workflows' logs for 90 days (#160, #169); GitHub's OIDC provider and the deploy role that the repository's `staging` environment assumes (#172). Applied from the Mac only | Last, and only for a full teardown |
+| `edge` | The HTTP API with its stage and its access log, a line per request. The dashboard's bucket, which `make dashboard` fills (#171), and the CloudFront distribution, which also sends `/api/*` to the API (#142). It reads no other stack (#152) | Only for a full teardown: `make down` keeps it, so the API's and the dashboard's addresses don't change |
 | `data` | DynamoDB tables (the main table with a stream, the simulated sources' table, the checkpoints), the S3 bucket, the S3 Vectors index, the Cognito user pool with its SES sender, its managed login domain and, once set up, the Google identity provider (#142), SSM parameters, and the `incimesh-ops` topic with the operator's email subscription (#145) | Loses incidents, memory and users unless `retain_data = true` |
 | `agent` | AgentCore Runtime with the bucket for its zip and the Lambdas' zip, the OpenRouter key in AgentCore Identity (#120) and the Lambdas' workload identity (#123), the runtime's log group, which AgentCore makes and the stack adopts (#148), the jobs queue, the schedule group and its role, the jobs' and timers' dead-letter queues (#145), the IAM policy every process shares (#125), the CloudWatch alarms' SNS topic (#136), and AgentCore Gateway with a target per source namespace and the tools Lambda (#138), and AgentCore Policy's engine and Cedar policies (#139) | Yes; redeploy rebuilds it |
 | `web` | The API's route on `edge`'s HTTP API, the API, jobs, action adapter and alarms Lambdas, and outbox delivery: the EventBridge Pipe, the bus, one rule per source and the actions' dead-letter queue (#125), and the alarm notifications' dead-letter queue (#145). The dashboard's Cognito app client and its `config.json`, in `edge`'s bucket (#142, #152) | Yes |
@@ -481,14 +481,21 @@ Stacks read each other's outputs through `terraform_remote_state`. `bootstrap` k
 
 | Command | What it does |
 | :--- | :--- |
-| `make up` | Applies all stacks in dependency order |
+| `make up` | Applies `bootstrap`, then `make deploy` |
 | `make up STACK=<name>` | Applies one stack |
+| `make deploy` | Applies the five other stacks in dependency order, then `make dashboard`: what the Deploy workflow runs. Each stack applies the plan it showed; `edge` and `data` stop on a plan that deletes or replaces data or an address, unless `ALLOW_DESTRUCTIVE=1` (#174) |
+| `make plan-check` | Plans `edge` and `data` and checks the plans, applying nothing (#174) |
+| `make dashboard` | Uploads the dashboard's build: new files under `assets/` first, `index.html` last, a manifest of the build's assets under `_deploys/`, and CloudFront's copies of the files outside `assets/` and of `config.json` invalidated. An asset stays until a day after the last build that used it was replaced, so a page open during a deploy still loads its scripts (#171) |
+| `make check-staging` | After a deploy: the API, directly and through the public link, reports this commit, and the dashboard, its scripts and `config.json` load (#157) |
+| `make store-build`, `make fetch-build` | This commit's build to or from the artifacts bucket, under `builds/<commit>.tar.gz` (#160) |
+| `make ci-logs RUN=<id>` | A workflow run's step logs from the artifacts bucket (#169) |
+| `make github-secrets` | The deploy's settings from `.env` into the GitHub repository's `staging` environment (#172) |
 | `make down STACK=<name>` | Destroys one stack, refusing if a dependent stack still exists |
 | `make pause` | Deletes the traffic generator's schedule and destroys `demo-env`, which turns off the scenario launcher; data and the dashboard stay up (#143) |
 | `make check-paused` | Lists what of the project's could still bill by the hour, and fails if anything does (#143) |
 | `make down` | Destroys everything except `bootstrap`, `edge` and `data` |
 | `make nuke` | Destroys everything, including data, state and the budget alarm, after the account's ID is typed |
-| `make package` | Builds the Lambda, agent and demo service zips for arm64 Linux into `dist/` (#129, #134), the Gateway's tool definitions (#138) and the dashboard, which `make up` uploads with the `edge` stack (#142, #152) |
+| `make package` | Builds the Lambda, agent and demo service zips for arm64 Linux into `dist/` (#129, #134), the Gateway's tool definitions (#138) and the dashboard, which `make dashboard` uploads (#142, #171) |
 | `make deploy-agent` | Builds the zips and applies the `agent` stack, which uploads the agent's zip and updates the runtime (#116) |
 | `make seed-memory` | Adds the seed memory to S3 Vectors, from this machine. Documents keep their IDs, so running it again replaces them |
 | `make check-aws` | The deploy check: one scenario end to end through the HTTP API (#128). It calls the deployed model |
@@ -498,6 +505,10 @@ Stacks read each other's outputs through `terraform_remote_state`. `bootstrap` k
 | `make local` | Builds the dashboard and serves it with the API at http://localhost:8000, as the end-to-end tests do, with the settings in `.env` |
 
 The stacks share one copy of each Terraform provider, in `infra/terraform/.plugin-cache/`; each stack's `.terraform` folder links to it, instead of holding about 730 MB of its own for the AWS provider. Terraform takes a package from the cache only when the stack's lock file has its checksum, and never deletes an old version, so after a provider upgrade the old version's folder is deleted by hand. Two `terraform init` runs at once aren't safe with the cache, and make runs the stacks one at a time (checked 2026-12-08).
+
+**Deploying from GitHub (#157, #172, #173):** the Deploy workflow runs the same targets as the Mac. Its jobs sign in to AWS as the deploy role through GitHub's OIDC provider, with no stored key, and write `.env` from the `staging` environment's secrets. The role can use the services the stacks use, but can't change itself or GitHub's provider, delete or loosen the state and artifacts buckets, or make users, access keys or identity providers. `bootstrap` stays with the Mac, so a deploy can't widen its own access. The API reports the deployed commit, which `make up` passes to the `web` stack, with the release tag when the commit has one.
+
+**Reading across versions (#170, #175):** stored records (incidents, events, the outbox, approvals, settings and memory documents) are read with unknown fields ignored, so code one deploy older reads what newer code wrote; everything else stays strict. `make compat` checks both directions against the last release.
 
 For a clean full teardown, buckets set `force_destroy`, and DynamoDB deletion protection is off unless `retain_data = true`. Each stack owns its log groups. A function's role may write to its own group but not make one, so a group deleted with its stack stays deleted (#148, #149).
 

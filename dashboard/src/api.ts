@@ -4,6 +4,10 @@ export interface Health {
   status: string;
   profile: string;
   sources: string[];
+  /** The deployed commit; null for a local run. */
+  commit: string | null;
+  /** The release tag on the deployed commit, once it has one. */
+  release: string | null;
 }
 
 /** One line of the health page (#146). */
@@ -20,6 +24,10 @@ export interface HealthCheck {
 export interface HealthReport {
   checked_at: string;
   checks: HealthCheck[];
+  /** The deployed commit; null for a local run. */
+  commit: string | null;
+  /** The release tag on the deployed commit, once it has one. */
+  release: string | null;
 }
 
 export type IncidentState =

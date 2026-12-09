@@ -1,6 +1,7 @@
 # Check (#157): the tests, Terraform's checks and the package build, on pull requests into `main`
 # and `hotfix/*` and on pushes to them. The branch rule requires the `Check` job, which passes only
-# when both of the others do. Actions are pinned to a commit, with their release in a comment
+# when the others do. After a push that passes, the Deploy workflow deploys the build to
+# staging (#173). Actions are pinned to a commit, with their release in a comment
 # (checked 2026-12-08). The evals never run here: they call real models.
 name: Check
 
@@ -58,11 +59,40 @@ jobs:
         run: make package
       - name: Terraform format and validate
         run: make tf-check
+      # What Deploy deploys after a push, so it deploys what was checked (#157).
+      - name: Keep the build for the deploy
+        if: github.event_name == 'push'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: build-${{ github.sha }}
+          path: |
+            dist/lambda.zip
+            dist/agent.zip
+            dist/demo.zip
+            dist/gateway.json
+            dashboard/dist
+          if-no-files-found: error
+          retention-days: 7
+
+  # The last release and this code each read and finish what the other wrote (#161, #175). It
+  # passes with nothing to check until the first release tag.
+  compat:
+    name: Compatibility
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      - run: uv sync --locked
+      - run: make compat
 
   check:
     name: Check
     if: always()
-    needs: [test, build]
+    needs: [test, build, compat]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -70,6 +100,21 @@ jobs:
         env:
           TESTS: ${{ needs.test.result }}
           BUILD: ${{ needs.build.result }}
+          COMPAT: ${{ needs.compat.result }}
         run: |
-          echo "Tests: $TESTS. Build and Terraform: $BUILD."
-          test "$TESTS" = success && test "$BUILD" = success
+          echo "Tests: $TESTS. Build and Terraform: $BUILD. Compatibility: $COMPAT."
+          test "$TESTS" = success && test "$BUILD" = success && test "$COMPAT" = success
+
+  # After a push that passed: deploy that build to staging (#157, #173). Queued with Pause and,
+  # later, Rollback on the `staging` group: one at a time, none cancelled.
+  deploy:
+    name: Deploy
+    if: github.event_name == 'push'
+    needs: check
+    uses: ./.github/workflows/deploy.yml
+    concurrency:
+      group: staging
+      queue: max
+    permissions:
+      contents: read
+      id-token: write

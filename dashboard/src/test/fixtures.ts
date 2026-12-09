@@ -13,6 +13,8 @@ export const health: Health = {
   status: "ok",
   profile: "local",
   sources: ["alertmanager", "legacy-monitor"],
+  commit: null,
+  release: null,
 };
 
 export const settings: Settings = {

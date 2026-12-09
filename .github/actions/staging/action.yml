@@ -1,0 +1,32 @@
+# What each job on staging needs after its checkout (#172): uv and the project's packages,
+# Terraform, and the deploy role's short-lived AWS credentials from GitHub's OIDC provider. The job
+# writes .env itself, since only a job can read its environment's secrets.
+name: Staging access
+description: Tools and AWS credentials for a job in the staging environment.
+inputs:
+  role-arn:
+    description: The deploy role from bootstrap.
+    required: true
+  region:
+    description: Staging's AWS region.
+    required: true
+runs:
+  using: composite
+  steps:
+    - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+    - id: terraform
+      shell: bash
+      run: echo "version=$(cat .terraform-version)" >> "$GITHUB_OUTPUT"
+    - uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1
+      with:
+        terraform_version: ${{ steps.terraform.outputs.version }}
+        terraform_wrapper: false
+    - shell: bash
+      run: uv sync --locked
+    # The account ID is masked in the log (checked 2026-12-08: it isn't by default).
+    - uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
+      with:
+        role-to-assume: ${{ inputs.role-arn }}
+        aws-region: ${{ inputs.region }}
+        mask-aws-account-id: true
+        role-duration-seconds: 7200

@@ -2,7 +2,7 @@
 
 Updated 2026-12-08.
 
-- **Stage:** phases 0 to 7 of [PLAN.md](PLAN.md) are done: the local reference implementation is complete, and the AWS demo environment runs in us-east-2 from a public link. Phase 7, the self-hosted Langfuse (#155), is done: traces and evals stay on this machine. Productionization is planned separately in [PLAN_PRODUCTION.md](PLAN_PRODUCTION.md): P1, CI/CD on GitHub Actions with local, staging and production environments, where the phase 6 environment becomes staging (#156 to #163; [CICD.md](CICD.md) holds its design); P2, the Jira integration, staged for planning after P1 (#164); and P3 to P5, observability, security and secrets, and data governance and safety, scoped with their tasks to plan after P1 and P2 (#165). For P1, the GitHub repository is public (#166), and agents push feature and `hotfix/*` branches and open pull requests while the user merges them (#167).
+- **Stage:** phases 0 to 7 of [PLAN.md](PLAN.md) are done: the local reference implementation is complete, and the AWS demo environment runs in us-east-2 from a public link. Phase 7, the self-hosted Langfuse (#155), is done: traces and evals stay on this machine. Productionization is planned separately in [PLAN_PRODUCTION.md](PLAN_PRODUCTION.md): P1, CI/CD on GitHub Actions with local, staging and production environments, where the phase 6 environment becomes staging (#156 to #163; [CICD.md](CICD.md) holds its design); P2, the Jira integration, staged for planning after P1 (#164); and P3 to P5, observability, security and secrets, and data governance and safety, scoped with their tasks to plan after P1 and P2 (#165). For P1, the GitHub repository is public (#166), and agents push feature and `hotfix/*` branches and open pull requests while the user merges them (#167). P1a, the Check workflow, is done; P1b, deploying to staging, is built and has run from the Mac, and its workflows run on GitHub once merged.
 - **Done:**
   - **Before phase 0:** the design docs and guidelines in `docs/`; the seed memory (12 runbooks and 13 past incidents) in `data/`; the judge's labeling set, labeled by a person, in `data/evals/judge-labels.yaml`.
   - **Phase 0:** the uv project, domain models, ports, contract suites, the scenario format with `bad-deploy-checkout`, the composition root, the dashboard scaffold and the checks. `npm run check` passes on a fresh clone, and the Playwright MCP server confirmed the dashboard loads and shows the backend as healthy. The GitHub Actions workflow hasn't run yet, since nothing is pushed.
@@ -58,7 +58,18 @@ Updated 2026-12-08.
     - **Traces stay local:** `incimesh/app/langfuse_address.py` refuses an address that isn't `localhost`, `127.0.0.1` or `::1`, including no address at all, which the SDK reads as Langfuse Cloud, unless `INCIMESH_LANGFUSE_ALLOW_REMOTE=1`. Tracing and `evals/compare.py`'s hosted mode check it first.
     - **`make check-langfuse`:** two scenarios with the scripted model as an experiment on an `incimesh-check` dataset, read back through Langfuse's API: each investigation with its incident ID, its scores, and the experiment run. `evals/compare.py` takes the dataset name for this; the evals keep `incimesh-scenarios`.
     - **Phase 7 notebook:** `docs/notebooks/phase-7.ipynb` starts Langfuse and lists what it publishes, shows the address check and its tests, traces `bad-deploy-checkout` from the CLI (two traces: up to the proposal, then after the approval), runs `make check-langfuse`, restarts Langfuse with the traces kept, and with `RESET = True` deletes its data and starts it fresh. Its outputs come from a run with `RESET = True`, so the instance it left is empty.
+  - **P1, CI/CD (2026-12-08):**
+    - **P1a, Check:** the Check workflow runs `npm run check`, the package build and `make tf-check` on pull requests into `main` and `hotfix/*` and on pushes to them, with its actions pinned to commits. It passed on its pull request and on the merge into `main`. A branch ruleset on `main` and `hotfix/**` requires a pull request, merging with a merge commit only (#168), and the `Check` check, and blocks force pushes.
+    - **P1b, deploying to staging:** built. The Deploy and Pause workflows haven't run on GitHub yet: they need the merge, and the repository's environments and secrets (docs/README.md, "One-time settings").
+      - **Bootstrap (#172):** applied from the Mac: the artifacts bucket, GitHub's OIDC provider and the deploy role. IAM's policy simulator showed the role may run the stacks' actions, and is denied changing itself, deleting or loosening the state and artifacts buckets, and making access keys.
+      - **The deploy's Make targets on staging:** `make deploy` updated the running stacks in place and brought back the paused `demo-env`. `edge` and `data` had no changes, so the public link, the API's address and the Cognito domain stayed. Then `make check-staging` passed (the API, directly and through the public link, reported the deployed commit, and the dashboard, its script and `config.json` loaded), as did `make seed-memory`, `make contract-aws` (90 passed, 3 skipped) and `make check-aws`. With the Playwright MCP server, the health page showed the commit. `make pause` then paused staging again, and `make check-paused` found nothing that bills by the hour.
+      - **Dashboard upload (#171):** the first upload kept the unchanged stylesheet, uploaded the new script, and left the previous build's script in the bucket. Through the public link, the old script still loaded, cached for a year, and `index.html` and `config.json` were uncached.
+      - **Plan guard (#174):** a destroy plan for `edge`, made and not applied, was refused: the check named the API, the distribution and the bucket, and exited 2.
+      - **Build store (#160):** `make store-build` put the zips and the dashboard build in the artifacts bucket under the commit.
+      - **Compatibility (#170, #175):** both stores read stored records that carry fields they don't know. `make compat` passes with nothing to check until the first release.
+      - **Found by running it:** applying a saved plan needs the stack's ephemeral variables, the Slack secrets, again, so `make up` passes them to apply as well.
 - **Next:**
+  - **For P1b:** the one-time GitHub settings in docs/README.md (the `staging` and `staging-destructive` environments, then `make github-secrets`), then the merge, whose push runs the first Deploy. Its remaining criteria are checked on that run. Then P1c to P1e.
   - **For phase 6:** a sender address on a domain we own, so SES signs the codes for that domain and they reach the inbox. The API Lambda's first request after a while idle takes about 7 s (6.3 s of it starting up; checked 2026-12-03), which the dashboard should allow for.
   - Phase 6's items are done. Signing in with Google makes a separate user in the pool, in no group but Cognito's own `…_Google`; making someone an admin is done in AWS (the CLI or the console), not the dashboard. The pool's `demo` group isn't used by any code: every signed-in person gets the same access. The memory search can rank incidents closed without an action above those fixed by one, which needs the evals, so a decision; they can run on the self-hosted Langfuse now. The demo is deployed again (2026-12-07), with the seed memory loaded; Part 10 of the notebook lists the steps to bring it back, pause it and take it down.
   - **Waiting on AWS:** the account's Bedrock quotas are still 0 for GPT-6 Luna and Titan Text Embeddings V2 in us-east-2 (checked 2026-12-03), so both run through OpenRouter (#120, #121). Moving each to Bedrock is a configuration change.
@@ -70,7 +81,7 @@ With `INCIMESH_AUTH=oidc`, as on AWS, a request carries an OIDC ID token as a be
 
 | Endpoint | What it does | Status |
 | :--- | :--- | :--- |
-| `GET /api/health` | Reports the backend's status, profile and enabled sources | Built (phase 0) |
+| `GET /api/health` | Reports the backend's status, profile and enabled sources, and on AWS the deployed commit and its release tag, if it has one (#157) | Built (phase 0); commit and release P1 |
 | `GET /api/health/details` | The health page's checks: the demo environment, intake, each source, the agent, Slack and the dead-letter queues, each ok, needing attention or with nothing yet, with the incidents it is about. Public | Built (phase 6, #146) |
 | `GET /api/incidents` | The 100 newest incidents | Built (phase 4) |
 | `GET /api/incidents/{id}` | The incident and its events, oldest first. 404 for an unknown incident. | Built (phase 4) |
@@ -119,6 +130,7 @@ Run with `uv run incimesh`. Every command reads and writes `.incimesh/`, or `INC
 | :--- | :--- | :--- |
 | `make clean` | Deletes build output, test reports and caches, all gitignored: `dist/`, `dashboard/dist/`, coverage, Playwright's results, the Python tools' caches and `__pycache__` folders, `.terraform-check/` and `.playwright-mcp/`. Keeps `.env`, `.incimesh/`, the installed packages and everything in `infra/terraform/`, the Terraform provider cache included | Built (P1) |
 | `make local` | Builds the dashboard and serves it with the API at http://localhost:8000, as the end-to-end tests do, with the settings in `.env`; settings given on the command line win | Built (P1) |
+| `make compat` | The last `v*` release, in a git worktree, starts an incident that waits for approval, and this code reads everything and finishes it; then the other way round. Passes with nothing to check before the first release (#175) | Built (P1) |
 
 ## Make targets (AWS)
 
@@ -126,7 +138,15 @@ They read the AWS profile, the region, the budget address and the OpenRouter key
 
 | Target | What it does | Status |
 | :--- | :--- | :--- |
-| `make up [STACK=name]` | Applies `bootstrap`, `edge`, `data`, `agent`, `web` and `demo-env` in order, or one stack. Builds the zips first if `dist/` lacks one. | Built (phase 5); `demo-env` phase 6 |
+| `make up [STACK=name]` | Applies `bootstrap`, then `make deploy`; or one stack. Builds the zips first if `dist/` lacks one. Each stack applies the plan it showed, and `edge` and `data` stop on a plan that deletes or replaces data or an address, unless `ALLOW_DESTRUCTIVE=1` (#174) | Built (phase 5); `demo-env` phase 6; plan check P1 |
+| `make bootstrap` | Applies `bootstrap` from this machine: the state bucket, the budget alarm, the artifacts bucket, and with `INCIMESH_GITHUB_REPOSITORY` set, GitHub's OIDC provider and the deploy role (#172) | Built (phase 5); artifacts and deploy role P1 |
+| `make deploy` | Applies `edge`, `data`, `agent`, `web` and `demo-env`, then `make dashboard`: what the Deploy workflow runs (#172) | Built (P1) |
+| `make plan-check` | Plans `edge` and `data` and checks each plan, applying nothing; exits 2 on a destructive plan, or with `DESTRUCTIVE_FILE` set lists its stack there (#174) | Built (P1) |
+| `make dashboard` | Uploads the dashboard's build: new assets first, `index.html` last, the replaced build's assets kept a day, and CloudFront's copies of the rest invalidated (#171) | Built (P1) |
+| `make check-staging` | Checks that the API, directly and through the public link, reports this commit, and that the dashboard, its scripts and `config.json` load (#157) | Built (P1) |
+| `make store-build`, `make fetch-build` | Puts this commit's zips and dashboard build in the artifacts bucket, or gets them back (#160) | Built (P1) |
+| `make ci-logs RUN=<id> [STEP=<attempt>/<step>]` | Lists a workflow run's step logs in the artifacts bucket, or prints one (#169). `make store-logs` copies them there from inside a workflow | Built (P1) |
+| `make github-secrets` | Copies the deploy's settings from `.env`, and the deploy role's ARN, into the GitHub repository's `staging` environment, printing no value (#172) | Built (P1) |
 | `make down STACK=name` | Destroys one stack, refusing while a stack that reads its outputs exists. Without `STACK`, destroys `demo-env`, `web` and `agent`. | Built (phase 5) |
 | `make package` | Builds `dist/lambda.zip`, `dist/agent.zip` and `dist/demo.zip` for arm64 Linux (#129, #134) | Built (phase 5) |
 | `make deploy-agent` | Builds the zips and applies `agent` | Built (phase 5) |
@@ -147,6 +167,16 @@ They read the Langfuse settings from `.env` (#155). See "Tracing and evals" in [
 | `make langfuse-down` | Stops it and keeps the data | Built (phase 7) |
 | `make langfuse-nuke` | Stops it and deletes its volumes, after typing `nuke` | Built (phase 7) |
 | `make check-langfuse` | Two scripted-model scenarios as a traced experiment, read back through Langfuse's API | Built (phase 7) |
+
+## GitHub workflows
+
+See [CICD.md](CICD.md).
+
+| Workflow | Runs on | Does | Status |
+| :--- | :--- | :--- | :--- |
+| Check | Pull requests into `main` and `hotfix/*`, pushes to them | `npm run check`, the package build, `make tf-check` and `make compat`; the branch rule requires its `Check` job | Built (P1) |
+| Deploy | Called by Check after a push that passed (#173) | The plan check, an approval in `staging-destructive` for a destructive plan, then `make deploy` with Check's build, `make seed-memory`, `make check-staging`, `make contract-aws` and `make check-aws`; logs go to the artifacts bucket (#169) | Built (P1); not yet run on GitHub |
+| Pause | By hand, and nightly at 02:00 Pacific | `make pause`, then `make check-paused` (#159) | Built (P1); not yet run on GitHub |
 
 ## MCP servers and tools
 
