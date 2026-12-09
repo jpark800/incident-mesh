@@ -117,7 +117,8 @@ Run with `uv run incimesh`. Every command reads and writes `.incimesh/`, or `INC
 
 | Target | What it does | Status |
 | :--- | :--- | :--- |
-| `make clean` | Deletes build output, test reports and caches, all gitignored: `dist/`, `dashboard/dist/`, coverage, Playwright's results, the Python tools' caches and `__pycache__` folders, `.terraform-check/` and `.playwright-mcp/`. Keeps `.env`, `.incimesh/`, the installed packages and everything in `infra/terraform/` | Built (P1) |
+| `make clean` | Deletes build output, test reports and caches, all gitignored: `dist/`, `dashboard/dist/`, coverage, Playwright's results, the Python tools' caches and `__pycache__` folders, `.terraform-check/` and `.playwright-mcp/`. Keeps `.env`, `.incimesh/`, the installed packages and everything in `infra/terraform/`, the Terraform provider cache included | Built (P1) |
+| `make local` | Builds the dashboard and serves it with the API at http://localhost:8000, as the end-to-end tests do, with the settings in `.env`; settings given on the command line win | Built (P1) |
 
 ## Make targets (AWS)
 

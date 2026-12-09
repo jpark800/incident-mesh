@@ -494,7 +494,10 @@ Stacks read each other's outputs through `terraform_remote_state`. `bootstrap` k
 | `make check-aws` | The deploy check: one scenario end to end through the HTTP API (#128). It calls the deployed model |
 | `make contract-aws` | Runs the contract suites against AWS. Each test creates its own resources, and the run deletes them |
 | `make tf-check` | Terraform's format and validate checks for every stack, with no backend and no AWS access, as the Check workflow runs them (#157). CI installs the version in `.terraform-version` |
-| `make clean` | Deletes build output, test reports and caches, all gitignored. Keeps `.env`, the local state, the installed packages and everything in `infra/terraform/`, where `bootstrap` keeps its state |
+| `make clean` | Deletes build output, test reports and caches, all gitignored. Keeps `.env`, the local state, the installed packages and everything in `infra/terraform/`, where `bootstrap` keeps its state and Terraform its provider cache |
+| `make local` | Builds the dashboard and serves it with the API at http://localhost:8000, as the end-to-end tests do, with the settings in `.env` |
+
+The stacks share one copy of each Terraform provider, in `infra/terraform/.plugin-cache/`; each stack's `.terraform` folder links to it, instead of holding about 730 MB of its own for the AWS provider. Terraform takes a package from the cache only when the stack's lock file has its checksum, and never deletes an old version, so after a provider upgrade the old version's folder is deleted by hand. Two `terraform init` runs at once aren't safe with the cache, and make runs the stacks one at a time (checked 2026-12-08).
 
 For a clean full teardown, buckets set `force_destroy`, and DynamoDB deletion protection is off unless `retain_data = true`. Each stack owns its log groups. A function's role may write to its own group but not make one, so a group deleted with its stack stays deleted (#148, #149).
 

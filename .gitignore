@@ -31,5 +31,6 @@ test-results/
 # Packaging and Terraform
 .terraform/
 .terraform-check/
+infra/terraform/.plugin-cache/
 *.tfstate
 *.tfstate.backup

@@ -15,6 +15,7 @@ cp .env.example .env
 ## Commands
 
 - `npm run dev` starts the backend and the dashboard, at http://localhost:5173. Slack is optional; `.env.example` lists what it needs.
+- `make local` builds the dashboard and serves it with the API at http://localhost:8000, the way the end-to-end tests run it, with the settings in `.env`. Settings given on the command line win: `INCIMESH_MODEL=scripted make local`.
 - `npm run check` runs every check: see [PROCESS.md](PROCESS.md).
 - `make clean` deletes build output, test reports and caches. It keeps `.env`, the local state in `.incimesh/` and the installed packages.
 - `uv run incimesh --help` lists the CLI commands. `uv run incimesh roster Ana` then `uv run incimesh run bad-deploy-checkout` runs a scenario from alerts to write-back with the scripted model. Local state is kept in `.incimesh/`; delete it to start over.

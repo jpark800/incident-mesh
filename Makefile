@@ -1,5 +1,6 @@
-# Deploy and tear down the AWS reference (docs/ARCHITECTURE.md, "Infrastructure"). The AWS profile,
-# region, email addresses and OpenRouter key come from .env.
+# Deploy and tear down the AWS reference (docs/ARCHITECTURE.md, "Infrastructure"), run the app and the
+# self-hosted Langfuse on this machine, and clean up. The AWS profile, region, email addresses and
+# OpenRouter key come from .env.
 
 env = $(shell grep '^$(1)=' .env 2>/dev/null | cut -d= -f2-)
 # For secrets: read in the recipe's shell, so make echoes the lookup, not the value.
@@ -12,6 +13,12 @@ export AWS_DEFAULT_REGION := $(REGION)
 STACKS := edge data agent web demo-env
 STACK ?=
 TERRAFORM = terraform -chdir=infra/terraform/$(1)
+# One copy of each Terraform provider for all the stacks: each stack's .terraform folder links to it
+# instead of holding its own copy, which is about 730 MB for the AWS provider. Terraform uses a
+# package from it only if the stack's lock file has its checksum, and never deletes an old version,
+# so after a provider upgrade, delete the old version's folder. Two `terraform init` runs at once
+# aren't safe with it; make runs the stacks one at a time (checked 2026-12-08).
+export TF_PLUGIN_CACHE_DIR := $(CURDIR)/infra/terraform/.plugin-cache
 ACCOUNT = $(shell aws sts get-caller-identity --query Account --output text)
 STATE_BUCKET = incimesh-tfstate-$(ACCOUNT)-$(REGION)
 # The stacks that read a stack's outputs, so it can't go while they exist.
@@ -23,7 +30,7 @@ DEPENDENTS_demo-env :=
 
 # Not the up-, down- and init- pattern targets: make skips pattern rules for phony targets.
 .PHONY: up down pause nuke package deploy-agent seed-memory check-aws check-paused contract-aws tf-check \
-	clean bootstrap langfuse-env langfuse-up langfuse-down langfuse-nuke check-langfuse
+	clean local bootstrap langfuse-env langfuse-up langfuse-down langfuse-nuke check-langfuse
 
 ifeq ($(STACK),)
 up: bootstrap $(addprefix up-,$(STACKS))
@@ -33,12 +40,16 @@ up: up-$(STACK)
 down: down-$(STACK)
 endif
 
-bootstrap:
+# Terraform doesn't make the cache's folder itself.
+$(TF_PLUGIN_CACHE_DIR):
+	mkdir -p $@
+
+bootstrap: | $(TF_PLUGIN_CACHE_DIR)
 	$(call TERRAFORM,bootstrap) init -input=false
 	TF_VAR_budget_email=$(call secret,INCIMESH_BUDGET_EMAIL) \
 		$(call TERRAFORM,bootstrap) apply -input=false -auto-approve -var region=$(REGION)
 
-init-%:
+init-%: | $(TF_PLUGIN_CACHE_DIR)
 	$(call TERRAFORM,$*) init -input=false -reconfigure \
 		-backend-config="bucket=$(STATE_BUCKET)" -backend-config="key=$*.tfstate" \
 		-backend-config="region=$(REGION)" -backend-config="use_lockfile=true"
@@ -88,7 +99,7 @@ pause: init-agent
 # Everything, data, the front door and Terraform state included, and the budget alarm with them,
 # after typing the account's ID. For a full teardown; `make down` keeps the data and edge stacks,
 # and the API's and the dashboard's addresses with edge (#152).
-nuke:
+nuke: | $(TF_PLUGIN_CACHE_DIR)
 	@printf 'This destroys every stack, the data, the Terraform state and the budget alarm.\n'; \
 	printf 'Type the AWS account ID to go on: '; read answer; \
 	if [ "$$answer" != "$(ACCOUNT)" ]; then echo "That isn't this account's ID. Nothing was destroyed."; exit 1; fi
@@ -107,12 +118,19 @@ deploy-agent: package up-agent
 # Build output, test reports and caches, all gitignored, which the next build, check or test run
 # makes again; `make up` builds the zips first when they're missing. Keeps .env, the local state in
 # .incimesh/, the installed packages and everything in infra/terraform/, where bootstrap keeps its
-# state.
+# state and Terraform its provider cache.
 clean:
 	rm -rf dist dashboard/dist dashboard/coverage coverage htmlcov playwright-report test-results \
 		.coverage .pytest_cache .ruff_cache .import_linter_cache .mypy_cache .terraform-check .playwright-mcp
 	find . \( -name .git -o -name .venv -o -name node_modules \) -prune -o \
 		-type d -name __pycache__ -prune -exec rm -rf {} +
+
+# The app on this machine, served the way the end-to-end tests serve it: the built dashboard and the
+# API on one server, at http://localhost:8000, with the settings in .env and the local state in
+# .incimesh/. Settings given on the command line win over .env's: `INCIMESH_MODEL=scripted make local`.
+local:
+	npm run build -w dashboard
+	uv run --env-file .env uvicorn --factory incimesh.app.main:app --port 8000
 
 # The AWS profile's settings, as the agent stack gives them, for commands run from here.
 AWS_ENV = eval "$$($(call TERRAFORM,agent) output -json environment \
@@ -129,18 +147,18 @@ check-aws: init-data init-web
 
 # Terraform's format and validate checks for every stack, with no backend and no AWS access, as the
 # Check workflow runs them (#157). Each stack initializes in .terraform-check/<stack>, so the stacks'
-# real backends here are left alone. CI installs the version in .terraform-version.
+# real backends here are left alone; the providers come from the shared cache. CI installs the
+# version in .terraform-version.
 TF_CHECK = $(CURDIR)/.terraform-check
 
-tf-check:
+tf-check: | $(TF_PLUGIN_CACHE_DIR)
 	@want=$$(cat .terraform-version); have=$$(terraform version -json | jq -r .terraform_version); \
 	if [ "$$want" != "$$have" ]; then \
 		echo "Warning: Terraform $$have here, but .terraform-version says $$want."; \
 	fi
 	terraform -chdir=infra/terraform fmt -check -recursive
-	@mkdir -p $(TF_CHECK)/plugins
 	@set -e; for stack in bootstrap $(STACKS); do \
-		export TF_DATA_DIR=$(TF_CHECK)/$$stack TF_PLUGIN_CACHE_DIR=$(TF_CHECK)/plugins; \
+		export TF_DATA_DIR=$(TF_CHECK)/$$stack; \
 		$(call TERRAFORM,$$stack) init -backend=false -input=false -no-color >/dev/null; \
 		printf '%s: ' $$stack; $(call TERRAFORM,$$stack) validate -no-color; \
 	done
