@@ -1,6 +1,9 @@
 # Secrets
 .env
 
+# Claude Code's settings for this machine only
+.claude/settings.local.json
+
 # Python
 __pycache__/
 .venv/
@@ -27,5 +30,7 @@ test-results/
 
 # Packaging and Terraform
 .terraform/
+.terraform-check/
+infra/terraform/.plugin-cache/
 *.tfstate
 *.tfstate.backup

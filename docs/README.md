@@ -15,7 +15,9 @@ cp .env.example .env
 ## Commands
 
 - `npm run dev` starts the backend and the dashboard, at http://localhost:5173. Slack is optional; `.env.example` lists what it needs.
+- `make local` builds the dashboard and serves it with the API at http://localhost:8000, the way the end-to-end tests run it, with the settings in `.env`. Settings given on the command line win: `INCIMESH_MODEL=scripted make local`.
 - `npm run check` runs every check: see [PROCESS.md](PROCESS.md).
+- `make clean` deletes build output, test reports and caches. It keeps `.env`, the local state in `.incimesh/` and the installed packages.
 - `uv run incimesh --help` lists the CLI commands. `uv run incimesh roster Ana` then `uv run incimesh run bad-deploy-checkout` runs a scenario from alerts to write-back with the scripted model. Local state is kept in `.incimesh/`; delete it to start over.
 - [notebooks/phase-2.ipynb](notebooks/phase-2.ipynb) walks through phase 2's tasks and success criteria. Open it with the `.venv` kernel, or run `uv run --with jupyter jupyter lab docs/notebooks/phase-2.ipynb`.
 
@@ -41,3 +43,13 @@ Needs Terraform 1.11 or later, the AWS CLI signed in to the profile in `.env`, a
 - `make pause` stops the demo between sessions, `make down` destroys everything but `bootstrap`, `edge` and `data`, and `make nuke` destroys everything. `edge` keeps the public link and the API's address.
 
 See "Infrastructure (Terraform)" in [ARCHITECTURE.md](ARCHITECTURE.md) for every target. [notebooks/phase-5.ipynb](notebooks/phase-5.ipynb) runs the targets in order on your account, with Cognito's and Slack's setup and tests; it shuts the stacks down only with `TEAR_DOWN = True`.
+
+## CI/CD (GitHub)
+
+GitHub Actions runs the pipeline in [CICD.md](CICD.md). The repository is public (#166). Agents push feature and `hotfix/*` branches and open pull requests; you merge them (#167).
+
+- **Check** runs on pull requests into `main` and `hotfix/*` and on pushes to them: `npm run check`, the package build, and `make tf-check`, which runs Terraform's format and validate checks for every stack with no AWS access. The branch rule requires its `Check` job.
+
+**One-time settings,** in the repository's Settings on GitHub, after the first push of `main`:
+
+1. **Branch rule:** under Rules, Rulesets, add a branch ruleset for `main` and `hotfix/**`, active, with no bypass list. Turn on "Require a pull request before merging" (0 approvals: GitHub doesn't let you approve your own pull request), "Require status checks to pass" with the `Check` check, and "Block force pushes". Leave deletions allowed: GitHub never deletes the default branch, and a hotfix branch is deleted once merged.

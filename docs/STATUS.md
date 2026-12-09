@@ -113,13 +113,20 @@ Run with `uv run incimesh`. Every command reads and writes `.incimesh/`, or `INC
 | `uv run evals/validate_judge.py` | Runs the judge on the hand-labeled explanations and writes each question's kappa to `data/evals/judge-validation.json` | Built (phase 3) |
 | `uv run --group embeddings evals/embedding_models.py MODEL ... [--relevance-model M]` | Compares embedding models and BM25 on the retrieval ground truth, and checks that unrelated searches find nothing | Built (phase 3) |
 
+## Make targets (this machine)
+
+| Target | What it does | Status |
+| :--- | :--- | :--- |
+| `make clean` | Deletes build output, test reports and caches, all gitignored: `dist/`, `dashboard/dist/`, coverage, Playwright's results, the Python tools' caches and `__pycache__` folders, `.terraform-check/` and `.playwright-mcp/`. Keeps `.env`, `.incimesh/`, the installed packages and everything in `infra/terraform/`, the Terraform provider cache included | Built (P1) |
+| `make local` | Builds the dashboard and serves it with the API at http://localhost:8000, as the end-to-end tests do, with the settings in `.env`; settings given on the command line win | Built (P1) |
+
 ## Make targets (AWS)
 
 They read the AWS profile, the region, the budget address and the OpenRouter key from `.env`. See "Infrastructure (Terraform)" in [ARCHITECTURE.md](ARCHITECTURE.md).
 
 | Target | What it does | Status |
 | :--- | :--- | :--- |
-| `make up [STACK=name]` | Applies `bootstrap`, `data`, `agent`, `web` and `demo-env` in order, or one stack. Builds the zips first if `dist/` lacks one. | Built (phase 5); `demo-env` phase 6 |
+| `make up [STACK=name]` | Applies `bootstrap`, `edge`, `data`, `agent`, `web` and `demo-env` in order, or one stack. Builds the zips first if `dist/` lacks one. | Built (phase 5); `demo-env` phase 6 |
 | `make down STACK=name` | Destroys one stack, refusing while a stack that reads its outputs exists. Without `STACK`, destroys `demo-env`, `web` and `agent`. | Built (phase 5) |
 | `make package` | Builds `dist/lambda.zip`, `dist/agent.zip` and `dist/demo.zip` for arm64 Linux (#129, #134) | Built (phase 5) |
 | `make deploy-agent` | Builds the zips and applies `agent` | Built (phase 5) |
@@ -127,6 +134,7 @@ They read the AWS profile, the region, the budget address and the OpenRouter key
 | `make check-aws` | The deploy check: one scenario end to end through the HTTP API, as a temporary user. It calls the deployed model (#128). | Built (phase 5) |
 | `make contract-aws` | The contract suites against AWS, each test with resources of its own, deleted at the end | Built (phase 5) |
 | `make pause`, `make nuke` | Destroy the demo environment; destroy everything, data and state included | Phase 6 |
+| `make tf-check` | Terraform's format and validate checks for every stack, with no backend and no AWS access, as the Check workflow runs them (#157) | Built (P1) |
 
 ## Make targets (self-hosted Langfuse)
 

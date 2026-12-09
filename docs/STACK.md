@@ -78,9 +78,9 @@ Used by both reference implementations.
 | AgentCore Policy | Terraform's AgentCore Policy resources, with Cedar policies (#117) |
 | AWS region | us-east-2 (#121) |
 | Lambda and agent packages | Zips in S3, built by `infra/package.sh`: dependencies for arm64 Linux by `uv pip install --python-platform aarch64-manylinux_2_28` (#116, #129). The agent's zip adds fastembed and the cross-encoder (#122) |
-| Local setup and development | `uv sync` and `npm install`; `npm run dev` starts the backend and the dashboard. macOS or Linux; Windows isn't supported for local dev (#69) |
-| Deploy and teardown | Make targets (`make up`, `make pause`, `make down`, `make nuke`, plus `make package`, `make deploy-agent`, `make seed-memory`, `make check-aws` and `make contract-aws`) |
-| CI | GitHub Actions runs `npm run check` on every push and pull request (#76) |
+| Local setup and development | `uv sync` and `npm install`; `npm run dev` starts the backend and the dashboard; `make local` serves the built dashboard with the API. macOS or Linux; Windows isn't supported for local dev (#69) |
+| Deploy and teardown | Make targets (`make up`, `make pause`, `make down`, `make nuke`, plus `make package`, `make deploy-agent`, `make seed-memory`, `make check-aws`, `make contract-aws` and `make tf-check`) |
+| CI | GitHub Actions: the Check workflow runs `npm run check`, the package build and `make tf-check` on pull requests into `main` and `hotfix/*` and on pushes to them (#76, #157) |
 | Editor (VS Code or Cursor) | Workspace settings in `.vscode/`: the Ruff extension formats on save and lints, and Pylance or Cursor's pyright checks types, all from `pyproject.toml`. Pylint, mypy and Black are off for this project (#79) |
 
 ## Testing and evals
