@@ -168,7 +168,25 @@ def test_health_endpoint(tmp_path: Path):
         "status": "ok",
         "profile": "local",
         "sources": ["alertmanager", "legacy-monitor"],
+        "commit": None,
+        "release": None,
     }
+
+
+def test_health_reports_the_deployed_commit_and_release(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+):
+    monkeypatch.setenv("INCIMESH_SOURCES", str(LOCAL_SOURCES))
+    monkeypatch.setenv("INCIMESH_DATA", str(tmp_path))
+    monkeypatch.setenv("INCIMESH_COMMIT", "0123456789abcdef")
+    monkeypatch.setenv("INCIMESH_RELEASE", "v0.1.0")
+    client = TestClient(app())
+
+    health = client.get("/api/health").json()
+    details = client.get("/api/health/details").json()
+
+    assert (health["commit"], health["release"]) == ("0123456789abcdef", "v0.1.0")
+    assert (details["commit"], details["release"]) == ("0123456789abcdef", "v0.1.0")
 
 
 def test_app_factory_uses_the_environment(monkeypatch: pytest.MonkeyPatch, tmp_path: Path):

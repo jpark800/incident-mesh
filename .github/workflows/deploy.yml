@@ -1,0 +1,131 @@
+# Deploy (#157, #173): the Check workflow calls it after a push to `main` or a `hotfix/*` branch
+# passes, and it deploys the build Check made, so what deploys is what was checked. The calling job
+# queues on the `staging` group with Pause: one runs at a time, and none is cancelled.
+#
+# The repository is public, and so are its workflow logs. Each step's output goes to a log file
+# that the job copies to the artifacts bucket; the workflow's log shows only whether each step
+# passed. `make ci-logs RUN=<run ID>` reads the rest from a Mac (#169).
+name: Deploy
+
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  # The plans of the stacks that hold data or an address, applying nothing (#174).
+  plan:
+    name: Plan check
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment:
+      name: staging
+      deployment: false
+    outputs:
+      destructive: ${{ steps.check.outputs.destructive }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/staging
+        with:
+          role-arn: ${{ secrets.AWS_DEPLOY_ROLE_ARN }}
+          region: ${{ vars.AWS_REGION }}
+      - name: Write .env from the environment's secrets
+        env:
+          AWS_REGION: ${{ vars.AWS_REGION }}
+          OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+          INCIMESH_BUDGET_EMAIL: ${{ secrets.INCIMESH_BUDGET_EMAIL }}
+          INCIMESH_SENDER_EMAIL: ${{ secrets.INCIMESH_SENDER_EMAIL }}
+          INCIMESH_SLACK_CHANNEL: ${{ secrets.INCIMESH_SLACK_CHANNEL }}
+          SLACK_AWS_BOT_TOKEN: ${{ secrets.SLACK_AWS_BOT_TOKEN }}
+          SLACK_AWS_SIGNING_SECRET: ${{ secrets.SLACK_AWS_SIGNING_SECRET }}
+          GOOGLE_CLIENT_ID: ${{ secrets.GOOGLE_CLIENT_ID }}
+          GOOGLE_CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
+        run: infra/ci/write_env.sh
+      - id: check
+        name: Plan the data and edge stacks
+        run: |
+          found="$RUNNER_TEMP/destructive"
+          : > "$found"
+          infra/ci/quiet.sh plan-check make plan-check DESTRUCTIVE_FILE="$found"
+          stacks=$(paste -sd ' ' "$found")
+          echo "destructive=$stacks" >> "$GITHUB_OUTPUT"
+          if [ -n "$stacks" ]; then
+            echo "::warning title=Destructive plan::The $stacks plan deletes or replaces data or an address. The deploy waits for an approval in staging-destructive."
+          fi
+      - name: Keep the logs in the artifacts bucket
+        if: always()
+        run: make store-logs
+
+  # Only when a plan deletes or replaces data or an address: someone on the environment's
+  # reviewer list approves it before the deploy applies it (#161, #174).
+  approve:
+    name: Approve a destructive change
+    needs: plan
+    if: needs.plan.outputs.destructive != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    environment:
+      name: staging-destructive
+      deployment: false
+    steps:
+      - name: Approved
+        env:
+          STACKS: ${{ needs.plan.outputs.destructive }}
+        run: echo "Approved deleting or replacing resources in $STACKS."
+
+  deploy:
+    name: Deploy to staging
+    needs: [plan, approve]
+    if: >-
+      !cancelled() && needs.plan.result == 'success'
+      && (needs.approve.result == 'success' || needs.approve.result == 'skipped')
+    runs-on: ubuntu-latest
+    timeout-minutes: 110
+    environment: staging
+    steps:
+      # The whole history, for the release tag on this commit, if it has one.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: ./.github/actions/staging
+        with:
+          role-arn: ${{ secrets.AWS_DEPLOY_ROLE_ARN }}
+          region: ${{ vars.AWS_REGION }}
+      - name: Write .env from the environment's secrets
+        env:
+          AWS_REGION: ${{ vars.AWS_REGION }}
+          OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+          INCIMESH_BUDGET_EMAIL: ${{ secrets.INCIMESH_BUDGET_EMAIL }}
+          INCIMESH_SENDER_EMAIL: ${{ secrets.INCIMESH_SENDER_EMAIL }}
+          INCIMESH_SLACK_CHANNEL: ${{ secrets.INCIMESH_SLACK_CHANNEL }}
+          SLACK_AWS_BOT_TOKEN: ${{ secrets.SLACK_AWS_BOT_TOKEN }}
+          SLACK_AWS_SIGNING_SECRET: ${{ secrets.SLACK_AWS_SIGNING_SECRET }}
+          GOOGLE_CLIENT_ID: ${{ secrets.GOOGLE_CLIENT_ID }}
+          GOOGLE_CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
+        run: infra/ci/write_env.sh
+      - name: Get the build Check made
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: build-${{ github.sha }}
+      - name: Keep the build for rollbacks
+        run: infra/ci/quiet.sh store-build make store-build
+      - name: Deploy the stacks and the dashboard
+        env:
+          ALLOW_DESTRUCTIVE: ${{ needs.approve.result == 'success' && '1' || '' }}
+        run: infra/ci/quiet.sh deploy make deploy
+      - name: Seed memory
+        run: infra/ci/quiet.sh seed-memory make seed-memory
+      - name: Health and the dashboard
+        run: infra/ci/quiet.sh check-staging make check-staging
+      - name: Contract tests on AWS
+        run: infra/ci/quiet.sh contract-aws make contract-aws
+      - name: One scenario end to end
+        run: infra/ci/quiet.sh check-aws make check-aws
+      - name: Keep the logs in the artifacts bucket
+        if: always()
+        run: make store-logs

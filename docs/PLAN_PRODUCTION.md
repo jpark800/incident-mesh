@@ -19,33 +19,33 @@ Every change reaches AWS through one pipeline: local development and tests, a pu
 
 ### P1a: Check on pull requests (#157)
 
-- [ ] The Check workflow runs on pull requests to `main` and on pushes to `main`, no longer on every push to any branch.
-- [ ] It adds `terraform fmt -check` and `terraform validate` for every stack, without a backend or AWS credentials, also as `make tf-check`, with Terraform pinned to the version used locally.
-- [ ] It builds the packages (`make package` and the dashboard build), so a pull request that breaks the build fails.
-- [ ] Workflow actions are pinned to a commit, and each job's `permissions` allow only what it uses.
-- [ ] `docs/README.md` lists the repository settings the user makes once: a branch rule on `main` that requires a pull request and a green Check, the `staging`, `staging-destructive` and `production` environments, and the staging secrets.
+- [x] The Check workflow runs on pull requests to `main` and on pushes to `main`, no longer on every push to any branch.
+- [x] It adds `terraform fmt -check` and `terraform validate` for every stack, without a backend or AWS credentials, also as `make tf-check`, with Terraform pinned to the version used locally.
+- [x] It builds the packages (`make package` and the dashboard build), so a pull request that breaks the build fails.
+- [x] Workflow actions are pinned to a commit, and each job's `permissions` allow only what it uses.
+- [x] `docs/README.md` lists the repository settings the user makes once: a branch rule on `main` that requires a pull request and a green Check, the `staging`, `staging-destructive` and `production` environments, and the staging secrets.
 
 ### P1b: Deploy to staging on push to `main` (#157)
 
-- [ ] `bootstrap` adds GitHub's OIDC provider and a deploy role that only the repository's `staging` environment can assume. The repository's name comes from `.env` (`INCIMESH_GITHUB_REPOSITORY`), not from a committed file. No long-lived AWS keys go to GitHub.
+- [x] `bootstrap` adds GitHub's OIDC provider and a deploy role that only the repository's `staging` environment can assume. The repository's name comes from `.env` (`INCIMESH_GITHUB_REPOSITORY`), not from a committed file. No long-lived AWS keys go to GitHub.
 - [ ] The Deploy workflow runs on pushes to `main` after Check passes, one at a time (a later push waits; none is cancelled), in the `staging` environment:
   - [ ] Build once: the packages and the dashboard, kept as the run's artifact.
   - [ ] Write `.env` from the environment's secrets inside the job, so the Makefile reads it as it does locally. No secret is printed.
   - [ ] `make up` with the built packages. It brings back a paused (`demo-env` missing) or downed (`agent`, `web` and `demo-env` missing) environment, and deploys over a running one.
   - [ ] `make seed-memory`.
   - [ ] Test staging: the health endpoint reports the deployed commit, the dashboard loads from the public link, `make contract-aws` passes, and `make check-aws` runs one scenario end to end. `check-aws` calls the deployed model, a few cents per deploy (#157).
-- [ ] The API's health endpoint and the dashboard's health page show the deployed commit and, once one exists, the release tag it carries.
+- [x] The API's health endpoint and the dashboard's health page show the deployed commit and, once one exists, the release tag it carries.
 - [ ] A Pause workflow runs `make pause`, by hand and every night at 02:00 Pacific, so a forgotten staging doesn't bill overnight (#159). The next deploy brings it back.
-- [ ] Staging keeps its names, state keys, the public link, the API's address and the Cognito domain, so the Slack and Google settings don't change (#152, #153, #156).
-- [ ] Each deploy's build is kept in the `bootstrap` stack's artifacts bucket under its commit, for 90 days, so a rollback reuses it without rebuilding (#160).
+- [x] Staging keeps its names, state keys, the public link, the API's address and the Cognito domain, so the Slack and Google settings don't change (#152, #153, #156).
+- [x] Each deploy's build is kept in the `bootstrap` stack's artifacts bucket under its commit, for 90 days, so a rollback reuses it without rebuilding (#160).
 
 **Staying up during a deploy (#161; see CICD.md):** a deploy over a running staging updates it in place and never takes a stack down.
 
-- [ ] The Deploy workflow only runs `terraform apply`; no workflow path runs `make down` or destroys a stack, except Pause, which only removes `demo-env`.
+- [x] The Deploy workflow only runs `terraform apply`; no workflow path runs `make down` or destroys a stack, except Pause, which only removes `demo-env`.
 - [ ] Before applying, the workflow reads each stack's plan. If a change would delete or replace a resource that holds data or an address (the `data` and `edge` stacks' tables, buckets, user pool, Cognito domain, API and distribution), it stops and waits for an approval in the `staging-destructive` environment.
-- [ ] The dashboard's new files upload before `index.html`, and the previous build's hashed files stay for a day, so a page open during a deploy keeps loading its scripts. `index.html` and `config.json` are served with no caching, and the deploy invalidates them in CloudFront.
-- [ ] Changes are backward compatible across one deploy: a new version reads events, checkpoints and settings the previous one wrote, and the previous one ignores what it doesn't know. A contract test writes with the stored fixtures of the last release and reads with the current code. Removing a field takes two deploys (expand, then contract).
-- [ ] An investigation that is running when the agent is updated finishes: either the runtime lets the session complete, or the stuck-run sweeper resumes it from its checkpoint on the new version. Which one AgentCore Runtime does is checked and dated at implementation.
+- [x] The dashboard's new files upload before `index.html`, and the previous build's hashed files stay for a day, so a page open during a deploy keeps loading its scripts. `index.html` and `config.json` are served with no caching, and the deploy invalidates them in CloudFront.
+- [ ] Changes are backward compatible across one deploy: a new version reads events, checkpoints and settings the previous one wrote, and the previous one ignores what it doesn't know (#170). `make compat`, which Check runs, has the last release and the current code each finish an incident the other started (#175). Removing a field takes two deploys (expand, then contract).
+- [ ] An investigation that is running when the agent is updated finishes: AgentCore Runtime lets the session finish on the version it started on, and the stuck-run sweeper resumes any that stop from their checkpoint (#176, checked 2026-12-08).
 - [ ] Intake, paging and escalation keep working through a deploy: alerts queue in SQS and timers in EventBridge Scheduler, and Lambda swaps each function's code between requests.
 
 ### P1c: Rollback (#160; see CICD.md)
@@ -86,7 +86,7 @@ Every change reaches AWS through one pipeline: local development and tests, a pu
 - [ ] A change that would replace the `data` stack's events table stops the Deploy workflow at the approval, and nothing is applied.
 - [ ] A push whose build breaks the health check on staging rolls back automatically: the health endpoint then reports the previous commit, and its checks pass.
 - [ ] The Rollback workflow, given the previous release tag, redeploys it from the stored build without rebuilding, and the health endpoint reports that tag's commit. The next push to `main` deploys `main` again.
-- [ ] The backward-compatibility contract test fails on a change that removes a field the previous release writes.
+- [ ] `make compat` fails on a change that stops writing a field the previous release requires (#175).
 - [ ] Two pushes in a row deploy one after the other, the second after the first finishes.
 - [ ] The Pause workflow leaves nothing that bills by the hour, checked with `make check-paused`.
 - [ ] A hotfix from `v0.1.0`, with an unreleased feature already on `main`: the hotfix branch deploys to staging without the feature, Release creates `v0.1.1` with only the fix's pull request in its notes, and the pull request back to `main` is opened; once merged, staging runs `main` with the fix. Checked with `gh` and the health endpoint.
@@ -160,7 +160,7 @@ A go/no-go review before anything runs as production. To write once P1 to P5 hav
 
 | Risk | Mitigation |
 | :--- | :--- |
-| The staging deploy role can do what Terraform does, IAM included. | Only the repository's `staging` environment can assume it, and only after a push to `main` that passed Check. Narrowing it to the project's resource names is a later step. |
+| The staging deploy role can do what Terraform does, IAM included. | Only jobs in the repository's `staging` environment can assume it, which only `main` and `hotfix/*` may use, after a push that passed Check. It can't change itself, GitHub's provider or the bootstrap buckets, or make long-lived credentials (#172). Narrowing it to the project's resource names, and a permissions boundary on the roles it makes, are left to P4. |
 | A deploy fails halfway and leaves staging mixed. | Deploys run one at a time, Terraform state is locked, a failed deploy rolls back to the last good build (#160), and a rerun converges. |
 | A bad change deletes data that a rollback can't bring back. | Plans that delete or replace stateful resources stop for approval (#161); the tables and the user pool keep deletion protection. |
 

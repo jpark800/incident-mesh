@@ -35,7 +35,7 @@ Optional. Langfuse runs on this machine, in Docker (#155); nothing goes to Langf
 
 Needs Terraform 1.11 or later, the AWS CLI signed in to the profile in `.env`, and jq. The stacks are in us-east-2.
 
-- `make up` applies every stack, building the zips first if `dist/` has none; `make package` rebuilds them after a code change. The first run creates the Terraform state bucket and the budget alarm, and SES emails `INCIMESH_SENDER_EMAIL` a link to verify it; Cognito's user pool waits for that.
+- `make up` applies every stack and uploads the dashboard, building the zips first if `dist/` has none; `make package` rebuilds them after a code change. It shows each stack's plan before applying it, and stops if the `edge` or `data` plan would delete or replace data or an address; `ALLOW_DESTRUCTIVE=1 make up` goes on anyway (#174). The first run creates the Terraform state bucket and the budget alarm, and SES emails `INCIMESH_SENDER_EMAIL` a link to verify it; Cognito's user pool waits for that.
 - `make seed-memory` adds the seed memory to S3 Vectors. Run it once after the first `make up`.
 - Admins, who can change settings and the roster, are added in AWS, with the AWS CLI or the Cognito console. Part 10 of [notebooks/phase-6.ipynb](notebooks/phase-6.ipynb) has the commands and the console steps, and the steps to bring the demo up, pause it and take it down.
 - `make check-aws` runs one scenario end to end through the deployed API. It calls the deployed model.
@@ -48,8 +48,13 @@ See "Infrastructure (Terraform)" in [ARCHITECTURE.md](ARCHITECTURE.md) for every
 
 GitHub Actions runs the pipeline in [CICD.md](CICD.md). The repository is public (#166). Agents push feature and `hotfix/*` branches and open pull requests; you merge them (#167).
 
-- **Check** runs on pull requests into `main` and `hotfix/*` and on pushes to them: `npm run check`, the package build, and `make tf-check`, which runs Terraform's format and validate checks for every stack with no AWS access. The branch rule requires its `Check` job.
+- **Check** runs on pull requests into `main` and `hotfix/*` and on pushes to them: `npm run check`, the package build, `make tf-check`, which runs Terraform's format and validate checks for every stack with no AWS access, and `make compat`, which has the last release and this code each finish an incident the other started (#175). The branch rule requires its `Check` job.
+- **Deploy** runs after Check passes on a push to `main` or `hotfix/*`, and deploys Check's build to staging: `make deploy`, `make seed-memory`, then `make check-staging`, `make contract-aws` and `make check-aws` (#157). One deploy or pause runs at a time; later ones wait (#173). A plan that would delete or replace data or an address waits for your approval in `staging-destructive` (#174).
+- **Pause** runs `make pause` every night at 02:00 Pacific, and by hand from the Actions tab (#159).
+- **Logs:** the workflow logs are public, so Deploy and Pause show only whether each step passed. `make ci-logs RUN=<run ID>` lists a run's step logs in the artifacts bucket, and `make ci-logs RUN=<run ID> STEP=<attempt>/<step>` prints one (#169).
 
 **One-time settings,** in the repository's Settings on GitHub, after the first push of `main`:
 
-1. **Branch rule:** under Rules, Rulesets, add a branch ruleset for `main` and `hotfix/**`, active, with no bypass list. Turn on "Require a pull request before merging" (0 approvals: GitHub doesn't let you approve your own pull request), "Require status checks to pass" with the `Check` check, and "Block force pushes". Leave deletions allowed: GitHub never deletes the default branch, and a hotfix branch is deleted once merged.
+1. **Branch rule:** under Rules, Rulesets, add a branch ruleset for `main` and `hotfix/**`, active, with no bypass list. Turn on "Require a pull request before merging" (0 approvals: GitHub doesn't let you approve your own pull request; allowed merge methods: merge commit only, #168), "Require status checks to pass" with the `Check` check, and "Block force pushes". Leave deletions allowed: GitHub never deletes the default branch, and a hotfix branch is deleted once merged.
+2. **Environments:** under Environments, add `staging`, with deployment branches and tags limited to the selected branches `main` and `hotfix/**`. Add `staging-destructive` with the same branches and yourself as a required reviewer (#174).
+3. **AWS access and secrets,** on this machine: set `INCIMESH_GITHUB_REPOSITORY` in `.env` to the repository's `owner/name`, run `make bootstrap` to add the deploy role (#172), then `make github-secrets`. It copies the deploy's settings from `.env` into `staging`, with the role's ARN as `AWS_DEPLOY_ROLE_ARN` and the region as the `AWS_REGION` variable, and prints no value. If gh refuses, give its token the repository's Environments permission (read and write). Run it again after changing one of those settings in `.env`.

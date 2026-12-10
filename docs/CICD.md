@@ -22,11 +22,11 @@ How a change gets from a laptop to AWS: the environments, the pipeline, rollback
 
 | Workflow | Runs on | Does |
 | :--- | :--- | :--- |
-| Check | Pull requests to `main`, pushes to `main` | Tests, Terraform checks, the package build |
-| Deploy | Pushes to `main` and to `hotfix/*` branches, after Check | Build, `make up`, `make seed-memory`, staging tests, automatic rollback |
+| Check | Pull requests to `main` and `hotfix/*`, pushes to them | Tests, Terraform checks, the package build, the compatibility check with the last release (#175); after a push that passes, Deploy |
+| Deploy | Called by Check after a push to `main` or a `hotfix/*` branch passes (#173) | The plan check, `make deploy` with Check's build, `make seed-memory`, staging tests, automatic rollback |
 | Rollback | By hand, with a tag or commit | Redeploys that commit's stored build and checks it |
 | Release | By hand, with `patch`, `minor` or `major` | Tags the last good staging commit, publishes the release, runs the no-op production job. From a hotfix branch: `patch` only, and it opens the pull request that brings the fix back to `main` |
-| Pause | By hand, and nightly at 02:00 Pacific | `make pause` (#159) |
+| Pause | By hand, and nightly at 02:00 Pacific | `make pause` and `make check-paused` (#159). GitHub turns off a public repository's schedules after 60 days without activity (checked 2026-12-08) |
 
 **Not in any workflow:** the evals. They call real models, so they run locally and only when asked.
 
@@ -36,7 +36,9 @@ How a change gets from a laptop to AWS: the environments, the pipeline, rollback
 
 **AWS access:** GitHub's OIDC provider and a deploy role in `bootstrap` that only the repository's `staging` environment can assume. No long-lived AWS key is stored in GitHub. The deploy job writes `.env` from the environment's secrets, so the Makefile works the same way it does locally.
 
-**One deploy at a time:** deploys queue behind each other, none is cancelled, and Terraform's state lock guards each stack.
+**One deploy at a time:** deploys queue behind each other, none is cancelled, and Terraform's state lock guards each stack. Deploy and Pause share one concurrency group with `queue: max`, so a pause waits for a running deploy (#173).
+
+**Logs:** workflow logs are public, like the repository. Deploy and Pause write each step's output to the artifacts bucket and show only whether it passed; `make ci-logs RUN=<run ID>` reads them (#169).
 
 ## Versions and releases
 
@@ -84,7 +86,7 @@ Rolling forward is the default; a hotfix branch is for when `main` can't be rele
 - **Automatic:** a failed deploy, or failed health, dashboard or contract checks after it, redeploys the last commit that passed on staging and checks it again. A failed `check-aws` alone marks the run failed without rolling back: it runs a real model, and one failure can be chance.
 - **By hand:** the Rollback workflow, or `make rollback REF=<tag or commit>` from the Mac when GitHub is unavailable. Either uses that commit's Terraform code with its stored build.
 - **Code, not data:** events, incidents and settings written since stay. Plans that would delete data stop for approval before they apply (see below).
-- **Keeping a rollback:** the next push to `main` deploys `main` again, so revert the change on `main` through a pull request.
+- **Keeping a rollback:** the next push to `main` deploys `main` again, so revert the change on `main` through a pull request. Pull requests merge with a merge commit (#168), so the revert undoes that commit: the Revert button on the merged pull request, or `git revert -m 1 <merge commit>`.
 
 ## Staying up during a deploy (staging)
 
@@ -95,10 +97,10 @@ A deploy updates staging in place (#161).
 | Alerts | Wait in the jobs queue (SQS) if a function is mid-update |
 | Escalation and sweeper timers | Wait in EventBridge Scheduler and fire into the queue |
 | Lambda functions | Lambda switches each function to the new code between requests; requests already running finish on the old code |
-| Investigations | A run cut off by an agent update resumes from its checkpoint, or the runtime lets it finish; which one AgentCore Runtime does is checked at implementation |
-| Dashboard | New files upload before `index.html`; the previous build's files stay for a day; `index.html` and `config.json` aren't cached |
+| Investigations | AgentCore Runtime lets a running session finish on the version it started on; the stuck-run sweeper resumes any that stop from their checkpoint (#176) |
+| Dashboard | `make dashboard` uploads new files before `index.html`; the previous build's files stay for a day; `index.html` and `config.json` aren't cached, and CloudFront's copies are invalidated (#171) |
 | Data and addresses | A plan that deletes or replaces a table, bucket, user pool, Cognito domain, API or distribution stops for approval in the `staging-destructive` environment |
-| Old and new code side by side | Each change stays compatible with the previous deploy's data: add in one deploy, remove in a later one. A contract test reads the last release's fixtures with the current code |
+| Old and new code side by side | Each change stays compatible with the previous deploy's data: add in one deploy, remove in a later one. Stored records ignore fields they don't know (#170), and `make compat` has the last release and the current code each finish an incident the other started (#175) |
 
 **Not planned for staging:** blue/green and canary deploys. They would mean a second copy of staging, about doubling its cost, for an environment one person uses.
 

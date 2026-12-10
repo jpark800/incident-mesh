@@ -45,6 +45,10 @@ class Check(Model):
 class HealthReport(Model):
     checked_at: datetime
     checks: tuple[Check, ...]
+    commit: str | None = None
+    """The deployed commit; None for a local run (#157)."""
+    release: str | None = None
+    """The release tag on the deployed commit, once it has one (#158)."""
 
 
 def health_report(runtime: Runtime) -> HealthReport:
@@ -59,7 +63,9 @@ def health_report(runtime: Runtime) -> HealthReport:
         slack(runtime.slack is not None, incidents, logs, now),
         dead_letters(runtime.dead_letters),
     )
-    return HealthReport(checked_at=now, checks=checks)
+    return HealthReport(
+        checked_at=now, checks=checks, commit=runtime.config.commit, release=runtime.config.release
+    )
 
 
 def demo(paused: bool) -> Check:

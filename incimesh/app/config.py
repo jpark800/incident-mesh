@@ -171,6 +171,10 @@ class Config(Model):
     launches_per_day: int | None = None
     """How many scenarios everyone together can launch in a UTC day. None for no limit."""
     aws: AwsResources | None = None
+    commit: str | None = None
+    """The deployed commit, which the deploy sets (#157); None for a local run."""
+    release: str | None = None
+    """The release tag on the deployed commit, once it has one (#158)."""
 
     @classmethod
     def from_env(cls, env: Mapping[str, str]) -> Self:
@@ -201,5 +205,7 @@ class Config(Model):
             if "INCIMESH_STUCK_AFTER" in env
             else None,
             "aws": AwsResources.from_env(env) if env.get("INCIMESH_PROFILE") == "aws" else None,
+            "commit": env.get("INCIMESH_COMMIT") or None,
+            "release": env.get("INCIMESH_RELEASE") or None,
         }
         return cls.model_validate({k: v for k, v in values.items() if v is not None})

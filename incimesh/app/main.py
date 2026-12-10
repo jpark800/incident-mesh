@@ -52,6 +52,10 @@ class Health(Model):
     status: str
     profile: str
     sources: tuple[str, ...]
+    commit: str | None = None
+    """The deployed commit; None for a local run (#157)."""
+    release: str | None = None
+    """The release tag on the deployed commit, once it has one (#158)."""
 
 
 class DecisionRequest(Model):
@@ -244,6 +248,8 @@ def create_app(runtime: Runtime, tick_seconds: float = 1.0, background: bool = T
             status="ok",
             profile=config.profile,
             sources=tuple(source.id for source in runtime.sources),
+            commit=config.commit,
+            release=config.release,
         )
 
     @api.get("/api/health/details")

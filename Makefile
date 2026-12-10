@@ -5,7 +5,11 @@
 env = $(shell grep '^$(1)=' .env 2>/dev/null | cut -d= -f2-)
 # For secrets: read in the recipe's shell, so make echoes the lookup, not the value.
 secret = "$$(grep '^$(1)=' .env | cut -d= -f2-)"
-export AWS_PROFILE := $(call env,AWS_PROFILE)
+# Unset in CI, which signs in to AWS through GitHub's OIDC provider instead (#172).
+PROFILE := $(call env,AWS_PROFILE)
+ifneq ($(PROFILE),)
+export AWS_PROFILE := $(PROFILE)
+endif
 REGION := $(call env,AWS_REGION)
 export AWS_REGION := $(REGION)
 export AWS_DEFAULT_REGION := $(REGION)
@@ -21,6 +25,14 @@ TERRAFORM = terraform -chdir=infra/terraform/$(1)
 export TF_PLUGIN_CACHE_DIR := $(CURDIR)/infra/terraform/.plugin-cache
 ACCOUNT = $(shell aws sts get-caller-identity --query Account --output text)
 STATE_BUCKET = incimesh-tfstate-$(ACCOUNT)-$(REGION)
+# Each deploy's build, for 90 days, and the deploy workflows' logs (#160, #169).
+ARTIFACTS_BUCKET = incimesh-artifacts-$(ACCOUNT)-$(REGION)
+# The repository whose `staging` environment may deploy (#166, #172). Empty: no deploy role.
+REPOSITORY := $(call env,INCIMESH_GITHUB_REPOSITORY)
+# What the API's health endpoint reports (#157): the commit, marked if files differ from it, and
+# its release tag, if it has one.
+COMMIT := $(shell git rev-parse HEAD 2>/dev/null)$(shell git diff --quiet HEAD -- 2>/dev/null || echo -dirty)
+RELEASE := $(shell git describe --exact-match --tags --match 'v*' HEAD 2>/dev/null)
 # The stacks that read a stack's outputs, so it can't go while they exist.
 DEPENDENTS_edge := web demo-env
 DEPENDENTS_data := agent web demo-env
@@ -29,11 +41,12 @@ DEPENDENTS_web := demo-env
 DEPENDENTS_demo-env :=
 
 # Not the up-, down- and init- pattern targets: make skips pattern rules for phony targets.
-.PHONY: up down pause nuke package deploy-agent seed-memory check-aws check-paused contract-aws tf-check \
+.PHONY: up down deploy pause nuke package deploy-agent seed-memory check-aws check-paused contract-aws \
+	tf-check plan-check dashboard check-staging store-build fetch-build ci-logs store-logs compat github-secrets \
 	clean local bootstrap langfuse-env langfuse-up langfuse-down langfuse-nuke check-langfuse
 
 ifeq ($(STACK),)
-up: bootstrap $(addprefix up-,$(STACKS))
+up: bootstrap deploy
 down: down-demo-env down-web down-agent
 else
 up: up-$(STACK)
@@ -44,9 +57,20 @@ endif
 $(TF_PLUGIN_CACHE_DIR):
 	mkdir -p $@
 
+# Applied from this machine only; no workflow touches it (#172). The deploy role trusts GitHub's
+# subject for the repository's `staging` environment, which names the owner and the repository with
+# their IDs, as GitHub gives it (checked 2026-12-08).
 bootstrap: | $(TF_PLUGIN_CACHE_DIR)
 	$(call TERRAFORM,bootstrap) init -input=false
-	TF_VAR_budget_email=$(call secret,INCIMESH_BUDGET_EMAIL) \
+	@subject=""; \
+	if [ -n "$(REPOSITORY)" ]; then \
+		subject=$$(gh api "repos/$(REPOSITORY)/actions/oidc/customization/sub" \
+			--jq 'if .use_default then (.sub_claim_prefix // "repo:$(REPOSITORY)") else "" end') \
+			|| { echo "Couldn't read GitHub's OIDC subject for $(REPOSITORY). Is gh signed in?"; exit 1; }; \
+		test -n "$$subject" \
+			|| { echo "$(REPOSITORY) has a custom OIDC subject, which the deploy role can't trust."; exit 1; }; \
+	fi; \
+	TF_VAR_github_subject="$$subject" TF_VAR_budget_email=$(call secret,INCIMESH_BUDGET_EMAIL) \
 		$(call TERRAFORM,bootstrap) apply -input=false -auto-approve -var region=$(REGION)
 
 init-%: | $(TF_PLUGIN_CACHE_DIR)
@@ -65,13 +89,43 @@ VARS_data = TF_VAR_ops_email=$(call secret,INCIMESH_BUDGET_EMAIL) \
 	TF_VAR_google_client_secret=$(call secret,GOOGLE_CLIENT_SECRET)
 VARS_agent = TF_VAR_openrouter_api_key=$(call secret,OPENROUTER_API_KEY) TF_VAR_state_bucket=$(STATE_BUCKET) \
 	TF_VAR_slack_channel=$(call env,INCIMESH_SLACK_CHANNEL)
-VARS_web = TF_VAR_state_bucket=$(STATE_BUCKET)
+VARS_web = TF_VAR_state_bucket=$(STATE_BUCKET) TF_VAR_commit=$(COMMIT) TF_VAR_release=$(RELEASE)
 VARS_demo-env = TF_VAR_state_bucket=$(STATE_BUCKET)
+
+# The five stacks and the dashboard, without bootstrap: what the Deploy workflow runs (#172).
+deploy: $(addprefix up-,$(STACKS)) dashboard
+
+# Each stack applies the plan it showed. Apply gets the stack's variables again for the ephemeral
+# ones, such as the Slack secrets, which a saved plan doesn't keep. The stacks holding data or an
+# address are checked first (#161, #174): a plan that deletes or replaces a table, bucket, vector
+# store, user pool, Cognito domain, API or distribution stops here, unless ALLOW_DESTRUCTIVE=1.
+GUARDED := edge data
+PLAN = .terraform/deploy.tfplan
+PLAN_CHECK = $(call TERRAFORM,$(1)) show -json $(PLAN) | uv run python -m incimesh.deploy.plan_check $(1)
 
 up-%: init-%
 	@test "$*" = data || (test -f dist/lambda.zip && test -f dist/agent.zip && test -f dist/demo.zip \
 		&& test -f dist/gateway.json && test -f dashboard/dist/index.html) || $(MAKE) package
-	$(VARS_$*) $(call TERRAFORM,$*) apply -input=false -auto-approve -var region=$(REGION)
+	$(VARS_$*) $(call TERRAFORM,$*) plan -input=false -var region=$(REGION) -out=$(PLAN)
+	@if [ -n "$(filter $*,$(GUARDED))" ] && [ "$(ALLOW_DESTRUCTIVE)" != 1 ]; then $(call PLAN_CHECK,$*); fi
+	$(VARS_$*) $(call TERRAFORM,$*) apply -input=false $(PLAN)
+
+# The guarded stacks' plans, applying nothing: the Deploy workflow runs it to ask for an approval
+# before it deploys (#174). With DESTRUCTIVE_FILE set, a destructive plan adds its stack's name to
+# that file instead of failing.
+plan-check: $(addprefix plan-check-,$(GUARDED))
+
+plan-check-%: init-%
+	$(VARS_$*) $(call TERRAFORM,$*) plan -input=false -var region=$(REGION) -out=$(PLAN)
+	@$(call PLAN_CHECK,$*); status=$$?; \
+	if [ $$status = 2 ] && [ -n "$(DESTRUCTIVE_FILE)" ]; then echo $* >> "$(DESTRUCTIVE_FILE)"; \
+	elif [ $$status != 0 ]; then exit $$status; fi
+
+# The dashboard's build, after the stacks: new files first, index.html last, and the replaced
+# build's files kept for a day (#161, #171).
+dashboard: init-edge
+	uv run python -m incimesh.deploy.dashboard $$($(call TERRAFORM,edge) output -raw dashboard_bucket) \
+		$$($(call TERRAFORM,edge) output -raw dashboard_distribution_id) dashboard/dist
 
 down-%: init-%
 	@for dependent in $(DEPENDENTS_$*); do \
@@ -165,6 +219,44 @@ tf-check: | $(TF_PLUGIN_CACHE_DIR)
 
 check-paused:
 	uv run python infra/check_paused.py
+
+# After a deploy: the API reports this commit, directly and through the public link, and the
+# dashboard loads with its scripts (#157).
+check-staging: init-web
+	uv run python -m incimesh.deploy.check_staging $$($(call TERRAFORM,web) output -raw api_url) \
+		$$($(call TERRAFORM,web) output -raw dashboard_url) $(COMMIT)
+
+# Each deploy's build in the artifacts bucket under its commit, for 90 days, so a rollback reuses
+# it without building again (#160).
+BUILD_FILES = dist/lambda.zip dist/agent.zip dist/demo.zip dist/gateway.json dashboard/dist
+store-build:
+	tar -czf - $(BUILD_FILES) | aws s3 cp - s3://$(ARTIFACTS_BUCKET)/builds/$(COMMIT).tar.gz
+
+fetch-build:
+	aws s3 cp s3://$(ARTIFACTS_BUCKET)/builds/$(COMMIT).tar.gz - | tar -xzf -
+
+# A deploy run's logs, which the workflows keep in the artifacts bucket, since the repository's
+# workflow logs are public (#169). RUN is the run's ID; without STEP, it lists them.
+ci-logs:
+	@test -n "$(RUN)" || { echo "Usage: make ci-logs RUN=<run ID> [STEP=<attempt>/<step>]"; exit 2; }
+	@if [ -n "$(STEP)" ]; then aws s3 cp s3://$(ARTIFACTS_BUCKET)/logs/$(RUN)/$(STEP).log -; \
+	else aws s3 ls --recursive s3://$(ARTIFACTS_BUCKET)/logs/$(RUN)/; fi
+
+# In a workflow: copy its job's step logs, which infra/ci/quiet.sh wrote, to the artifacts bucket.
+store-logs:
+	@test -n "$(GITHUB_RUN_ID)" || { echo "store-logs runs in a GitHub workflow."; exit 2; }
+	@if [ -d "$(RUNNER_TEMP)/logs" ]; then aws s3 cp --recursive --only-show-errors "$(RUNNER_TEMP)/logs" \
+		s3://$(ARTIFACTS_BUCKET)/logs/$(GITHUB_RUN_ID)/$(GITHUB_RUN_ATTEMPT)/ && echo "Logs kept: make ci-logs RUN=$(GITHUB_RUN_ID)"; \
+	else echo "No logs to keep."; fi
+
+# The last release and this code each write what the other reads and finishes (#161, #175).
+compat:
+	./infra/compat.sh
+
+# The deploy's settings from .env into the repository's `staging` environment on GitHub, without
+# printing a value (#172).
+github-secrets:
+	./infra/github_secrets.sh
 
 contract-aws:
 	INCIMESH_CONTRACT_AWS=1 uv run pytest tests/contract --no-cov -q

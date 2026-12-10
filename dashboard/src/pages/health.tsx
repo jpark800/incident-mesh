@@ -39,13 +39,45 @@ export function HealthPage() {
             </CardContent>
           </Card>
           <p className="mt-3 text-sm text-muted-foreground">
-            Checked {dateTime(report.data.checked_at)}.
+            Checked {dateTime(report.data.checked_at)}.{" "}
+            <Deployed
+              commit={report.data.commit}
+              release={report.data.release}
+            />
           </p>
         </>
       ) : (
         <Loading error={report.error} />
       )}
     </div>
+  );
+}
+
+/**
+ * Which build is running: the deployed commit and its release tag, or a local run. A deploy from
+ * a Mac with uncommitted changes marks its commit `-dirty`, which stays visible.
+ */
+function Deployed({
+  commit,
+  release,
+}: {
+  commit: string | null;
+  release: string | null;
+}) {
+  if (commit === null) return <>Running locally.</>;
+  return (
+    <>
+      Running commit{" "}
+      <span className="font-mono" title={commit}>
+        {commit.slice(0, 7) + (commit.endsWith("-dirty") ? "-dirty" : "")}
+      </span>
+      {release !== null && (
+        <>
+          , release <span className="font-mono">{release}</span>
+        </>
+      )}
+      .
+    </>
   );
 }
 

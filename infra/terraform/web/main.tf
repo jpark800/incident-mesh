@@ -27,6 +27,18 @@ variable "state_bucket" {
   type = string
 }
 
+# The deployed commit and its release tag, which the API's health endpoint reports (#157). Make
+# passes them from git.
+variable "commit" {
+  type    = string
+  default = ""
+}
+
+variable "release" {
+  type    = string
+  default = ""
+}
+
 variable "sources_file" {
   description = "The AWS profile's sources: one outbox rule per source."
   type        = string
@@ -156,6 +168,9 @@ removed {
 }
 
 locals {
+  # Only the API reports them, so a deploy changes no other function's settings.
+  build = { for name, value in { INCIMESH_COMMIT = var.commit, INCIMESH_RELEASE = var.release } :
+  name => value if value != "" }
   lambdas = {
     api     = { handler = "incimesh.app.aws.api", timeout = 30, memory = 2048 }
     jobs    = { handler = "incimesh.app.aws.jobs", timeout = 900, memory = 1024 }
@@ -176,7 +191,7 @@ resource "aws_lambda_function" "all" {
   s3_bucket     = local.agent.code_bucket
   s3_key        = local.agent.lambda_key
   environment {
-    variables = local.environment
+    variables = each.key == "api" ? merge(local.environment, local.build) : local.environment
   }
   depends_on = [aws_iam_role_policy.lambdas_logs, aws_cloudwatch_log_group.lambdas]
 }

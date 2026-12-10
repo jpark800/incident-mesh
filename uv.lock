@@ -660,7 +660,7 @@ dev = [
     { name = "pytest" },
     { name = "pytest-cov" },
     { name = "ruff" },
-    { name = "types-boto3-lite", extra = ["bedrock-agentcore", "cloudwatch", "cognito-idp", "dynamodb", "lambda", "logs", "s3", "s3vectors", "scheduler", "sns", "sqs", "ssm"] },
+    { name = "types-boto3-lite", extra = ["bedrock-agentcore", "cloudfront", "cloudwatch", "cognito-idp", "dynamodb", "lambda", "logs", "s3", "s3vectors", "scheduler", "sns", "sqs", "ssm"] },
     { name = "types-pyyaml" },
 ]
 embeddings = [
@@ -698,12 +698,12 @@ dev = [
     { name = "httpx2", specifier = ">=2.17.0" },
     { name = "import-linter", specifier = ">=2.17" },
     { name = "ipykernel", specifier = ">=7.4.0" },
-    { name = "moto", extras = ["cloudwatch", "dynamodb", "lambda", "logs", "s3", "scheduler", "sns", "sqs", "ssm"], specifier = ">=5.2.6" },
+    { name = "moto", extras = ["cloudfront", "cloudwatch", "dynamodb", "lambda", "logs", "s3", "scheduler", "sns", "sqs", "ssm"], specifier = ">=5.2.6" },
     { name = "pyright", specifier = ">=1.1.414" },
     { name = "pytest", specifier = ">=9.2.0" },
     { name = "pytest-cov", specifier = ">=7.1.0" },
     { name = "ruff", specifier = ">=0.17.6" },
-    { name = "types-boto3-lite", extras = ["bedrock-agentcore", "cloudwatch", "cognito-idp", "dynamodb", "lambda", "logs", "s3", "s3vectors", "scheduler", "sns", "sqs", "ssm"], specifier = ">=1.44.18" },
+    { name = "types-boto3-lite", extras = ["bedrock-agentcore", "cloudfront", "cloudwatch", "cognito-idp", "dynamodb", "lambda", "logs", "s3", "s3vectors", "scheduler", "sns", "sqs", "ssm"], specifier = ">=1.44.18" },
     { name = "types-pyyaml", specifier = ">=6.0.12.20261122" },
 ]
 embeddings = [{ name = "fastembed", specifier = ">=0.9.1" }]
@@ -2174,6 +2174,15 @@ wheels = [
 ]
 
 [[package]]
+name = "types-boto3-cloudfront"
+version = "1.44.10"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/10/bf/17d33b03a8325dfdd552ba1f744cc292418d050eca823dee36f446e6d53c/types_boto3_cloudfront-1.44.10.tar.gz", hash = "sha256:f4eee96beffbacbd05a4c5001c497ae58ee1d2f018343a59da1825a24b43689d", size = 67151, upload-time = "2026-11-24T01:26:59.249Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/99/7d/04259983e203002a20af385835967c3f5a8ff10020f459a2031dc9bc1049/types_boto3_cloudfront-1.44.10-py3-none-any.whl", hash = "sha256:fed3f3974e2f2e65dd1fcb86dce9201b2a1f9e3e97e37cc2527caad7e98047d1", size = 75000, upload-time = "2026-11-24T01:26:57.526Z" },
+]
+
+[[package]]
 name = "types-boto3-cloudwatch"
 version = "1.44.13"
 source = { registry = "https://pypi.org/simple" }
@@ -2225,6 +2234,9 @@ wheels = [
 [package.optional-dependencies]
 bedrock-agentcore = [
     { name = "types-boto3-bedrock-agentcore" },
+]
+cloudfront = [
+    { name = "types-boto3-cloudfront" },
 ]
 cloudwatch = [
     { name = "types-boto3-cloudwatch" },

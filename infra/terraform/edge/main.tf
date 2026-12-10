@@ -59,12 +59,8 @@ resource "aws_cloudwatch_log_group" "api_access" {
 # The dashboard on S3 and CloudFront (#142). CloudFront serves the static build from a private
 # bucket, and passes /api/* to the HTTP API, so the dashboard and the API share one origin and
 # need no CORS. Paths without a file extension get index.html, for the dashboard's own routes.
-
-variable "dashboard_dir" {
-  description = "The dashboard's static build, from `npm run build -w dashboard`."
-  type        = string
-  default     = "../../../dashboard/dist"
-}
+# `make dashboard` uploads the build, not Terraform, so a deploy keeps the previous build's files
+# for a day (#171).
 
 resource "aws_s3_bucket" "dashboard" {
   bucket_prefix = "incimesh-dashboard-"
@@ -193,24 +189,14 @@ resource "aws_cloudfront_distribution" "dashboard" {
 
 locals {
   dashboard_url = "https://${aws_cloudfront_distribution.dashboard.domain_name}"
-  content_types = {
-    html  = "text/html; charset=utf-8", js = "text/javascript", css = "text/css",
-    json  = "application/json", svg = "image/svg+xml", png = "image/png", ico = "image/x-icon",
-    woff2 = "font/woff2", txt = "text/plain; charset=utf-8", map = "application/json",
-  }
-  dashboard_files = fileset(var.dashboard_dir, "**")
 }
 
-# The build's files. Names under assets/ carry a hash of their content, so they are cached for a
-# year; everything else is checked again on each visit.
-resource "aws_s3_object" "dashboard" {
-  for_each      = local.dashboard_files
-  bucket        = aws_s3_bucket.dashboard.id
-  key           = each.value
-  source        = "${var.dashboard_dir}/${each.value}"
-  etag          = filemd5("${var.dashboard_dir}/${each.value}")
-  content_type  = lookup(local.content_types, reverse(split(".", each.value))[0], "application/octet-stream")
-  cache_control = startswith(each.value, "assets/") ? "public, max-age=31536000, immutable" : "no-cache"
+# The build's files moved to `make dashboard` (#171). They stay in the bucket.
+removed {
+  from = aws_s3_object.dashboard
+  lifecycle {
+    destroy = false
+  }
 }
 
 
@@ -232,4 +218,8 @@ output "dashboard_url" {
 
 output "dashboard_bucket" {
   value = aws_s3_bucket.dashboard.id
+}
+
+output "dashboard_distribution_id" {
+  value = aws_cloudfront_distribution.dashboard.id
 }

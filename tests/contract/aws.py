@@ -13,6 +13,7 @@ import io
 import json
 import math
 import os
+import threading
 import time
 import uuid
 import zipfile
@@ -157,8 +158,25 @@ def dynamo_settings_store(_: Path) -> DynamoSettingsStore:
     return DynamoSettingsStore(dynamo_table())
 
 
+# moto checks a transaction's conditions and applies its writes without a lock, so two
+# transactions at once can both pass a condition that only one should: the concurrency test failed
+# about one run in six. DynamoDB isolates them, cancelling one of two that conflict, as
+# `make contract-aws` saw on 2026-12-04 (#143). Against moto, transactions run one at a time to
+# match; against AWS, the tests rely on DynamoDB's own isolation.
+MOTO_TRANSACTIONS = threading.Lock()
+
+
 def dynamo_launch_quota(_: Path) -> DynamoLaunchQuota:
-    return DynamoLaunchQuota(dynamo_table())
+    dynamodb = client("dynamodb")
+    if not REAL:
+        write = dynamodb.transact_write_items
+
+        def one_at_a_time(**request: Any) -> Any:
+            with MOTO_TRANSACTIONS:
+                return write(**request)
+
+        dynamodb.transact_write_items = one_at_a_time
+    return DynamoLaunchQuota(Table(dynamodb, new_table()))
 
 
 def s3_blob_store(_: Path) -> S3BlobStore:

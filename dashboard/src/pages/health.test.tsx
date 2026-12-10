@@ -32,6 +32,8 @@ const report: HealthReport = {
       incidents: [],
     },
   ],
+  commit: null,
+  release: null,
 };
 
 test("shows each check's status and detail, linking its incidents", async () => {
@@ -52,6 +54,40 @@ test("shows each check's status and detail, linking its incidents", async () => 
   );
   expect(screen.getByText("OK")).toBeInTheDocument();
   expect(screen.getByText("Nothing yet")).toBeInTheDocument();
+});
+
+test("says which build is running", async () => {
+  renderAt("/health", {
+    "/api/health/details": {
+      ...report,
+      commit: "0123456789abcdef0123456789abcdef01234567",
+      release: "v0.1.0",
+    },
+  });
+
+  expect(await screen.findByTitle(/^0123456789abcdef/)).toHaveTextContent(
+    "0123456",
+  );
+  expect(screen.getByText("v0.1.0")).toBeInTheDocument();
+});
+
+test("marks a build with uncommitted changes", async () => {
+  renderAt("/health", {
+    "/api/health/details": {
+      ...report,
+      commit: "0123456789abcdef0123456789abcdef01234567-dirty",
+    },
+  });
+
+  expect(await screen.findByTitle(/-dirty$/)).toHaveTextContent(
+    /^0123456-dirty$/,
+  );
+});
+
+test("says when it runs locally", async () => {
+  renderAt("/health", { "/api/health/details": report });
+
+  expect(await screen.findByText(/Running locally/)).toBeInTheDocument();
 });
 
 test("the backend badge leads to the health page", async () => {

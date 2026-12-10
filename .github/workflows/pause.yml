@@ -1,0 +1,47 @@
+# Pause (#159): `make pause` on staging, by hand and every night at 02:00 Pacific, so a forgotten
+# staging doesn't bill overnight. It removes only the demo-env stack; the next deploy brings it
+# back. It queues with Deploy on the `staging` group, so it never runs during one. GitHub turns
+# off a public repository's schedules after 60 days without activity (checked 2026-12-08).
+name: Pause
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "0 2 * * *"
+      timezone: America/Los_Angeles
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  pause:
+    name: Pause staging
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    concurrency:
+      group: staging
+      queue: max
+    environment:
+      name: staging
+      deployment: false
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/staging
+        with:
+          role-arn: ${{ secrets.AWS_DEPLOY_ROLE_ARN }}
+          region: ${{ vars.AWS_REGION }}
+      # Pausing needs only the region: it changes no stack that reads a secret.
+      - name: Write .env
+        env:
+          AWS_REGION: ${{ vars.AWS_REGION }}
+        run: printf 'AWS_REGION=%s\n' "$AWS_REGION" > .env
+      - name: Pause
+        run: infra/ci/quiet.sh pause make pause
+      - name: Check that nothing bills by the hour
+        run: infra/ci/quiet.sh check-paused make check-paused
+      - name: Keep the logs in the artifacts bucket
+        if: always()
+        run: make store-logs

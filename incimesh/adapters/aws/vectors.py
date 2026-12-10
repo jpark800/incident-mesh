@@ -95,7 +95,9 @@ class S3VectorsRetriever:
             returnDistance=True,
         )["vectors"]
         candidates = [
-            MemoryDocument.model_validate_json(str(hit.get("metadata", {})[DOCUMENT]))
+            MemoryDocument.model_validate_json(
+                str(hit.get("metadata", {})[DOCUMENT]), extra="ignore"
+            )
             for hit in found
         ]
         scores = [1 - hit.get("distance", 1.0) for hit in found]

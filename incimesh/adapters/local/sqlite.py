@@ -96,7 +96,7 @@ class SqliteEventStore:
             rows = db.execute(
                 "SELECT data FROM incidents ORDER BY opened_at DESC LIMIT ?", (limit,)
             ).fetchall()
-        return [Incident.model_validate_json(data) for (data,) in rows]
+        return [Incident.model_validate_json(data, extra="ignore") for (data,) in rows]
 
     def find_open_incident(self, service: str, since: datetime) -> Incident | None:
         placeholders = ", ".join("?" for _ in ACTIVE_STATES)
@@ -162,12 +162,12 @@ class SqliteEventStore:
             rows = db.execute(
                 "SELECT data FROM events WHERE incident_id = ? ORDER BY seq", (incident_id,)
             ).fetchall()
-        return [IncidentEvent.model_validate_json(data) for (data,) in rows]
+        return [IncidentEvent.model_validate_json(data, extra="ignore") for (data,) in rows]
 
     def pending_actions(self) -> list[AlertAction]:
         with self.db.transaction() as db:
             rows = db.execute("SELECT data FROM outbox WHERE delivered = 0 ORDER BY seq").fetchall()
-        return [AlertAction.model_validate_json(data) for (data,) in rows]
+        return [AlertAction.model_validate_json(data, extra="ignore") for (data,) in rows]
 
     def mark_delivered(self, action_id: str) -> None:
         with self.db.transaction() as db:
@@ -187,7 +187,9 @@ class SqliteEventStore:
             ).fetchone()
             if row is None:
                 return None
-            used = Approval.model_validate_json(row[0]).model_copy(update={"used_at": used_at})
+            used = Approval.model_validate_json(row[0], extra="ignore").model_copy(
+                update={"used_at": used_at}
+            )
             db.execute(
                 "UPDATE approvals SET used = 1, data = ? WHERE id = ?",
                 (used.model_dump_json(), approval_id),
@@ -197,7 +199,7 @@ class SqliteEventStore:
     def _one(self, query: str, params: Sequence[object]) -> Incident | None:
         with self.db.transaction() as db:
             row = db.execute(query, params).fetchone()
-        return None if row is None else Incident.model_validate_json(row[0])
+        return None if row is None else Incident.model_validate_json(row[0], extra="ignore")
 
     @staticmethod
     def _insert_events(db: sqlite3.Connection, events: Sequence[IncidentEvent]) -> None:
@@ -214,7 +216,7 @@ class SqliteSettingsStore:
     def load(self) -> Settings:
         with self.db.transaction() as db:
             row = db.execute("SELECT data FROM settings WHERE id = 1").fetchone()
-        return Settings() if row is None else Settings.model_validate_json(row[0])
+        return Settings() if row is None else Settings.model_validate_json(row[0], extra="ignore")
 
     def save(self, settings: Settings) -> None:
         with self.db.transaction() as db:

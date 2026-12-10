@@ -165,7 +165,11 @@ class DynamoEventStore:
 
     def get_incident(self, incident_id: str) -> Incident | None:
         item = self.table.get(f"incident#{incident_id}", "incident")
-        return None if item is None else Incident.model_validate_json(text(item, "data"))
+        return (
+            None
+            if item is None
+            else Incident.model_validate_json(text(item, "data"), extra="ignore")
+        )
 
     def list_incidents(self, limit: int = 50) -> list[Incident]:
         found: list[Incident] = []
@@ -243,13 +247,13 @@ class DynamoEventStore:
 
     def events(self, incident_id: str) -> list[IncidentEvent]:
         return [
-            IncidentEvent.model_validate_json(text(item, "data"))
+            IncidentEvent.model_validate_json(text(item, "data"), extra="ignore")
             for item in self.table.query(f"incident#{incident_id}", prefix="event#")
         ]
 
     def pending_actions(self) -> list[AlertAction]:
         return [
-            AlertAction.model_validate_json(text(item, "data"))
+            AlertAction.model_validate_json(text(item, "data"), extra="ignore")
             for item in self.table.query("outbox")
         ]
 
@@ -273,7 +277,7 @@ class DynamoEventStore:
         found = self.table.get(f"approval#{approval_id}", "approval")
         if found is None or found["used"].get("BOOL"):
             return None
-        used = Approval.model_validate_json(text(found, "data")).model_copy(
+        used = Approval.model_validate_json(text(found, "data"), extra="ignore").model_copy(
             update={"used_at": used_at}
         )
         marked = self.table.transact(
@@ -383,7 +387,11 @@ class DynamoSettingsStore:
 
     def load(self) -> Settings:
         item = self.table.get("settings", "settings")
-        return Settings() if item is None else Settings.model_validate_json(text(item, "data"))
+        return (
+            Settings()
+            if item is None
+            else Settings.model_validate_json(text(item, "data"), extra="ignore")
+        )
 
     def save(self, settings: Settings) -> None:
         self.table.client.put_item(
