@@ -13,6 +13,13 @@ if [ -z "$repo" ]; then
   exit 1
 fi
 
+# GitHub encrypts an environment's secrets with that environment's key, so the environment comes
+# first.
+if ! gh api "repos/$repo/environments/staging" --silent 2> /dev/null; then
+  echo "$repo has no staging environment that gh can see. Add it first (docs/README.md, one-time settings, step 2)."
+  exit 1
+fi
+
 for name in OPENROUTER_API_KEY INCIMESH_BUDGET_EMAIL INCIMESH_SENDER_EMAIL INCIMESH_SLACK_CHANNEL \
   SLACK_AWS_BOT_TOKEN SLACK_AWS_SIGNING_SECRET GOOGLE_CLIENT_ID GOOGLE_CLIENT_SECRET; do
   value=$(setting "$name")
