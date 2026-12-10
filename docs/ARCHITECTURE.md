@@ -19,35 +19,117 @@ Platform limits and tool support cited here were checked in November 2026.
 
 ## Components
 
+The vendor-neutral design, with the technology behind each part. Each port names its local implementation.
+
 ```mermaid
 flowchart LR
-    SRC[Alert sources 1..n] -->|AlertEvent| INTAKE[Alert intake]
-    subgraph CORE[Core: vendor-neutral]
-        INTAKE --> LIFE[Incident lifecycle]
-        INTAKE --> GRAPH[Investigation graph]
-        GRAPH --> GATE[Approval gate]
-        LIFE --> OUTBOX[AlertAction outbox]
-        REG[Tool registry]
+    SRC["Alert sources 1..n"]
+    DASH["Dashboard<br/>Vite, React, TypeScript"]
+    SLACK["Slack<br/>slack_sdk, optional"]
+    ADP["Source adapters<br/>intake and action, one per source"]
+    API["API<br/>FastAPI, OIDC token check"]
+    subgraph CORE["Core: vendor-neutral, Python 3.12, pydantic"]
+        LIFE["Incident lifecycle<br/>plain code"]
+        GRAPH["Investigation graph<br/>LangGraph"]
+        GATE["Approval gate<br/>plain code"]
     end
-    OUTBOX -->|AlertAction, routed by source| RESP[Source action adapters 1..n]
-    RESP -->|AlertActionResult| EV
-    LIFE --> NOTE[Notifier: dashboard inbox, Slack]
-    LIFE --> SCHED[Scheduler]
-    GRAPH -->|read-only tools| MCP[MCP tool servers]
-    GATE -->|mutating tools| MCP
-    GRAPH --> LLM[Chat model]
-    GRAPH --> RET[Retriever]
-    GRAPH --> CP[Checkpointer]
-    LIFE --> EV[Event log]
-    GRAPH --> EV
-    DASH[Dashboard] --> EV
-    DASH --> DEC[Decision endpoint]
-    SLACK[Slack buttons] --> DEC
-    DEC --> LIFE
-    DEC -->|resume| GRAPH
-    DEC --> APPR[Approval records]
-    APPR --> GATE
+    SCHED["Scheduler port<br/>local: SQLite jobs, worker loop"]
+    EV["Event log, approvals, outbox<br/>EventStore, local: SQLite"]
+    LLM["Chat model<br/>LangChain chat-model interface<br/>local: scripted, OpenRouter, Ollama"]
+    MCP["MCP tool servers<br/>Python MCP SDK, namespaced by source<br/>local: in-process, scenario fixtures"]
+    RET["Retriever port<br/>local: BM25 or fastembed"]
+    CP["Checkpointer<br/>LangGraph checkpointer, local: SQLite"]
+    BLOB["BlobStore<br/>local: filesystem"]
+
+    SRC -->|alert| ADP
+    ADP -->|AlertEvent| LIFE
+    LIFE -->|"AlertAction, through the outbox"| ADP
+    ADP -->|"ack, resolve, silence"| SRC
+    LIFE -->|"state and AlertAction, one transaction"| EV
+    LIFE -->|"page, through the Notifier"| SLACK
+    LIFE -->|"investigate, resume, timers"| SCHED
+    SCHED -->|run job| GRAPH
+    GRAPH -->|"messages, read-only tools only"| LLM
+    GRAPH -->|read-only tools| MCP
+    GRAPH -->|"search, write-back"| RET
+    GRAPH -->|state after each step| CP
+    GRAPH -->|full tool output| BLOB
+    GRAPH -->|"tool calls, diagnosis, proposal"| EV
+    GRAPH -->|"execute: the approved action"| GATE
+    GATE -->|"mutating tool with approval_id"| MCP
+    DASH -->|"HTTPS, OIDC token"| API
+    SLACK -->|button clicks| API
+    API -->|"reads, never checkpoints"| EV
+    API -->|"ack, approve, resolve"| LIFE
 ```
+
+### On AWS
+
+The AWS reference implementation, grouped by Terraform stack (see [Infrastructure](#infrastructure-terraform)). The IncidentMesh Lambdas run Python 3.12 on arm64 from one zip. The lifecycle and the graph are the same code as locally; only the adapters differ.
+
+```mermaid
+flowchart TB
+    USER["On-call engineer<br/>browser"]
+    SLACK["Slack"]
+    OPENR["OpenRouter, outside AWS<br/>GPT-6 Luna, Titan embeddings"]
+    subgraph DEMO["demo-env: watched systems"]
+        CW["CloudWatch<br/>alarms, metrics, logs"]
+        SVC["checkout demo service<br/>Lambda, live alias, SSM flags"]
+        MON["Legacy monitor, simulated<br/>Lambda, function URL"]
+    end
+    subgraph EDGE["edge"]
+        CF["CloudFront<br/>dashboard from S3"]
+        APIGW["API Gateway<br/>HTTP API"]
+    end
+    subgraph WEB["web: Lambda"]
+        API["api Lambda<br/>FastAPI through Mangum"]
+        ALARMS["alarms Lambda"]
+        JOBS["jobs Lambda"]
+        PIPE["EventBridge Pipe<br/>bus, one rule per source"]
+        ACTIONS["actions Lambda"]
+    end
+    subgraph AGENT["agent"]
+        SNS["SNS topic"]
+        SQS["SQS FIFO jobs queue<br/>one message group per incident"]
+        SCHED["EventBridge Scheduler<br/>one-time schedules"]
+        RT["AgentCore Runtime<br/>the LangGraph agent"]
+        GW["AgentCore Gateway<br/>MCP, SigV4, Policy: Cedar"]
+        TOOLS["tools Lambda<br/>the same MCP servers as locally"]
+        IDENT["AgentCore Identity<br/>OpenRouter key"]
+    end
+    subgraph DATA["data"]
+        DDB["DynamoDB<br/>events, approvals, outbox, settings, checkpoints"]
+        S3["S3<br/>blobs, large checkpoints"]
+        VEC["S3 Vectors<br/>memory"]
+        COG["Cognito and SES<br/>sign-in, email codes"]
+        SSM["SSM Parameter Store<br/>Slack secrets, intake token"]
+    end
+
+    USER -->|HTTPS| CF -->|"/api/*"| APIGW
+    USER -.->|"sign in: OIDC, PKCE"| COG
+    SLACK -->|signed clicks| APIGW
+    MON -->|"webhook, intake token"| APIGW
+    APIGW --> API
+    CW -->|alarm state change| SNS --> ALARMS
+    API & ALARMS -->|"events and outbox"| DDB
+    API & ALARMS -->|"investigate, resume"| SQS
+    SCHED -->|when due| SQS
+    SQS --> JOBS -->|InvokeAgentRuntime| RT
+    RT -->|"model, embeddings"| OPENR
+    RT -->|reads key| IDENT
+    RT -->|"checkpoints, events"| DDB
+    RT -->|blobs| S3
+    RT -->|memory search| VEC
+    RT -->|MCP over HTTPS| GW
+    API -->|"read-only, metric chart"| GW
+    GW --> TOOLS
+    TOOLS -->|"metrics, logs, deploy history"| CW
+    TOOLS -->|"rollback, concurrency, flags"| SVC
+    DDB -->|Streams| PIPE --> ACTIONS
+    ACTIONS -->|AlertAction| CW & MON
+```
+
+The Lambdas and the agent also post to Slack through its Web API and read Slack's secrets from SSM Parameter Store; the tools Lambda needs neither. AgentCore Observability sends the agent's traces to CloudWatch.
 
 ## Seams
 
