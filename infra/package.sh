@@ -57,7 +57,7 @@ os.chdir(root)
 os.environ.setdefault("FASTEMBED_CACHE_PATH", str(root / "models"))
 os.environ.setdefault("HF_HUB_OFFLINE", "1")
 
-from incimesh.app.agent import app  # noqa: E402
+from incimesh.app.aws.agent import app  # noqa: E402
 
 if __name__ == "__main__":
     app.run()

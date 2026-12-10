@@ -49,6 +49,7 @@ Don't weaken these in code or docs without a recorded decision.
 ## Building
 
 - **Ports and adapters, one composition root.** Configuration selects adapters and sources. Don't branch on vendor inside the core.
+- **Vendor code goes in a vendor subpackage,** such as `incimesh/app/aws/`. The package's vendor-neutral modules don't import it. Do the same in `mcp_servers/` if a vendor-specific server is ever needed.
 - **Reuse existing interfaces.** LangChain's chat-model and LangGraph's checkpointer interfaces are the ports. Write a new interface only where none exists.
 - **MCP is the tool seam.** Tools are namespaced by source (`cloudwatch-prod.query_metrics`).
 - **Contract tests for every interface,** run against every implementation, including each source's intake and action adapters.

@@ -9,7 +9,7 @@
 | Alarms | `alarms` | A CloudWatch source's SNS topic: an alarm's state change |
 | Tools | `tools` | AgentCore Gateway: one call to a telemetry or action tool (#138) |
 
-The agent itself is `incimesh.app.agent`. Every process reads the OpenRouter key from AgentCore
+The agent itself is `incimesh.app.aws.agent`. Every process reads the OpenRouter key from AgentCore
 Identity (#120): the agent with the workload identity AgentCore Runtime gives each request, and
 the Lambdas with a workload identity of their own. Slack's secrets and the intake token come from
 SSM Parameter Store. The tools Lambda needs none of them: it builds only the tool servers.

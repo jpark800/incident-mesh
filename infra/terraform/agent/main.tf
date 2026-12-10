@@ -510,7 +510,7 @@ resource "aws_lambda_function" "tools" {
   role          = aws_iam_role.tools.arn
   runtime       = "python3.12"
   architectures = ["arm64"]
-  handler       = "incimesh.app.aws.tools"
+  handler       = "incimesh.app.aws.lambdas.tools"
   timeout       = 120
   memory_size   = 1024
   s3_bucket     = aws_s3_object.lambda.bucket

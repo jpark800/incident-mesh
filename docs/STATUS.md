@@ -1,6 +1,6 @@
 # Status
 
-Updated 2026-12-08.
+Updated 2026-12-10.
 
 - **Stage:** phases 0 to 7 of [PLAN.md](PLAN.md) are done: the local reference implementation is complete, and the AWS demo environment runs in us-east-2 from a public link. Phase 7, the self-hosted Langfuse (#155), is done: traces and evals stay on this machine. Productionization is planned separately in [PLAN_PRODUCTION.md](PLAN_PRODUCTION.md): P1, CI/CD on GitHub Actions with local, staging and production environments, where the phase 6 environment becomes staging (#156 to #163; [CICD.md](CICD.md) holds its design); P2, the Jira integration, staged for planning after P1 (#164); and P3 to P5, observability, security and secrets, and data governance and safety, scoped with their tasks to plan after P1 and P2 (#165). For P1, the GitHub repository is public (#166), and agents push feature and `hotfix/*` branches and open pull requests while the user merges them (#167). P1a, the Check workflow, is done; P1b, deploying to staging, is built and has run from the Mac, and its workflows run on GitHub once merged.
 - **Done:**
@@ -68,6 +68,7 @@ Updated 2026-12-08.
       - **Build store (#160):** `make store-build` put the zips and the dashboard build in the artifacts bucket under the commit.
       - **Compatibility (#170, #175):** both stores read stored records that carry fields they don't know. `make compat` passes with nothing to check until the first release.
       - **Found by running it:** applying a saved plan needs the stack's ephemeral variables, the Slack secrets, again, so `make up` passes them to apply as well. On GitHub, the launch quota's concurrency test failed against moto, as it did locally 4 times in 25: moto applies a transaction's writes without a lock. Its moto fixture now runs transactions one at a time, as DynamoDB isolates them; it then passed 25 times in 25.
+  - **Package layout (2026-12-10, #177):** the AWS entry points are in `incimesh/app/aws/`: the Lambda handlers in `lambdas.py` and the agent in `agent.py`. The Lambdas' handlers are now `incimesh.app.aws.lambdas.<handler>`; staging still runs the old names until the next deploy.
 - **Next:**
   - **For P1b:** the one-time GitHub settings in docs/README.md (the `staging` and `staging-destructive` environments, then `make github-secrets`), then the merge, whose push runs the first Deploy. Its remaining criteria are checked on that run. Then P1c to P1e.
   - **For phase 6:** a sender address on a domain we own, so SES signs the codes for that domain and they reach the inbox. The API Lambda's first request after a while idle takes about 7 s (6.3 s of it starting up; checked 2026-12-03), which the dashboard should allow for.

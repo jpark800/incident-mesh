@@ -55,7 +55,7 @@ from incimesh.adapters.aws.sim import DynamoServiceStates, DynamoSimSystem
 from incimesh.adapters.aws.vectors import DOCUMENT, S3VectorsRetriever
 from incimesh.adapters.local.inbox import InboxNotifier
 from incimesh.adapters.local.simulator import Simulator, scenario_time
-from incimesh.app.aws import by_tool, tool_result
+from incimesh.app.aws.lambdas import by_tool, tool_result
 from incimesh.app.composition import (
     gateway_service_tools,
     gateway_targets,

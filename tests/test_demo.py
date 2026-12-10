@@ -19,8 +19,8 @@ from moto import mock_aws
 
 from incimesh.adapters.aws.demo import DemoEnvironment, DemoPaused, DemoService
 from incimesh.adapters.aws.vectors import S3VectorsRetriever
-from incimesh.app import aws as aws_entry
 from incimesh.app import composition
+from incimesh.app.aws import lambdas as aws_entry
 from incimesh.app.composition import Runtime, build, tool_servers
 from incimesh.app.config import Config, load_sources
 from incimesh.app.main import create_app

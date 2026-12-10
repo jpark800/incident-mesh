@@ -25,8 +25,8 @@ from incimesh.adapters.aws.jobs import (
     schedule_name,
 )
 from incimesh.adapters.aws.vectors import S3VectorsRetriever
-from incimesh.app import aws as aws_entry
 from incimesh.app import composition
+from incimesh.app.aws import lambdas as aws_entry
 from incimesh.app.cli import seed_memory
 from incimesh.app.composition import Runtime, build
 from incimesh.app.config import AwsResources, Config

@@ -12,7 +12,7 @@ from typing import Any, Protocol, cast
 from bedrock_agentcore import BedrockAgentCoreApp
 from bedrock_agentcore.runtime.context import BedrockAgentCoreContext
 
-from incimesh.app.aws import aws_config, with_secrets
+from incimesh.app.aws.lambdas import aws_config, with_secrets
 from incimesh.app.composition import Runtime, build
 
 app = BedrockAgentCoreApp()

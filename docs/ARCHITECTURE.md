@@ -652,7 +652,9 @@ incimesh/        Python package (CLI: incimesh)
     mcp_tools.py   MCP tools as LangChain tools, namespaced by source
   mcp_servers/     metrics, logs, deploys, actions (backends come from sources and adapters)
   app/             composition root, configuration, FastAPI app, CLI, sign-in check,
-                   investigation job runner, Lambda handlers (aws.py), the agent (agent.py)
+                   investigation job runner
+    aws/           AWS entry points: the Lambda handlers (lambdas.py) and the agent on
+                   AgentCore Runtime (agent.py)
   demo/            the demo service, traffic generator and simulated legacy monitor's own
                    Lambda code (stdlib and boto3 only), zipped on its own
 dashboard/         Vite + React + TypeScript frontend
@@ -682,6 +684,8 @@ package.json       npm scripts (dev, check), dashboard workspace; npm install se
 .mcp.json          the Playwright MCP server, for checking pages
 Makefile           deploy and teardown targets
 ```
+
+- **Vendor code goes in a vendor subpackage.** Code tied to one vendor, such as the AWS entry points, goes in a subpackage named for it. The rest of the package doesn't import it, and the composition root stays the one place that picks vendor adapters. `mcp_servers/` has no vendor-specific servers; one would go in `mcp_servers/<vendor>/` (#177).
 
 ## Open decisions
 

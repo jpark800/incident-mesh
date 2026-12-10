@@ -172,10 +172,10 @@ locals {
   build = { for name, value in { INCIMESH_COMMIT = var.commit, INCIMESH_RELEASE = var.release } :
   name => value if value != "" }
   lambdas = {
-    api     = { handler = "incimesh.app.aws.api", timeout = 30, memory = 2048 }
-    jobs    = { handler = "incimesh.app.aws.jobs", timeout = 900, memory = 1024 }
-    actions = { handler = "incimesh.app.aws.actions", timeout = 60, memory = 1024 }
-    alarms  = { handler = "incimesh.app.aws.alarms", timeout = 60, memory = 1024 }
+    api     = { handler = "incimesh.app.aws.lambdas.api", timeout = 30, memory = 2048 }
+    jobs    = { handler = "incimesh.app.aws.lambdas.jobs", timeout = 900, memory = 1024 }
+    actions = { handler = "incimesh.app.aws.lambdas.actions", timeout = 60, memory = 1024 }
+    alarms  = { handler = "incimesh.app.aws.lambdas.alarms", timeout = 60, memory = 1024 }
   }
 }
 
