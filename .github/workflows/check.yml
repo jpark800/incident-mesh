@@ -112,6 +112,10 @@ jobs:
     if: github.event_name == 'push'
     needs: check
     uses: ./.github/workflows/deploy.yml
+    # A called workflow's jobs read their environment's secrets only if the calling job passes them;
+    # otherwise each is an empty string, and nothing says so (checked 2026-12-10). Deploy is in this
+    # repository, so passing them all shows them to no one new.
+    secrets: inherit
     concurrency:
       group: staging
       queue: max
