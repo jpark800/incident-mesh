@@ -23,6 +23,12 @@ TERRAFORM = terraform -chdir=infra/terraform/$(1)
 # so after a provider upgrade, delete the old version's folder. Two `terraform init` runs at once
 # aren't safe with it; make runs the stacks one at a time (checked 2026-12-08).
 export TF_PLUGIN_CACHE_DIR := $(CURDIR)/infra/terraform/.plugin-cache
+# The lock files hold the providers' checksums for this Mac and for GitHub's Linux runners. After a
+# provider upgrade, record both in each stack with
+#   terraform providers lock -platform=darwin_arm64 -platform=linux_amd64
+# In CI, `terraform init` checks the providers against the lock files but never changes them: a
+# changed file would mark the deployed commit "-dirty" partway through a run.
+LOCKFILE := $(if $(CI),-lockfile=readonly)
 ACCOUNT = $(shell aws sts get-caller-identity --query Account --output text)
 STATE_BUCKET = incimesh-tfstate-$(ACCOUNT)-$(REGION)
 # Each deploy's build, for 90 days, and the deploy workflows' logs (#160, #169).
@@ -74,7 +80,7 @@ bootstrap: | $(TF_PLUGIN_CACHE_DIR)
 		$(call TERRAFORM,bootstrap) apply -input=false -auto-approve -var region=$(REGION)
 
 init-%: | $(TF_PLUGIN_CACHE_DIR)
-	$(call TERRAFORM,$*) init -input=false -reconfigure \
+	$(call TERRAFORM,$*) init -input=false -reconfigure $(LOCKFILE) \
 		-backend-config="bucket=$(STATE_BUCKET)" -backend-config="key=$*.tfstate" \
 		-backend-config="region=$(REGION)" -backend-config="use_lockfile=true"
 
@@ -127,6 +133,9 @@ dashboard: init-edge
 	uv run python -m incimesh.deploy.dashboard $$($(call TERRAFORM,edge) output -raw dashboard_bucket) \
 		$$($(call TERRAFORM,edge) output -raw dashboard_distribution_id) dashboard/dist
 
+# Destroying reads only the state, without a refresh: a refresh evaluates each resource's
+# arguments, the packages' checksums among them, so a checkout without a build, such as the Pause
+# workflow's, couldn't destroy.
 down-%: init-%
 	@for dependent in $(DEPENDENTS_$*); do \
 		$(MAKE) --no-print-directory init-$$dependent >/dev/null; \
@@ -134,7 +143,7 @@ down-%: init-%
 			echo "$* is still used by $$dependent: make down STACK=$$dependent first"; exit 1; \
 		fi; \
 	done
-	$(VARS_$*) $(call TERRAFORM,$*) destroy -input=false -auto-approve -var region=$(REGION)
+	$(VARS_$*) $(call TERRAFORM,$*) destroy -input=false -auto-approve -refresh=false -var region=$(REGION)
 
 # Stop what bills by the hour (#143): the traffic generator's schedule, which the API makes in the
 # agent stack's group, then the demo-env stack. Data, the API and the dashboard stay up, and launches
@@ -213,7 +222,7 @@ tf-check: | $(TF_PLUGIN_CACHE_DIR)
 	terraform -chdir=infra/terraform fmt -check -recursive
 	@set -e; for stack in bootstrap $(STACKS); do \
 		export TF_DATA_DIR=$(TF_CHECK)/$$stack; \
-		$(call TERRAFORM,$$stack) init -backend=false -input=false -no-color >/dev/null; \
+		$(call TERRAFORM,$$stack) init -backend=false -input=false -no-color $(LOCKFILE) >/dev/null; \
 		printf '%s: ' $$stack; $(call TERRAFORM,$$stack) validate -no-color; \
 	done
 

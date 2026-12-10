@@ -29,10 +29,10 @@ Every change reaches AWS through one pipeline: local development and tests, a pu
 
 - [x] `bootstrap` adds GitHub's OIDC provider and a deploy role that only the repository's `staging` environment can assume. The repository's name comes from `.env` (`INCIMESH_GITHUB_REPOSITORY`), not from a committed file. No long-lived AWS keys go to GitHub.
 - [ ] The Deploy workflow runs on pushes to `main` after Check passes, one at a time (a later push waits; none is cancelled), in the `staging` environment:
-  - [ ] Build once: the packages and the dashboard, kept as the run's artifact.
-  - [ ] Write `.env` from the environment's secrets inside the job, so the Makefile reads it as it does locally. No secret is printed.
-  - [ ] `make up` with the built packages. It brings back a paused (`demo-env` missing) or downed (`agent`, `web` and `demo-env` missing) environment, and deploys over a running one.
-  - [ ] `make seed-memory`.
+  - [x] Build once: the packages and the dashboard, kept as the run's artifact.
+  - [x] Write `.env` from the environment's secrets inside the job, so the Makefile reads it as it does locally. No secret is printed.
+  - [x] `make up` with the built packages. It brings back a paused (`demo-env` missing) or downed (`agent`, `web` and `demo-env` missing) environment, and deploys over a running one.
+  - [x] `make seed-memory`.
   - [ ] Test staging: the health endpoint reports the deployed commit, the dashboard loads from the public link, `make contract-aws` passes, and `make check-aws` runs one scenario end to end. `check-aws` calls the deployed model, a few cents per deploy (#157).
 - [x] The API's health endpoint and the dashboard's health page show the deployed commit and, once one exists, the release tag it carries.
 - [ ] A Pause workflow runs `make pause`, by hand and every night at 02:00 Pacific, so a forgotten staging doesn't bill overnight (#159). The next deploy brings it back.
