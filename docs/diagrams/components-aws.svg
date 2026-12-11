@@ -1,0 +1,279 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1240 906" width="1240" height="906" role="img" aria-labelledby="title desc">
+  <title id="title">IncidentMesh components on AWS, grouped by Terraform stack</title>
+  <desc id="desc">AWS architecture. CloudWatch alarms reach the alarms Lambda through SNS; the simulated legacy monitor, Slack and the dashboard reach the api Lambda through API Gateway, the dashboard via CloudFront. The Lambdas enqueue jobs on an SQS FIFO queue, also fed by EventBridge Scheduler; the jobs Lambda runs investigations on AgentCore Runtime. The agent calls OpenRouter, reads its key from AgentCore Identity, and reaches tools through AgentCore Gateway with Cedar policies, which invokes the tools Lambda to read CloudWatch and change the demo service. DynamoDB Streams feed an EventBridge Pipe to the actions Lambda, which applies AlertActions in CloudWatch and the legacy monitor.</desc>
+  <defs>
+    <style>
+      :root {
+        --page: #F0F4F5; --panel: #FFFFFF; --ink: #073B4C; --muted: #4D6E78; --line: #9FB4BB; --arrow: #3E5F69;
+        --green-tint: #D5F6EC; --gold-tint: #FFEFC9; --coral-tint: #FDE1D7; --blue-tint: #D3EAF3;
+        --rasp: #D93360; --rasp-tint: #FBDDE5; --deep: #E1E9EB;
+        --sans: "Instrument Sans", "Helvetica Neue", Arial, sans-serif;
+        --mono: "JetBrains Mono", ui-monospace, Menlo, Consolas, monospace;
+      }
+      @media (prefers-color-scheme: dark) {
+        :root {
+          --page: #04232E; --panel: #000000; --ink: #CDD8DB; --muted: #8EA7AE; --line: #3B5964; --arrow: #A3B8BE;
+          --green-tint: #0B3B33; --gold-tint: #3A2F12; --coral-tint: #3D241C; --blue-tint: #0C3446;
+          --rasp: #FF6F91; --rasp-tint: #3E1522; --deep: #08303D;
+        }
+      }
+      .bg { fill: var(--panel); }
+      .b-core { fill: var(--page); }
+      .b-port, .b-web { fill: var(--green-tint); }
+      .b-edge { fill: var(--blue-tint); }
+      .b-agent, .b-model { fill: var(--gold-tint); }
+      .b-data { fill: var(--coral-tint); }
+      .b-demo { fill: var(--panel); }
+      .b-out { fill: var(--panel); stroke: var(--line); stroke-width: 1.5; stroke-dasharray: 5 4; }
+      .b-gate { fill: var(--rasp-tint); }
+      .b-plain { fill: var(--panel); stroke: var(--line); stroke-width: 1; }
+      .b-pause { fill: var(--panel); stroke: var(--arrow); stroke-width: 1.2; stroke-dasharray: 4 3; }
+      .p-demo { fill: var(--deep); }
+      .p-data { fill: none; stroke: var(--line); stroke-width: 1.2; stroke-dasharray: 2 4; }
+      .t { fill: var(--ink); font: 600 12.5px var(--sans); }
+      .s { fill: var(--muted); font: 400 10.5px var(--sans); }
+      .m { fill: var(--muted); font: 400 10px var(--mono); }
+      .pm { fill: var(--ink); font: 500 10.5px var(--mono); }
+      .lab { fill: var(--muted); font: 500 10px var(--sans); }
+      .labm { fill: var(--muted); font: 500 9.5px var(--mono); }
+      .k { fill: var(--muted); font: 400 11px var(--sans); }
+      .km { font: 400 10.5px var(--mono); }
+      .r { fill: var(--rasp); }
+      .pl { fill: var(--muted); font: 600 10.5px var(--sans); letter-spacing: .06em; text-transform: uppercase; }
+      .ln { fill: none; stroke: var(--arrow); stroke-width: 1.4; }
+      .ln.rr { stroke: var(--rasp); stroke-width: 2; }
+      .ln.dash { stroke-dasharray: 5 4; }
+      .ah { fill: var(--arrow); }
+      .ah-r { fill: var(--rasp); }
+    </style>
+    <marker id="aw-a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0L10,5L0,10z" class="ah"/></marker>
+    <marker id="aw-r" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0,0L10,5L0,10z" class="ah-r"/></marker>
+  </defs>
+
+  <rect class="bg" width="1240" height="906" rx="14"/>
+
+  <!-- panels -->
+  <rect class="p-demo" x="1036" y="76" width="176" height="516" rx="14"/>
+  <text class="pl" x="1048" y="578">demo-env</text>
+  <rect class="p-data" x="200" y="712" width="1012" height="112" rx="14"/>
+  <text class="pl" x="1200" y="731" text-anchor="end">data · read and written by the Lambdas and the agent</text>
+
+  <!-- outside and edge -->
+  <rect class="b-out" x="24" y="92" width="152" height="60" rx="10"/>
+  <text class="t" x="36" y="114">On-call engineer</text>
+  <text class="s" x="36" y="131">browser</text>
+
+  <rect class="b-edge" x="24" y="204" width="152" height="72" rx="10"/>
+  <text class="t" x="36" y="224">CloudFront</text>
+  <text class="s" x="36" y="240">serves the dashboard</text>
+  <text class="s" x="36" y="255">build from S3</text>
+
+  <rect class="b-out" x="24" y="332" width="152" height="64" rx="10"/>
+  <text class="t" x="36" y="352">Slack</text>
+  <text class="s" x="36" y="368">AWS Slack app</text>
+  <text class="s" x="36" y="383">HTTP interactivity</text>
+
+  <rect class="b-web" x="24" y="452" width="152" height="100" rx="10"/>
+  <text class="t" x="36" y="472">actions Lambda</text>
+  <text class="s" x="36" y="489">applies AlertAction</text>
+  <text class="s" x="36" y="504">in each source</text>
+  <text class="s" x="36" y="519">retries, then a</text>
+  <text class="s" x="36" y="534">dead-letter queue</text>
+
+  <rect class="b-data" x="24" y="592" width="152" height="80" rx="10"/>
+  <text class="t" x="36" y="612">Cognito</text>
+  <text class="s" x="36" y="628">managed login</text>
+  <text class="s" x="36" y="643">email codes via SES</text>
+  <text class="s" x="36" y="658">Google sign-in</text>
+
+  <rect class="b-edge" x="212" y="92" width="160" height="320" rx="10"/>
+  <text class="t" x="224" y="114">API Gateway</text>
+  <text class="s" x="224" y="131">HTTP API</text>
+  <text class="m" x="224" y="148">ANY /api/{proxy+}</text>
+  <text class="s" x="224" y="168">No authorizer: the API</text>
+  <text class="s" x="224" y="183">checks the ID token</text>
+  <text class="s" x="224" y="198">itself.</text>
+
+  <rect class="b-web" x="212" y="452" width="160" height="100" rx="10"/>
+  <text class="t" x="224" y="472">EventBridge Pipe</text>
+  <text class="s" x="224" y="489">DynamoDB Streams</text>
+  <text class="s" x="224" y="504">to an event bus,</text>
+  <text class="s" x="224" y="519">one rule per source</text>
+
+  <!-- compute -->
+  <rect class="b-web" x="412" y="204" width="176" height="88" rx="10"/>
+  <text class="t" x="424" y="224">api Lambda</text>
+  <text class="m" x="424" y="241">FastAPI + Mangum</text>
+  <text class="s" x="424" y="258">dashboard API, decisions,</text>
+  <text class="s" x="424" y="273">intake webhook, clicks</text>
+
+  <rect class="b-web" x="628" y="92" width="176" height="76" rx="10"/>
+  <text class="t" x="640" y="112">alarms Lambda</text>
+  <text class="s" x="640" y="129">SNS message to</text>
+  <text class="m" x="640" y="145">AlertEvent</text>
+
+  <rect class="b-agent" x="412" y="332" width="392" height="80" rx="10"/>
+  <text class="t" x="424" y="352">SQS FIFO jobs queue</text>
+  <text class="s" x="424" y="369">One message group per incident, so its jobs run in order.</text>
+  <text class="s" x="424" y="384">A dead-letter queue after the last try.</text>
+
+  <rect class="b-web" x="412" y="452" width="176" height="100" rx="10"/>
+  <text class="t" x="424" y="472">jobs Lambda</text>
+  <text class="s" x="424" y="489">timers, launches, clicks</text>
+  <text class="s" x="424" y="504">hands investigations</text>
+  <text class="s" x="424" y="519">to the agent</text>
+
+  <rect class="b-agent" x="412" y="592" width="176" height="80" rx="10"/>
+  <text class="t" x="424" y="612">AgentCore Identity</text>
+  <text class="s" x="424" y="628">holds the OpenRouter key</text>
+  <text class="s" x="424" y="643">read with a workload</text>
+  <text class="s" x="424" y="658">identity</text>
+
+  <rect class="b-agent" x="628" y="452" width="176" height="100" rx="10"/>
+  <text class="t" x="640" y="472">AgentCore Runtime</text>
+  <text class="m" x="640" y="489">the LangGraph agent</text>
+  <text class="s" x="640" y="505">deployed as a zip</text>
+  <text class="s" x="640" y="520">one session per incident</text>
+
+  <rect class="b-out" x="628" y="592" width="176" height="80" rx="10"/>
+  <text class="t" x="640" y="612">OpenRouter</text>
+  <text class="s" x="640" y="628">GPT-6 Luna</text>
+  <text class="s" x="640" y="643">Titan Text Embeddings V2</text>
+  <text class="s" x="640" y="658">until Bedrock quota is raised</text>
+
+  <rect class="b-agent" x="844" y="92" width="156" height="60" rx="10"/>
+  <text class="t" x="856" y="114">SNS topic</text>
+  <text class="s" x="856" y="131">alarm notifications</text>
+
+  <rect class="b-agent" x="844" y="332" width="156" height="80" rx="10"/>
+  <text class="t" x="856" y="352">Scheduler</text>
+  <text class="s" x="856" y="369">EventBridge Scheduler</text>
+  <text class="s" x="856" y="384">one-time schedules:</text>
+  <text class="s" x="856" y="399">escalation, later alerts</text>
+
+  <rect class="b-agent" x="844" y="452" width="156" height="100" rx="10"/>
+  <text class="t" x="856" y="472">AgentCore Gateway</text>
+  <text class="s" x="856" y="489">MCP, SigV4 IAM auth</text>
+  <text class="s" x="856" y="504">one target per source</text>
+  <text class="s r" x="856" y="522">Policy: Cedar rules,</text>
+  <text class="s r" x="856" y="537">ENFORCE mode</text>
+
+  <rect class="b-agent" x="844" y="592" width="156" height="80" rx="10"/>
+  <text class="t" x="856" y="612">tools Lambda</text>
+  <text class="s" x="856" y="628">the same MCP servers</text>
+  <text class="s" x="856" y="643">as the local run</text>
+  <text class="s r" x="856" y="660">re-checks the approval</text>
+
+  <!-- watched systems -->
+  <rect class="b-demo" x="1048" y="92" width="152" height="76" rx="10"/>
+  <text class="t" x="1060" y="112">Legacy monitor</text>
+  <text class="s" x="1060" y="129">simulated</text>
+  <text class="s" x="1060" y="144">Lambda, function URL</text>
+
+  <rect class="b-demo" x="1048" y="204" width="152" height="88" rx="10"/>
+  <text class="t" x="1060" y="224">CloudWatch</text>
+  <text class="s" x="1060" y="241">alarms</text>
+  <text class="s" x="1060" y="256">metrics</text>
+  <text class="s" x="1060" y="271">logs</text>
+
+  <text class="s" x="1048" y="330">The tools Lambda reads</text>
+  <text class="s" x="1048" y="345">metrics, logs and deploy</text>
+  <text class="s" x="1048" y="360">history, and rolls back,</text>
+  <text class="s" x="1048" y="375">sets concurrency or</text>
+  <text class="s" x="1048" y="390">flips a flag.</text>
+
+  <rect class="b-demo" x="1048" y="452" width="152" height="100" rx="10"/>
+  <text class="t" x="1060" y="472">checkout</text>
+  <text class="s" x="1060" y="489">the demo service</text>
+  <text class="s" x="1060" y="504">Lambda, live alias</text>
+  <text class="s" x="1060" y="519">flags in SSM</text>
+  <text class="s" x="1060" y="534">traffic generator</text>
+
+  <!-- data -->
+  <rect class="b-data" x="212" y="740" width="160" height="68" rx="10"/>
+  <text class="t" x="224" y="758">SSM</text>
+  <text class="s" x="224" y="773">Parameter Store</text>
+  <text class="s" x="224" y="787">Slack secrets,</text>
+  <text class="s" x="224" y="801">intake token</text>
+
+  <rect class="b-data" x="412" y="740" width="392" height="68" rx="10"/>
+  <text class="t" x="424" y="760">DynamoDB</text>
+  <text class="s" x="424" y="777">events, approvals, outbox, settings, launch counts</text>
+  <text class="s" x="424" y="792">checkpoints, the large ones offloaded to S3 · stream on</text>
+
+  <rect class="b-data" x="844" y="740" width="156" height="68" rx="10"/>
+  <text class="t" x="856" y="760">S3</text>
+  <text class="s" x="856" y="777">blobs</text>
+  <text class="s" x="856" y="792">large checkpoints</text>
+
+  <rect class="b-data" x="1048" y="740" width="152" height="68" rx="10"/>
+  <text class="t" x="1060" y="760">S3 Vectors</text>
+  <text class="s" x="1060" y="777">memory index</text>
+  <text class="s" x="1060" y="792">Titan embeddings</text>
+
+  <!-- arrows -->
+  <path class="ln" d="M100,152V202" marker-end="url(#aw-a)"/>
+  <text class="lab" x="108" y="182">HTTPS</text>
+  <path class="ln" d="M176,240H210" marker-end="url(#aw-a)"/>
+  <text class="labm" x="194" y="233" text-anchor="middle">/api/*</text>
+  <path class="ln" d="M176,364H210" marker-end="url(#aw-a)"/>
+  <text class="lab" x="194" y="357" text-anchor="middle">clicks</text>
+  <path class="ln dash" d="M24,122H12V632H22" marker-end="url(#aw-a)"/>
+  <text class="lab" x="28" y="584">sign in: OIDC, PKCE</text>
+  <path class="ln" d="M1124,92V56H292V90" marker-end="url(#aw-a)"/>
+  <text class="lab" x="708" y="50" text-anchor="middle">webhook with the intake token</text>
+  <path class="ln" d="M372,248H410" marker-end="url(#aw-a)"/>
+  <text class="lab" x="392" y="241" text-anchor="middle">proxy</text>
+
+  <path class="ln" d="M1048,230H922V154" marker-end="url(#aw-a)"/>
+  <text class="lab" x="985" y="224" text-anchor="middle">alarm</text>
+  <path class="ln" d="M844,122H806" marker-end="url(#aw-a)"/>
+  <text class="lab" x="825" y="115" text-anchor="middle">notify</text>
+  <path class="ln" d="M716,168V330" marker-end="url(#aw-a)"/>
+  <text class="lab" x="724" y="256">investigate</text>
+  <path class="ln" d="M500,292V330" marker-end="url(#aw-a)"/>
+  <text class="lab" x="508" y="316">jobs</text>
+  <path class="ln" d="M844,372H806" marker-end="url(#aw-a)"/>
+  <text class="lab" x="825" y="365" text-anchor="middle">due</text>
+  <path class="ln" d="M500,412V450" marker-end="url(#aw-a)"/>
+  <text class="lab" x="508" y="436">in order</text>
+  <path class="ln" d="M588,502H626" marker-end="url(#aw-a)"/>
+  <text class="lab" x="607" y="495" text-anchor="middle">invoke</text>
+  <path class="ln" d="M804,490H842" marker-end="url(#aw-a)"/>
+  <text class="lab" x="823" y="483" text-anchor="middle">MCP</text>
+  <path class="ln" d="M660,552V572H500V590" marker-end="url(#aw-a)"/>
+  <text class="lab" x="580" y="566" text-anchor="middle">key</text>
+  <path class="ln" d="M740,552V590" marker-end="url(#aw-a)"/>
+  <text class="lab" x="748" y="576">model, embeddings</text>
+  <path class="ln" d="M922,552V590" marker-end="url(#aw-a)"/>
+  <text class="lab" x="930" y="576">invoke</text>
+
+  <path class="ln" d="M1000,620H1016V270H1046" marker-end="url(#aw-a)"/>
+  <path class="ln rr" d="M1000,644H1030V502H1045" marker-end="url(#aw-r)"/>
+
+  <path class="ln" d="M412,774H392V502H374" marker-end="url(#aw-a)"/>
+  <text class="lab" x="384" y="690" text-anchor="end">Streams</text>
+  <path class="ln" d="M212,502H178" marker-end="url(#aw-a)"/>
+  <text class="lab" x="194" y="495" text-anchor="middle">rule</text>
+  <path class="ln" d="M176,530H194V852H1226V130H1202" marker-end="url(#aw-a)"/>
+  <path class="ln" d="M1226,248H1202" marker-end="url(#aw-a)"/>
+  <text class="lab" x="708" y="846" text-anchor="middle">AlertAction: acknowledge, resolve, silence</text>
+
+  <!-- key -->
+  <rect class="b-edge" x="24" y="882" width="18" height="12" rx="3"/>
+  <text class="k" x="50" y="892"><tspan class="km">edge</tspan></text>
+  <rect class="b-web" x="100" y="882" width="18" height="12" rx="3"/>
+  <text class="k" x="126" y="892"><tspan class="km">web</tspan></text>
+  <rect class="b-agent" x="170" y="882" width="18" height="12" rx="3"/>
+  <text class="k" x="196" y="892"><tspan class="km">agent</tspan></text>
+  <rect class="b-data" x="252" y="882" width="18" height="12" rx="3"/>
+  <text class="k" x="278" y="892"><tspan class="km">data</tspan></text>
+  <rect class="p-demo" x="328" y="882" width="18" height="12" rx="3"/>
+  <text class="k" x="354" y="892"><tspan class="km">demo-env</tspan>: the watched systems</text>
+  <rect class="b-out" x="546" y="882" width="18" height="12" rx="3"/>
+  <text class="k" x="572" y="892">Outside AWS</text>
+  <path class="ln rr" d="M660,888H678"/>
+  <text class="k" x="686" y="892">Changes a system; needs an approval</text>
+  <path class="ln dash" d="M900,888H918"/>
+  <text class="k" x="926" y="892">Sign-in</text>
+</svg>

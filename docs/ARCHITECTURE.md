@@ -19,117 +19,26 @@ Platform limits and tool support cited here were checked in November 2026.
 
 ## Components
 
-The vendor-neutral design, with the technology behind each part. Each port names its local implementation.
+The vendor-neutral design: the core code, the ports it depends on, and what runs each port locally. Boxes and arrows name the technology behind them.
 
-```mermaid
-flowchart LR
-    SRC["Alert sources 1..n"]
-    DASH["Dashboard<br/>Vite, React, TypeScript"]
-    SLACK["Slack<br/>slack_sdk, optional"]
-    ADP["Source adapters<br/>intake and action, one per source"]
-    API["API<br/>FastAPI, OIDC token check"]
-    subgraph CORE["Core: vendor-neutral, Python 3.12, pydantic"]
-        LIFE["Incident lifecycle<br/>plain code"]
-        GRAPH["Investigation graph<br/>LangGraph"]
-        GATE["Approval gate<br/>plain code"]
-    end
-    SCHED["Scheduler port<br/>local: SQLite jobs, worker loop"]
-    EV["Event log, approvals, outbox<br/>EventStore, local: SQLite"]
-    LLM["Chat model<br/>LangChain chat-model interface<br/>local: scripted, OpenRouter, Ollama"]
-    MCP["MCP tool servers<br/>Python MCP SDK, namespaced by source<br/>local: in-process, scenario fixtures"]
-    RET["Retriever port<br/>local: BM25 or fastembed"]
-    CP["Checkpointer<br/>LangGraph checkpointer, local: SQLite"]
-    BLOB["BlobStore<br/>local: filesystem"]
+![Vendor-neutral components. Alerts enter through source adapters as AlertEvent. The incident lifecycle pages and schedules the LangGraph investigation, which uses ports for the model, tools, retrieval, checkpoints, blobs and the event log. Only execute, through the approval gate, calls a mutating tool.](diagrams/components.svg)
 
-    SRC -->|alert| ADP
-    ADP -->|AlertEvent| LIFE
-    LIFE -->|"AlertAction, through the outbox"| ADP
-    ADP -->|"ack, resolve, silence"| SRC
-    LIFE -->|"state and AlertAction, one transaction"| EV
-    LIFE -->|"page, through the Notifier"| SLACK
-    LIFE -->|"investigate, resume, timers"| SCHED
-    SCHED -->|run job| GRAPH
-    GRAPH -->|"messages, read-only tools only"| LLM
-    GRAPH -->|read-only tools| MCP
-    GRAPH -->|"search, write-back"| RET
-    GRAPH -->|state after each step| CP
-    GRAPH -->|full tool output| BLOB
-    GRAPH -->|"tool calls, diagnosis, proposal"| EV
-    GRAPH -->|"execute: the approved action"| GATE
-    GATE -->|"mutating tool with approval_id"| MCP
-    DASH -->|"HTTPS, OIDC token"| API
-    SLACK -->|button clicks| API
-    API -->|"reads, never checkpoints"| EV
-    API -->|"ack, approve, resolve"| LIFE
-```
+The lifecycle pages and schedules the investigation without waiting for it. The model sees read-only tools only. A change to a system goes from `execute` through the approval gate, and the tool checks the approval again. The graph stops at `await_decision` until someone decides; if `verify` finds no recovery, it asks again. The dashboard reads the event log, never checkpoints.
 
 ### On AWS
 
 The AWS reference implementation, grouped by Terraform stack (see [Infrastructure](#infrastructure-terraform)). The IncidentMesh Lambdas run Python 3.12 on arm64 from one zip. The lifecycle and the graph are the same code as locally; only the adapters differ.
 
-```mermaid
-flowchart TB
-    USER["On-call engineer<br/>browser"]
-    SLACK["Slack"]
-    OPENR["OpenRouter, outside AWS<br/>GPT-6 Luna, Titan embeddings"]
-    subgraph DEMO["demo-env: watched systems"]
-        CW["CloudWatch<br/>alarms, metrics, logs"]
-        SVC["checkout demo service<br/>Lambda, live alias, SSM flags"]
-        MON["Legacy monitor, simulated<br/>Lambda, function URL"]
-    end
-    subgraph EDGE["edge"]
-        CF["CloudFront<br/>dashboard from S3"]
-        APIGW["API Gateway<br/>HTTP API"]
-    end
-    subgraph WEB["web: Lambda"]
-        API["api Lambda<br/>FastAPI through Mangum"]
-        ALARMS["alarms Lambda"]
-        JOBS["jobs Lambda"]
-        PIPE["EventBridge Pipe<br/>bus, one rule per source"]
-        ACTIONS["actions Lambda"]
-    end
-    subgraph AGENT["agent"]
-        SNS["SNS topic"]
-        SQS["SQS FIFO jobs queue<br/>one message group per incident"]
-        SCHED["EventBridge Scheduler<br/>one-time schedules"]
-        RT["AgentCore Runtime<br/>the LangGraph agent"]
-        GW["AgentCore Gateway<br/>MCP, SigV4, Policy: Cedar"]
-        TOOLS["tools Lambda<br/>the same MCP servers as locally"]
-        IDENT["AgentCore Identity<br/>OpenRouter key"]
-    end
-    subgraph DATA["data"]
-        DDB["DynamoDB<br/>events, approvals, outbox, settings, checkpoints"]
-        S3["S3<br/>blobs, large checkpoints"]
-        VEC["S3 Vectors<br/>memory"]
-        COG["Cognito and SES<br/>sign-in, email codes"]
-        SSM["SSM Parameter Store<br/>Slack secrets, intake token"]
-    end
+![Components on AWS. CloudWatch alarms reach the alarms Lambda through SNS; the legacy monitor, Slack and the dashboard reach the api Lambda through API Gateway. Jobs go through an SQS FIFO queue to the jobs Lambda, which hands investigations to AgentCore Runtime. The agent reaches tools through AgentCore Gateway and Cedar, which invokes the tools Lambda. DynamoDB Streams feed an EventBridge Pipe to the actions Lambda, which applies AlertActions in each source.](diagrams/components-aws.svg)
 
-    USER -->|HTTPS| CF -->|"/api/*"| APIGW
-    USER -.->|"sign in: OIDC, PKCE"| COG
-    SLACK -->|signed clicks| APIGW
-    MON -->|"webhook, intake token"| APIGW
-    APIGW --> API
-    CW -->|alarm state change| SNS --> ALARMS
-    API & ALARMS -->|"events and outbox"| DDB
-    API & ALARMS -->|"investigate, resume"| SQS
-    SCHED -->|when due| SQS
-    SQS --> JOBS -->|InvokeAgentRuntime| RT
-    RT -->|"model, embeddings"| OPENR
-    RT -->|reads key| IDENT
-    RT -->|"checkpoints, events"| DDB
-    RT -->|blobs| S3
-    RT -->|memory search| VEC
-    RT -->|MCP over HTTPS| GW
-    API -->|"read-only, metric chart"| GW
-    GW --> TOOLS
-    TOOLS -->|"metrics, logs, deploy history"| CW
-    TOOLS -->|"rollback, concurrency, flags"| SVC
-    DDB -->|Streams| PIPE --> ACTIONS
-    ACTIONS -->|AlertAction| CW & MON
-```
+At the Gateway, Cedar lets only the agent's role call a mutating tool, for a service in the catalog, with an approval ID and within the tool's limits (#139). Some paths are left out of the drawing to keep it readable:
 
-The Lambdas and the agent also post to Slack through its Web API and read Slack's secrets from SSM Parameter Store; the tools Lambda needs neither. AgentCore Observability sends the agent's traces to CloudWatch.
+- **Metric chart:** the api Lambda reads metrics through the Gateway, read-only, for the incident page's chart.
+- **Timers:** the Lambdas create the Scheduler's one-time schedules.
+- **Slack:** the Lambdas and the agent post to Slack through its Web API and read Slack's secrets from SSM Parameter Store; the tools Lambda needs neither.
+- **Traces:** AgentCore Observability sends the agent's traces to CloudWatch.
+
+The diagrams are hand-drawn SVG files in `docs/diagrams/`, with their own light and dark colors (#178). Update them in the same change as the component, port or path they show.
 
 ## Seams
 

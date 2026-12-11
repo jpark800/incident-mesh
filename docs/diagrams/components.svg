@@ -1,0 +1,241 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 712" width="1200" height="712" role="img" aria-labelledby="title desc">
+  <title id="title">IncidentMesh components: the vendor-neutral design</title>
+  <desc id="desc">Vendor-neutral architecture. Alerts enter through per-source adapters as AlertEvent into the incident lifecycle, which pages through Slack, records state and outgoing AlertActions in the event log in one transaction, and schedules the LangGraph investigation. The graph uses ports for the chat model, read-only MCP tools, the retriever, the checkpointer, the blob store and the event log. Only the execute step, through the approval gate, calls mutating MCP tools, with an approval ID.</desc>
+  <defs>
+    <style>
+      :root {
+        --page: #F0F4F5; --panel: #FFFFFF; --ink: #073B4C; --muted: #4D6E78; --line: #9FB4BB; --arrow: #3E5F69;
+        --green-tint: #D5F6EC; --gold-tint: #FFEFC9; --coral-tint: #FDE1D7; --blue-tint: #D3EAF3;
+        --rasp: #D93360; --rasp-tint: #FBDDE5; --deep: #E1E9EB;
+        --sans: "Instrument Sans", "Helvetica Neue", Arial, sans-serif;
+        --mono: "JetBrains Mono", ui-monospace, Menlo, Consolas, monospace;
+      }
+      @media (prefers-color-scheme: dark) {
+        :root {
+          --page: #04232E; --panel: #000000; --ink: #CDD8DB; --muted: #8EA7AE; --line: #3B5964; --arrow: #A3B8BE;
+          --green-tint: #0B3B33; --gold-tint: #3A2F12; --coral-tint: #3D241C; --blue-tint: #0C3446;
+          --rasp: #FF6F91; --rasp-tint: #3E1522; --deep: #08303D;
+        }
+      }
+      .bg { fill: var(--panel); }
+      .b-core { fill: var(--page); }
+      .b-port, .b-web { fill: var(--green-tint); }
+      .b-edge { fill: var(--blue-tint); }
+      .b-agent, .b-model { fill: var(--gold-tint); }
+      .b-data { fill: var(--coral-tint); }
+      .b-demo { fill: var(--panel); }
+      .b-out { fill: var(--panel); stroke: var(--line); stroke-width: 1.5; stroke-dasharray: 5 4; }
+      .b-gate { fill: var(--rasp-tint); }
+      .b-plain { fill: var(--panel); stroke: var(--line); stroke-width: 1; }
+      .b-pause { fill: var(--panel); stroke: var(--arrow); stroke-width: 1.2; stroke-dasharray: 4 3; }
+      .p-demo { fill: var(--deep); }
+      .p-data { fill: none; stroke: var(--line); stroke-width: 1.2; stroke-dasharray: 2 4; }
+      .t { fill: var(--ink); font: 600 12.5px var(--sans); }
+      .s { fill: var(--muted); font: 400 10.5px var(--sans); }
+      .m { fill: var(--muted); font: 400 10px var(--mono); }
+      .pm { fill: var(--ink); font: 500 10.5px var(--mono); }
+      .lab { fill: var(--muted); font: 500 10px var(--sans); }
+      .labm { fill: var(--muted); font: 500 9.5px var(--mono); }
+      .k { fill: var(--muted); font: 400 11px var(--sans); }
+      .km { font: 400 10.5px var(--mono); }
+      .r { fill: var(--rasp); }
+      .pl { fill: var(--muted); font: 600 10.5px var(--sans); letter-spacing: .06em; text-transform: uppercase; }
+      .ln { fill: none; stroke: var(--arrow); stroke-width: 1.4; }
+      .ln.rr { stroke: var(--rasp); stroke-width: 2; }
+      .ln.dash { stroke-dasharray: 5 4; }
+      .ah { fill: var(--arrow); }
+      .ah-r { fill: var(--rasp); }
+    </style>
+    <marker id="vn-a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0L10,5L0,10z" class="ah"/></marker>
+    <marker id="vn-r" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0,0L10,5L0,10z" class="ah-r"/></marker>
+  </defs>
+
+  <rect class="bg" width="1200" height="712" rx="14"/>
+
+  <!-- outside systems -->
+  <rect class="b-out" x="24" y="56" width="152" height="92" rx="10"/>
+  <text class="t" x="36" y="78">Alert sources</text>
+  <text class="s" x="36" y="95">1..n monitoring systems</text>
+  <text class="s" x="36" y="110">such as Alertmanager</text>
+
+  <rect class="b-out" x="24" y="196" width="152" height="72" rx="10"/>
+  <text class="t" x="36" y="216">Dashboard</text>
+  <text class="s" x="36" y="232">Vite · React · TypeScript</text>
+  <text class="s" x="36" y="247">TanStack Query</text>
+
+  <rect class="b-out" x="24" y="300" width="152" height="72" rx="10"/>
+  <text class="t" x="36" y="320">Slack</text>
+  <text class="m" x="36" y="336">slack_sdk</text>
+  <text class="s" x="36" y="351">optional</text>
+
+  <!-- adapters and entry points -->
+  <rect class="b-edge" x="240" y="56" width="152" height="92" rx="10"/>
+  <text class="t" x="252" y="78">Source adapters</text>
+  <text class="s" x="252" y="95">one per source</text>
+  <text class="s" x="252" y="110">intake and action</text>
+  <text class="m" x="252" y="134">incimesh/sources</text>
+
+  <rect class="b-edge" x="240" y="196" width="152" height="104" rx="10"/>
+  <text class="t" x="252" y="216">API</text>
+  <text class="m" x="252" y="233">FastAPI</text>
+  <text class="s" x="252" y="249">OIDC token check</text>
+  <text class="s" x="252" y="264">decision endpoint</text>
+  <text class="s" x="252" y="279">intake webhook</text>
+
+  <!-- core -->
+  <rect class="b-core" x="464" y="56" width="416" height="92" rx="10"/>
+  <text class="t" x="476" y="78">Incident lifecycle</text>
+  <text class="m" x="868" y="78" text-anchor="end">core/lifecycle.py</text>
+  <text class="s" x="476" y="96">Plain code: groups alerts, pages, escalates, closes.</text>
+  <text class="s" x="476" y="111">Never waits for the investigation.</text>
+  <text class="m" x="476" y="134">Python 3.12 · pydantic</text>
+
+  <rect class="b-port" x="464" y="196" width="196" height="88" rx="10"/>
+  <text class="t" x="476" y="216">Event log</text>
+  <text class="m" x="476" y="232">EventStore</text>
+  <text class="s" x="476" y="248">events, approvals, outbox</text>
+  <text class="s" x="476" y="263">local: SQLite</text>
+
+  <rect class="b-port" x="684" y="196" width="196" height="88" rx="10"/>
+  <text class="t" x="696" y="216">Scheduler</text>
+  <text class="m" x="696" y="232">Scheduler port</text>
+  <text class="s" x="696" y="248">investigation jobs, timers</text>
+  <text class="s" x="696" y="263">local: SQLite, worker loop</text>
+
+  <rect class="b-core" x="464" y="332" width="416" height="264" rx="10"/>
+  <text class="t" x="476" y="352">Investigation graph</text>
+  <text class="m" x="868" y="352" text-anchor="end">LangGraph · core/investigation.py</text>
+
+  <rect class="b-model" x="484" y="392" width="112" height="28" rx="7"/>
+  <text class="pm" x="540" y="410" text-anchor="middle">investigate</text>
+  <rect class="b-model" x="616" y="392" width="112" height="28" rx="7"/>
+  <text class="pm" x="672" y="410" text-anchor="middle">diagnose</text>
+  <rect class="b-plain" x="748" y="392" width="112" height="28" rx="7"/>
+  <text class="pm" x="804" y="410" text-anchor="middle">publish</text>
+
+  <rect class="b-pause" x="484" y="456" width="106" height="28" rx="7"/>
+  <text class="pm" x="537" y="474" text-anchor="middle">await_decision</text>
+  <rect class="b-plain" x="606" y="456" width="72" height="28" rx="7"/>
+  <text class="pm" x="642" y="474" text-anchor="middle">execute</text>
+  <rect class="b-plain" x="694" y="456" width="60" height="28" rx="7"/>
+  <text class="pm" x="724" y="474" text-anchor="middle">verify</text>
+  <rect class="b-plain" x="770" y="456" width="90" height="28" rx="7"/>
+  <text class="pm" x="815" y="474" text-anchor="middle">write_back</text>
+
+  <rect class="b-model" x="484" y="528" width="12" height="12" rx="3"/>
+  <text class="s" x="502" y="538">calls the model</text>
+  <rect class="b-plain" x="484" y="550" width="12" height="12" rx="3"/>
+  <text class="s" x="502" y="560">plain code</text>
+  <rect class="b-pause" x="484" y="572" width="12" height="12" rx="3"/>
+  <text class="s" x="502" y="582">pauses for a decision</text>
+
+  <rect class="b-gate" x="464" y="632" width="416" height="64" rx="10"/>
+  <text class="t r" x="476" y="652">Approval gate</text>
+  <text class="m" x="868" y="652" text-anchor="end">core/approvals.py</text>
+  <text class="s" x="476" y="669">Policy allows the approver · no self-approval</text>
+  <text class="s" x="476" y="685">Bound to one action · single-use · expiring</text>
+
+  <!-- ports used by the graph -->
+  <text class="pl" x="960" y="322">Ports the graph uses</text>
+  <rect class="b-port" x="960" y="332" width="216" height="50" rx="10"/>
+  <text class="t" x="972" y="350">Chat model</text>
+  <text class="s" x="972" y="364">LangChain chat-model interface</text>
+  <text class="s" x="972" y="377">scripted, OpenRouter, Ollama</text>
+
+  <rect class="b-port" x="960" y="390" width="216" height="50" rx="10"/>
+  <text class="t" x="972" y="408">Retriever</text>
+  <text class="s" x="972" y="422">runbooks and past incidents</text>
+  <text class="s" x="972" y="435">local: BM25 or fastembed</text>
+
+  <rect class="b-port" x="960" y="448" width="216" height="50" rx="10"/>
+  <text class="t" x="972" y="466">Checkpointer</text>
+  <text class="s" x="972" y="480">LangGraph checkpointer</text>
+  <text class="s" x="972" y="493">local: SQLite</text>
+
+  <rect class="b-port" x="960" y="506" width="216" height="50" rx="10"/>
+  <text class="t" x="972" y="524">BlobStore</text>
+  <text class="s" x="972" y="538">full tool outputs</text>
+  <text class="s" x="972" y="551">local: filesystem</text>
+
+  <rect class="b-port" x="960" y="568" width="216" height="128" rx="10"/>
+  <text class="t" x="972" y="588">MCP tool servers</text>
+  <text class="m" x="972" y="605">Python MCP SDK</text>
+  <text class="s" x="972" y="621">metrics, logs, deploys, actions</text>
+  <text class="s" x="972" y="637">namespaced by source</text>
+  <text class="s" x="972" y="653">local: in-process, fixtures</text>
+  <text class="s r" x="972" y="675">Each action re-checks its approval</text>
+
+  <!-- arrows -->
+  <path class="ln dash" d="M500,56V30H10V336H22" marker-end="url(#vn-a)"/>
+  <text class="lab" x="255" y="24" text-anchor="middle">page: Slack message, plus the dashboard inbox</text>
+
+  <path class="ln" d="M176,84H238" marker-end="url(#vn-a)"/>
+  <text class="lab" x="208" y="78" text-anchor="middle">alert</text>
+  <path class="ln" d="M240,124H178" marker-end="url(#vn-a)"/>
+  <text class="lab" x="208" y="118" text-anchor="middle">status</text>
+  <path class="ln" d="M392,84H462" marker-end="url(#vn-a)"/>
+  <text class="labm" x="428" y="78" text-anchor="middle">AlertEvent</text>
+  <path class="ln" d="M464,124H394" marker-end="url(#vn-a)"/>
+  <text class="labm" x="428" y="118" text-anchor="middle">AlertAction</text>
+
+  <path class="ln" d="M540,148V194" marker-end="url(#vn-a)"/>
+  <text class="lab" x="548" y="176">state and outbox, one transaction</text>
+  <path class="ln" d="M800,148V194" marker-end="url(#vn-a)"/>
+  <text class="lab" x="808" y="176">jobs, timers</text>
+
+  <path class="ln" d="M176,232H238" marker-end="url(#vn-a)"/>
+  <text class="lab" x="208" y="226" text-anchor="middle">HTTPS</text>
+  <path class="ln" d="M176,336H208V284H238" marker-end="url(#vn-a)"/>
+  <text class="lab" x="192" y="330" text-anchor="middle">clicks</text>
+  <path class="ln" d="M392,248H462" marker-end="url(#vn-a)"/>
+  <text class="lab" x="428" y="242" text-anchor="middle">reads</text>
+  <path class="ln" d="M372,196V172H484V150" marker-end="url(#vn-a)"/>
+  <text class="lab" x="428" y="166" text-anchor="middle">decisions</text>
+
+  <path class="ln" d="M800,284V330" marker-end="url(#vn-a)"/>
+  <text class="lab" x="808" y="312">run job</text>
+  <path class="ln" d="M600,332V286" marker-end="url(#vn-a)"/>
+  <text class="lab" x="608" y="312">tool calls, diagnosis</text>
+
+  <path class="ln" d="M512,392C512,372 568,372 568,390" marker-end="url(#vn-a)"/>
+  <text class="lab" x="576" y="386">until done</text>
+  <path class="ln" d="M596,406H614" marker-end="url(#vn-a)"/>
+  <path class="ln" d="M728,406H746" marker-end="url(#vn-a)"/>
+  <path class="ln" d="M804,420V438H537V454" marker-end="url(#vn-a)"/>
+  <path class="ln" d="M590,470H604" marker-end="url(#vn-a)"/>
+  <path class="ln" d="M678,470H692" marker-end="url(#vn-a)"/>
+  <path class="ln" d="M754,470H768" marker-end="url(#vn-a)"/>
+
+  <path class="ln" d="M880,357H958" marker-end="url(#vn-a)"/>
+  <text class="lab" x="920" y="351" text-anchor="middle">messages</text>
+  <path class="ln" d="M880,415H958" marker-end="url(#vn-a)"/>
+  <text class="lab" x="920" y="409" text-anchor="middle">search, add</text>
+  <path class="ln" d="M880,473H958" marker-end="url(#vn-a)"/>
+  <text class="lab" x="920" y="467" text-anchor="middle">each step</text>
+  <path class="ln" d="M880,531H958" marker-end="url(#vn-a)"/>
+  <text class="lab" x="920" y="525" text-anchor="middle">full output</text>
+  <path class="ln" d="M880,582H958" marker-end="url(#vn-a)"/>
+  <text class="lab" x="920" y="576" text-anchor="middle">read-only</text>
+
+  <path class="ln rr" d="M642,484V629" marker-end="url(#vn-r)"/>
+  <text class="lab r" x="650" y="616">approved action</text>
+  <path class="ln rr" d="M880,664H957" marker-end="url(#vn-r)"/>
+  <text class="labm r" x="920" y="658" text-anchor="middle">approval_id</text>
+
+  <!-- key -->
+  <text class="pl" x="960" y="66">Key</text>
+  <rect class="b-core" x="960" y="78" width="18" height="12" rx="3"/>
+  <text class="k" x="986" y="88">Core code</text>
+  <rect class="b-port" x="960" y="98" width="18" height="12" rx="3"/>
+  <text class="k" x="986" y="108">Port, with its local implementation</text>
+  <rect class="b-edge" x="960" y="118" width="18" height="12" rx="3"/>
+  <text class="k" x="986" y="128">Adapter or entry point</text>
+  <rect class="b-out" x="960" y="138" width="18" height="12" rx="3"/>
+  <text class="k" x="986" y="148">Outside system</text>
+  <rect class="b-model" x="960" y="158" width="18" height="12" rx="3"/>
+  <text class="k" x="986" y="168">Graph step that calls the model</text>
+  <path class="ln rr" d="M960,184H978"/>
+  <text class="k" x="986" y="188">Changes a system; needs an approval</text>
+  <path class="ln dash" d="M960,204H978"/>
+  <text class="k" x="986" y="208">Notification</text>
+</svg>
