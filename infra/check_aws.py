@@ -139,6 +139,8 @@ def check(api: httpx.Client, email: str) -> None:
     ).raise_for_status()
     try:
         incident_id = os.environ.get("INCIMESH_CHECK_INCIDENT") or launch(api)
+        # The Deploy workflow names this incident in its summary if the check fails (#160).
+        print(f"Incident: {incident_id}", flush=True)
         print(f"Waiting for the agent's proposal on {incident_id}.")
 
         def read() -> dict[str, Any]:

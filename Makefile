@@ -49,6 +49,7 @@ DEPENDENTS_demo-env :=
 # Not the up-, down- and init- pattern targets: make skips pattern rules for phony targets.
 .PHONY: up down deploy pause nuke package deploy-agent seed-memory check-aws check-paused contract-aws \
 	tf-check plan-check dashboard check-staging store-build fetch-build ci-logs store-logs compat github-secrets \
+	rollback rollback-target record-passed \
 	clean local bootstrap langfuse-env langfuse-up langfuse-down langfuse-nuke check-langfuse
 
 ifeq ($(STACK),)
@@ -243,6 +244,34 @@ store-build:
 
 fetch-build:
 	aws s3 cp s3://$(ARTIFACTS_BUCKET)/builds/$(COMMIT).tar.gz - | tar -xzf -
+
+# Rollback (#160). After the health, dashboard and contract checks pass on staging, the Deploy
+# workflow records the commit; a rollback returns to the newest commit recorded.
+record-passed:
+	uv run python -m incimesh.deploy.rollback record $(ARTIFACTS_BUCKET) $(COMMIT)
+
+# The commit a rollback redeploys: REF, a tag or commit, or else the newest that passed on staging
+# other than FAILED or, without it, other than the one staging runs now. Its build must be stored.
+# With TARGET_FILE, `rollback-target` writes it there instead of printing it.
+ROLLBACK_TARGET = uv run python -m incimesh.deploy.rollback target $(ARTIFACTS_BUCKET) \
+	"$$($(call TERRAFORM,web) output -raw api_url)" "$(REF)" $(if $(FAILED),--failed $(FAILED))
+
+rollback-target: init-web
+	$(ROLLBACK_TARGET) > $(or $(TARGET_FILE),/dev/stdout)
+
+# Redeploys that commit with its own Makefile, Terraform code and stored build, from a git worktree,
+# then checks that staging runs it and the dashboard loads (#178): the commit passed the contract
+# tests when it was first deployed. Then it records the commit again, if it had passed before. The data stays: a plan that would delete or replace data stops,
+# as in a deploy, unless ALLOW_DESTRUCTIVE=1 (#161, #174). Works from this machine with no GitHub,
+# given the commit here.
+ROLLBACK_TARGETS := deploy seed-memory check-staging
+rollback: init-web
+	@commit=$$($(ROLLBACK_TARGET)) || exit 1; \
+	echo "Rolling staging back to $$commit."; \
+	ARTIFACTS_BUCKET=$(ARTIFACTS_BUCKET) ./infra/rollback.sh $$commit $(ROLLBACK_TARGETS) \
+		&& uv run python -m incimesh.deploy.rollback record $(ARTIFACTS_BUCKET) $$commit --again \
+		&& echo "Staging runs $$commit again. The next push to main deploys main again: to keep this," \
+		&& echo "revert the change on main through a pull request (git revert -m 1 <merge commit>)."
 
 # A deploy run's logs, which the workflows keep in the artifacts bucket, since the repository's
 # workflow logs are public (#169). RUN is the run's ID; without STEP, it lists them.

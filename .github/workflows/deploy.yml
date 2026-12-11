@@ -2,6 +2,9 @@
 # passes, and it deploys the build Check made, so what deploys is what was checked. The calling job
 # queues on the `staging` group with Pause: one runs at a time, and none is cancelled.
 #
+# If the deploy fails, or the health, dashboard or contract checks after it, the job redeploys the
+# last commit that passed on staging and checks its health and the dashboard (#160, #178, #179).
+#
 # The repository is public, and so are its workflow logs. Each step's output goes to a log file
 # that the job copies to the artifacts bucket; the workflow's log shows only whether each step
 # passed. `make ci-logs RUN=<run ID>` reads the rest from a Mac (#169).
@@ -114,18 +117,61 @@ jobs:
           name: build-${{ github.sha }}
       - name: Keep the build for rollbacks
         run: infra/ci/quiet.sh store-build make store-build
-      - name: Deploy the stacks and the dashboard
+      - id: deploy
+        name: Deploy the stacks and the dashboard
         env:
           ALLOW_DESTRUCTIVE: ${{ needs.approve.result == 'success' && '1' || '' }}
         run: infra/ci/quiet.sh deploy make deploy
-      - name: Seed memory
+      - id: seed
+        name: Seed memory
         run: infra/ci/quiet.sh seed-memory make seed-memory
-      - name: Health and the dashboard
+      - id: staging
+        name: Health and the dashboard
         run: infra/ci/quiet.sh check-staging make check-staging
-      - name: Contract tests on AWS
+      - id: contract
+        name: Contract tests on AWS
         run: infra/ci/quiet.sh contract-aws make contract-aws
-      - name: One scenario end to end
+      # A rollback returns to the newest commit recorded as passed.
+      - name: Record that this commit passed
+        run: infra/ci/quiet.sh record-passed make record-passed
+      - id: e2e
+        name: One scenario end to end
         run: infra/ci/quiet.sh check-aws make check-aws
+      # Only a failure from the deploy on rolls back: before it, staging hasn't changed. The
+      # rollback doesn't inherit an approval for a destructive deploy, so a rollback that would
+      # delete or replace data stops at the plan check (#174).
+      - name: Roll back to the last commit that passed
+        if: >-
+          failure() && (steps.deploy.outcome == 'failure' || steps.seed.outcome == 'failure'
+          || steps.staging.outcome == 'failure' || steps.contract.outcome == 'failure')
+        env:
+          FAILED: ${{ github.sha }}
+        run: |
+          status=0
+          infra/ci/quiet.sh rollback make rollback FAILED="$FAILED" || status=$?
+          to=$(sed -n 's/^Rolling staging back to \([0-9a-f]\{40\}\)\.$/\1/p' "$RUNNER_TEMP/logs/rollback.log")
+          {
+            if [ "$status" = 0 ]; then
+              echo "**Rolled back:** staging runs ${to:0:7} again, and its health and dashboard check passed."
+              echo "The next push to \`main\` deploys \`main\` again. To keep ${FAILED:0:7} off staging, revert it on \`main\` through a pull request."
+            else
+              echo "**The rollback failed**${to:+ on ${to:0:7}}, so staging may still run ${FAILED:0:7}. Read its log, then run the Rollback workflow, which asks for an approval if the rollback deletes or replaces data."
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+          exit "$status"
+      # check-aws runs a real model, and one failure can be chance, so it doesn't roll back (#160).
+      - name: Name the incident to look at
+        if: failure() && steps.e2e.outcome == 'failure'
+        run: |
+          incident=$(sed -n 's/^Incident: \([A-Za-z0-9_-]*\)$/\1/p' "$RUNNER_TEMP/logs/check-aws.log" | tail -n 1)
+          {
+            echo "**check-aws failed, and staging wasn't rolled back:** it runs a real model, and one failure can be chance."
+            if [ -n "$incident" ]; then
+              echo "Look at incident \`$incident\` on the dashboard, at \`/incidents/$incident\`."
+            else
+              echo "It failed before an incident opened."
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
       - name: Keep the logs in the artifacts bucket
         if: always()
         run: make store-logs
