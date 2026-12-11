@@ -44,6 +44,25 @@ How a change moves from the Mac through GitHub to AWS. Solid parts are built (P1
 
 **Logs:** workflow logs are public, like the repository. Deploy and Pause write each step's output to the artifacts bucket and show only whether it passed; `make ci-logs RUN=<run ID>` reads them (#169).
 
+## What a merge's deploy changes on staging
+
+Every push to `main` deploys; Check has no path filter. So even a merge that changes only the docs updates a few things on staging and runs a real incident through it. Beyond that, a deploy applies whatever the commit changed in a stack.
+
+| Part of staging | When a deploy changes it |
+| :--- | :--- |
+| Artifacts bucket | Every deploy: the build, under its commit, and the run's step logs, each kept 90 days (#160, #169) |
+| The api Lambda's settings | Every deploy: the commit and release tag it reports, so its next request starts cold. No other function's settings change (#157) |
+| Seed memory | Every deploy: replaced in S3 Vectors from `data/`, with documents removed from `data/` deleted (#181) |
+| Dashboard | Every deploy: changed files uploaded, `index.html` last, and CloudFront's copies of the files outside `assets/` and of `config.json` invalidated (#171) |
+| What the deploy's tests leave | Every deploy: `make check-aws` adds one `checkout` incident with its pages, a Slack message when Slack is on, a launch counted against the day's limits, a rollback of the demo service, the sources' status updates and a written-back resolution in memory. It restores the roster and deletes its temporary user. `make contract-aws` deletes what it makes |
+| `demo-env` | Made again in full when the nightly pause removed it: the demo service, its alarms, the traffic generator's role and the legacy monitor with a new API key (#150) |
+| Lambda and agent code | When the build changes. The zips are reproducible, so an unchanged build updates nothing. A change to the `incimesh` package, the scenarios or `config/aws/` updates the four `web` Lambdas, the tools Lambda and the agent runtime together; a change under `incimesh/demo/` also updates the demo service, its traffic generator and the legacy monitor |
+| Gateway tools | When `config/aws/sources.yaml` changes a source's tools |
+| Other infrastructure | When the commit changes a stack's Terraform: roles and policies, Cedar policies, queues, rules, schedules, alarms, API routes, functions' settings. A plan that deletes or replaces data or an address in `edge` or `data` waits for an approval (#174) |
+| Secrets and settings from GitHub | Slack's secrets and the OpenRouter key only when the code raises their version number; Google's client ID and secret, the email addresses and the Slack channel when their values change. See "When each secret is written" in [ARCHITECTURE.md](ARCHITECTURE.md) |
+| Stored data | Never deleted or migrated by a deploy: incidents, events, settings, users and written-back memory stay. New code reads old records (#170) |
+| `bootstrap` | Never: it is applied from the Mac only, and the deploy role can't change it (#172) |
+
 ## Versions and releases
 
 - **Tags:** `vX.Y.Z`, starting at `v0.1.0`. The tag is the version; no workflow commits a version bump.

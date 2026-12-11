@@ -467,6 +467,18 @@ Where each secret starts, where it is kept and which role reads it; then which I
 
 **Secrets.** Four start in `.env` and are copied to GitHub's `staging` environment by `make github-secrets`; Terraform generates the intake token and the legacy monitor's key. Terraform writes every secret through a write-only argument, so none is in a plan or the state, except Google's client secret, which Cognito's provider takes as an ordinary argument and the `data` stack's state keeps (#120, #123, #172). The OpenRouter key is read with a workload token: the one AgentCore Runtime gives the agent, or one the Lambdas get for `incimesh-lambdas`. The rest are SecureString parameters, read at cold start. Slack's signing secret never leaves AWS: Slack signs each request with its own copy, and the api Lambda checks the signature.
 
+**When each secret is written.** Every deploy passes the secrets to Terraform, but Terraform keeps no copy of a write-only value, so it can't tell whether one changed. It writes one only when the resource is made or the value's version number in the code goes up.
+
+| Secret | Written to AWS when |
+| :--- | :--- |
+| Slack's bot token and signing secret | The `data` stack makes the parameters, or `slack_secrets_version` goes up. The version is also in the `web` stack's Lambdas' settings, so raising it restarts them and they read the new values |
+| OpenRouter key | The `agent` stack makes the credential provider, or `openrouter_api_key_version` goes up |
+| Intake token | The `data` stack makes the parameter. `make pause` and `make down` keep it; `make nuke` removes it |
+| Legacy monitor's key | `demo-env` is made, so each rebuild after a pause makes a new key. The Lambdas read it on each call, not at cold start, so none keeps the old one |
+| Google's client secret | Its value in `.env` or GitHub's environment changes: Terraform compares it with the state on each plan |
+
+**Rotating a write-only secret:** change it in `.env`, run `make github-secrets`, and raise its version number in the code through a pull request. Changing the value alone writes nothing.
+
 ![IAM roles and connections on AWS. TLS from outside ends at CloudFront, API Gateway, Cognito's login domain and the legacy monitor's function URL. CloudFront opens a new TLS 1.2 connection to API Gateway. The agent, the Lambdas and the tools Lambda share the incimesh-runtime policy and call AWS APIs signed with SigV4; API Gateway, the jobs queue, the outbox pipe and the alarms topic invoke the Lambdas inside AWS. The Gateway's Cedar policy lets only incimesh-agent call mutating tools.](diagrams/roles-aws.svg)
 
 - **Where TLS from outside ends:** at CloudFront, with its `*.cloudfront.net` certificate, and at API Gateway, Cognito's login domain and the legacy monitor's function URL, each with AWS's certificate. CloudFront sends `/api/*` on to API Gateway over a new TLS 1.2 connection. Slack and the legacy monitor call API Gateway's own address.

@@ -158,6 +158,16 @@ They read the AWS profile, the region, the budget address and the OpenRouter key
 | `make pause`, `make nuke` | Destroy the demo environment; destroy everything, data and state included | Phase 6 |
 | `make tf-check` | Terraform's format and validate checks for every stack, with no backend and no AWS access, as the Check workflow runs them (#157) | Built (P1) |
 
+**What pausing and tearing down remove.** The nightly Pause workflow runs `make pause`, and the next deploy makes `demo-env` again. What a deploy changes is in "What a merge's deploy changes on staging" in [CICD.md](CICD.md); when each secret is written is in "Secrets, roles and connections (AWS)" in [ARCHITECTURE.md](ARCHITECTURE.md).
+
+| Stack | `make pause` | `make down` | `make nuke` |
+| :--- | :--- | :--- | :--- |
+| `demo-env`: the demo service, the legacy monitor and its key, the alarms | Removed | Removed | Removed |
+| `web`, `agent`: the Lambdas, the agent, the queues, the Gateway, the OpenRouter key | Kept | Removed | Removed |
+| `data`: the tables, the buckets, the memory index, Cognito, the SSM secrets | Kept | Kept | Removed |
+| `edge`: the API's and the dashboard's addresses | Kept | Kept | Removed |
+| `bootstrap`: Terraform's state, the budget alarm, the artifacts bucket, the deploy role | Kept | Kept | Removed |
+
 ## Make targets (self-hosted Langfuse)
 
 They read the Langfuse settings from `.env` (#155). See "Tracing and evals" in [ARCHITECTURE.md](ARCHITECTURE.md).
