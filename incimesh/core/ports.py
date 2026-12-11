@@ -128,7 +128,15 @@ class BlobStore(Protocol):
 
 
 class Retriever(Protocol):
-    def add(self, document: MemoryDocument) -> None: ...
+    def add(self, document: MemoryDocument) -> None:
+        """Add or replace the document, such as a written-back resolution or a scenario fixture.
+        `replace_seed` never removes it."""
+        ...
+
+    def replace_seed(self, documents: Sequence[MemoryDocument]) -> list[str]:
+        """Make the seed memory exactly these documents: add or replace each, then remove the
+        seed documents not among them. Returns the IDs removed (#195)."""
+        ...
 
     def search(
         self,

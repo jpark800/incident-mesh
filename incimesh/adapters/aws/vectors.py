@@ -8,7 +8,7 @@ model ranks the documents that pass the filters, and the relevance model then dr
 judges unrelated, keeping the ranking. The index uses the cosine distance.
 """
 
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from typing import TYPE_CHECKING, Literal
 
 from langchain_core.embeddings import Embeddings
@@ -19,10 +19,14 @@ from incimesh.core.models import AlertType, MemoryDocument
 
 if TYPE_CHECKING:
     from types_boto3_s3vectors.client import S3VectorsClient
-    from types_boto3_s3vectors.type_defs import PutInputVectorTypeDef
+    from types_boto3_s3vectors.type_defs import ListVectorsInputTypeDef, PutInputVectorTypeDef
 
 DOCUMENT = "document"
 """The non-filterable metadata key that holds the document."""
+SEED = "seed"
+"""Marks the seed memory, so replacing it leaves written-back resolutions and fixtures (#195)."""
+BATCH = 500
+"""The most vectors one put or delete takes."""
 CANDIDATES = 100
 """Chunks a search ranks: enough for the best chunk of every document in memory."""
 
@@ -47,8 +51,40 @@ class S3VectorsRetriever:
     def add(self, document: MemoryDocument) -> None:
         self.load([document])
 
-    def load(self, documents: list[MemoryDocument]) -> None:
+    def replace_seed(self, documents: Sequence[MemoryDocument]) -> list[str]:
+        """Writes the seed documents first and removes the old ones after, so a search meanwhile
+        never finds the seed memory missing."""
+        self.load(documents, seed=True)
+        keep = {doc.id for doc in documents}
+        removed = sorted(key for key in self.seed_keys() if key not in keep)
+        for start in range(0, len(removed), BATCH):
+            self.client.delete_vectors(
+                vectorBucketName=self.bucket,
+                indexName=self.index,
+                keys=removed[start : start + BATCH],
+            )
+        return removed
+
+    def seed_keys(self) -> list[str]:
+        """The keys of every vector marked as seed memory, page by page."""
+        keys: list[str] = []
+        request: ListVectorsInputTypeDef = {
+            "vectorBucketName": self.bucket,
+            "indexName": self.index,
+            "returnMetadata": True,
+        }
+        while True:
+            page = self.client.list_vectors(**request)
+            keys += [v["key"] for v in page["vectors"] if v.get("metadata", {}).get(SEED) is True]
+            token = page.get("nextToken")
+            if not token:
+                return keys
+            request["nextToken"] = token
+
+    def load(self, documents: Sequence[MemoryDocument], seed: bool = False) -> None:
         """Add or replace the documents, in batches as S3 Vectors allows."""
+        if not documents:
+            return
         vectors = self.embeddings.embed_documents([text(doc) for doc in documents])
         entries: list[PutInputVectorTypeDef] = [
             {
@@ -59,15 +95,16 @@ class S3VectorsRetriever:
                     "service": doc.service,
                     "alert_types": list(doc.alert_types),
                     DOCUMENT: doc.model_dump_json(),
+                    **({SEED: True} if seed else {}),
                 },
             }
             for doc, vector in zip(documents, vectors, strict=True)
         ]
-        for start in range(0, len(entries), 500):
+        for start in range(0, len(entries), BATCH):
             self.client.put_vectors(
                 vectorBucketName=self.bucket,
                 indexName=self.index,
-                vectors=entries[start : start + 500],
+                vectors=entries[start : start + BATCH],
             )
 
     def search(

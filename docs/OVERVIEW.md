@@ -127,7 +127,7 @@ Available in both reference implementations.
 - Looking up and paging the on-call rotations of the teams that own the affected systems. The incident commander brings them in manually; each incident shows the owning team and a link to its rotation.
 - Email notifications. Email addresses are stored for later use.
 - Adapters for real third-party sources beyond CloudWatch (for example Prometheus or Datadog). The source adapter interface is the extension point.
-- Multi-region high availability and other production hardening.
+- Production hardening, which [PLAN_PRODUCTION.md](PLAN_PRODUCTION.md) plans separately, including failover to a second region. The AWS reference runs in one region.
 
 ## Success criteria
 

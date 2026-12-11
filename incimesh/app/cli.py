@@ -254,14 +254,18 @@ def parser() -> argparse.ArgumentParser:
 
 def seed_memory(runtime: Runtime, _: argparse.Namespace) -> None:
     """The local profile loads the seed memory from its files at startup; on AWS the memory is
-    kept in S3 Vectors, so each deploy adds the seed memory once. Documents keep their IDs, so
-    adding them again replaces them."""
+    kept in S3 Vectors, so each deploy replaces the seed memory there. Documents keep their IDs,
+    so adding them again replaces them, and seed documents no longer in the files are removed
+    (#195). Written-back resolutions and scenario fixtures stay."""
     if runtime.config.profile == "local":
         sys.exit("incimesh: the local profile loads the seed memory at startup")
     documents = seed_documents(runtime.config.memory_dir)
-    for document in documents:
-        runtime.retriever.add(document)
-    print(f"added {len(documents)} memory documents")
+    if not documents:
+        sys.exit(f"incimesh: no seed memory in {runtime.config.memory_dir}; nothing was changed")
+    removed = runtime.retriever.replace_seed(documents)
+    print(f"added {len(documents)} memory documents, removed {len(removed)}")
+    for doc_id in removed:
+        print(f"  removed {doc_id}")
 
 
 def main(argv: Sequence[str] | None = None) -> None:

@@ -105,7 +105,8 @@ Used by both reference implementations.
 
 ## To decide
 
-Nothing at the moment.
+- **Production's second region (#193, #194):** where production's data is replicated and its standby runs, in a region that offers every AgentCore service used. Chosen when production is planned.
+- **Production's domain (#194):** failover routing needs a domain of its own in Route 53. Staging keeps AWS's default addresses.
 
 ## Considered and not used
 

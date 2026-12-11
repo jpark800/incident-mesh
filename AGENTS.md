@@ -24,7 +24,7 @@ IncidentMesh is an AI incident-response agent that works across several monitori
 ## Working on the docs
 
 - **Where files go.** Docs, including the README, go in `docs/`; only `AGENTS.md` and `CLAUDE.md` stay at the root. Seed memory goes in `data/runbooks/` and `data/incidents/`; eval data goes in `data/evals/`. Configuration goes in `config/<profile>/`, and scenarios in `scenarios/` with their fixtures in `scenarios/fixtures/<id>/`.
-- **Keep the docs consistent.** When a decision changes, update OVERVIEW.md, ARCHITECTURE.md, CICD.md, STACK.md, PLAN.md and PLAN_PRODUCTION.md where they are affected, and add a row to DECISIONS.md. When a phase 0 or later choice settles an item under "To decide" in STACK.md, move it into the right table.
+- **Keep the docs consistent.** When a decision changes, update OVERVIEW.md, ARCHITECTURE.md, CICD.md, STACK.md, PLAN.md and PLAN_PRODUCTION.md where they are affected, and add a row to DECISIONS.md. When something a diagram in `docs/diagrams/` shows changes, update that diagram too. When a phase 0 or later choice settles an item under "To decide" in STACK.md, move it into the right table.
 - **Keep STATUS.md current,** including its HTTP API, CLI and MCP tables, when an endpoint, command or tool is added or changed.
 - **DECISIONS.md is append-only.** New rows go at the end, numbered in sequence, under a dated heading, with a reason. To reverse a decision, add a new row saying what it replaces and mark the old row "Superseded by #N". Don't delete old rows.
 - **Claims rest on the architecture.** Don't claim what evals "prove", compliance, or anything the design doesn't enforce in code.
@@ -49,6 +49,7 @@ Don't weaken these in code or docs without a recorded decision.
 ## Building
 
 - **Ports and adapters, one composition root.** Configuration selects adapters and sources. Don't branch on vendor inside the core.
+- **Vendor code goes in a vendor subpackage,** such as `incimesh/app/aws/`. The package's vendor-neutral modules don't import it. Do the same in `mcp_servers/` if a vendor-specific server is ever needed.
 - **Reuse existing interfaces.** LangChain's chat-model and LangGraph's checkpointer interfaces are the ports. Write a new interface only where none exists.
 - **MCP is the tool seam.** Tools are namespaced by source (`cloudwatch-prod.query_metrics`).
 - **Contract tests for every interface,** run against every implementation, including each source's intake and action adapters.

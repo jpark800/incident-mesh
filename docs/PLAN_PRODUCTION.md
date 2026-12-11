@@ -115,7 +115,7 @@ A future item, not planned: only the user would see the issues it makes (#186). 
 
 ## Phase P4: Security and secrets (scoped, future)
 
-**Already in place:** `.env` kept out of git; SSM Parameter Store for Slack's secrets and the intake token; AgentCore Identity for the OpenRouter key, read with each workload's own identity (#120, #123); Cognito sign-in through the generic OIDC check, with the roster deciding who acts (#119); Slack request signatures checked; each function's role limited to its own log group (#149); the approval gate and its invariants (AGENTS.md); AgentCore Policy as a second guardrail (#139); the adversarial scenarios A1 to A8. P1 adds the OIDC deploy role and keeps AWS keys out of GitHub.
+**Already in place:** `.env` kept out of git; SSM Parameter Store for Slack's secrets and the intake token; AgentCore Identity for the OpenRouter key, read with each workload's own identity (#120, #123); Cognito sign-in through the generic OIDC check, with the roster deciding who acts (#119); Slack request signatures checked; each function's role limited to its own log group (#149); the approval gate and its invariants (AGENTS.md); AgentCore Policy as a second guardrail (#139); the adversarial scenarios A1 to A8. P1 adds the OIDC deploy role and keeps AWS keys out of GitHub. ARCHITECTURE.md's "Secrets, roles and connections" draws where each secret is kept, which role reads it, and how each connection is secured.
 
 **Still to do:**
 
@@ -136,9 +136,19 @@ A future item, not planned: only the user would see the issues it makes (#186). 
 - **What reaches the model provider:** logs, alerts and memory can hold personal or secret data. Decide what to redact before a model sees it, and record the provider's data-retention terms, dated.
 - **Retention and deletion:** how long events, incidents, checkpoints, blobs, memory and user accounts are kept, and how a person's data is deleted on request.
 - **Backups and restore:** point-in-time recovery for the tables, versioning for the buckets, and a restore drill with a measured time.
+- **Data in a second region (production only, #193):** replicate the tables, the buckets and the memory index to a second region, so losing production's region doesn't lose incidents, approvals or memory. Set a target for how much recent data a region loss may lose; the failover drill below measures it. Staging stays in one region. Replication doesn't replace the backups above: it copies bad writes and deletions too.
+- **Failover to the second region (production only, #194):** a standby of every stack in the second region, on the replicated data, that takes over without waiting for a person when production's region fails, so paging goes on. Set a target for how long a region loss may stop paging. The work:
+  - **Routing:** production's own domain in Route 53, with failover records and health checks on the health endpoint, for intake, the API, Slack's requests and the dashboard.
+  - **Taking over:** how the standby learns it is active. It then turns on outbox delivery, rebuilds pending escalation timers from the event log and resumes stuck runs from their checkpoints.
+  - **Sign-in:** a second user pool with the same sign-in methods and groups, and its redirect address in Google's client.
+  - **Secrets:** Slack's secrets, the intake token and the model provider's key in both regions, and rotated in both (P4).
+  - **Approvals:** honored only in the region that granted them; a proposal approved before a failover is approved again after it.
+  - **Deploys:** each production deploy updates both regions with the same build (CICD.md).
+  - **Failing back:** by hand, once the primary is healthy and replication has caught up.
+  - **Drill:** with the primary's functions and agent stopped while alerts arrive, the standby pages within the target, an escalation timer fires, a stuck investigation resumes, an approval granted before the failover is refused and a new one runs the action once. Failing back then loses nothing.
 - **An audit log that can't be edited:** the event log is append-only by convention; decide whether it must be enforced, for example with S3 Object Lock on an exported copy.
 - **Memory safety:** who reviews what an incident writes back into memory, since memory steers later diagnoses, and how a bad entry is found and removed.
-- **Where data lives:** the region, and which data leaves it (the model provider, Slack, Google, and Jira if P2 is built).
+- **Where data lives:** the regions, production's second one included, and which data leaves them (the model provider, Slack, Google, and Jira if P2 is built).
 
 ## Production readiness (placeholder, future)
 
@@ -146,6 +156,7 @@ A go/no-go review before anything runs as production. To write when P3 to P5 are
 
 - **On call for IncidentMesh itself:** who is paged when it fails, and its own runbooks.
 - **Restore tested:** a restore drill done, with the time it took.
+- **Region loss:** a failover drill done, with how long paging stopped and the data lost, and a failback that lost nothing.
 - **Load:** behavior at the expected alert volume and during an alert storm.
 - **Cost:** the monthly cost at production volume, models included.
 - **Provider terms:** the data terms of each provider that receives data, recorded and dated.

@@ -1,6 +1,6 @@
 # Status
 
-Updated 2026-12-08.
+Updated 2026-12-11.
 
 - **Stage:** phases 0 to 7 of [PLAN.md](PLAN.md) are done: the local reference implementation is complete, and the AWS demo environment runs in us-east-2 from a public link. Phase 7, the self-hosted Langfuse (#155), is done: traces and evals stay on this machine. Productionization is planned separately in [PLAN_PRODUCTION.md](PLAN_PRODUCTION.md): P1, CI/CD on GitHub Actions with local, staging and production environments, where the phase 6 environment becomes staging (#156 to #163; [CICD.md](CICD.md) holds its design); P2 to P5, the Jira integration, observability, security and secrets, and data governance and safety, are future items, revisited later (#186, #190). For P1, the GitHub repository is public (#166), and agents push feature and `hotfix/*` branches and open pull requests while the user merges them (#167). P1a, the Check workflow, is done; P1b, deploying to staging, runs on GitHub: each push to `main` that passes Check deploys staging and tests it, and Pause stops what bills by the hour. On GitHub, a destructive plan stopped at the approval, and two merges in a row deployed one after the other. P1c, rollback, is built and has run on GitHub: Deploy's automatic rollback once, and the Rollback workflow once by hand. `make rollback` works from the Mac. P1d, releases, is built, and `v0.1.0` and the hotfix `v0.1.1` are released. P1 is wrapped up; only a nightly Pause run is left to see (#189).
 - **Done:**
@@ -86,6 +86,8 @@ Updated 2026-12-08.
       - **Found by running it:** when Release refused on `main`, its error annotation showed uv's Python download line, the first line of the step's output, instead of the reason. PR #13 runs uv quietly and takes the last line. Separately, `tests/test_restart.py`'s test that kills the server while an incident awaits a decision timed out once on GitHub, on a docs-only commit of PR #12, waiting 20 seconds for `written_back`; its re-run passed, and it takes 4 seconds locally. The test discards the server's output, so if it fails again, the next step is keeping that output, not a longer wait.
     - **Faster contract tests (2026-12-10, #181):** `make contract-aws` took 23 minutes, 21¾ of them in fixtures waiting for AWS: each new table for boto3's 20-second poll, and each demo-service test for two new roles. Polling every second and making each role once per worker brought it to 10 minutes; 4 pytest-xdist workers, to 3 minutes 10 seconds (90 passed, 3 skipped). Each worker deleted what it created: no contract table, role or function was left. On GitHub, PR #7's Deploy ran them in 3½ minutes, and its deploy job took 16 minutes instead of 38. IAM can take longer than the 10 seconds waited for a new role, as it did in PR #6's Deploy, so the AWS fixtures now retry a schedule or a function that a service refuses because it can't use its new role yet, every 2 seconds for up to a minute (93 passed against AWS, in 3 minutes 10 seconds).
     - **Wrapped up (2026-12-11, #189):** no workflow runs the evals: they appear only in a comment in Check saying they never run there. The public logs of all 42 workflow runs, about 9.6 million characters, were searched for each secret's value from `.env`, the account ID and staging's addresses, and none appears. The alert during a deploy, the investigation across an agent update and `make compat` failing were closed without their own runs, and move to the production readiness review.
+  - **Package layout (2026-12-10, #191):** the AWS entry points are in `incimesh/app/aws/`: the Lambda handlers in `lambdas.py` and the agent in `agent.py`. The Lambdas' handlers are now `incimesh.app.aws.lambdas.<handler>`; staging still runs the old names until the next deploy.
+  - **Seed memory on AWS (2026-12-11, #195):** `incimesh seed-memory` now replaces the seed memory, so a runbook or past incident removed from `data/` is deleted from S3 Vectors too; written-back resolutions and fixtures stay. The `Retriever` contract suite covers it on BM25, local embeddings and S3 Vectors, and passed against AWS. Staging's index, read on 2026-12-11, held the 53 seed documents and 7 written-back resolutions, so nothing stale; the next deploy marks the 53 as seed.
 - **Next:**
   - **For P1:** only the nightly Pause is left (#189). Its first scheduled run, due at 02:00 Pacific on 2026-12-11, never started. GitHub can drop scheduled runs at the start of an hour, so Pause now runs at 02:17 (#182). Check the run due at 02:17 Pacific on 2026-12-12.
   - **For phase 6:** a sender address on a domain we own, so SES signs the codes for that domain and they reach the inbox. The API Lambda's first request after a while idle takes about 7 s (6.3 s of it starting up; checked 2026-12-03). The dashboard's loading message now says so after 2 seconds.
@@ -135,7 +137,7 @@ Run with `uv run incimesh`. Every command reads and writes `.incimesh/`, or `INC
 | `incimesh approve INCIDENT [--as NAME]` | Approves the proposed action as the named person; the server runs it | Built (phase 2) |
 | `incimesh ack`, `escalate` or `resolve INCIDENT [--as NAME]` | Acts on an incident as the named person | Built (phase 1) |
 | `incimesh roster [NAME ...]` | Shows the roster, or replaces it in escalation order | Built (phase 1) |
-| `incimesh seed-memory` | Adds the seed memory to the AWS profile's S3 Vectors index. Documents keep their IDs, so running it again replaces them. The local profile refuses: it reads the seed memory at startup. Run it through `make seed-memory`. | Built (phase 5) |
+| `incimesh seed-memory` | Replaces the seed memory in the AWS profile's S3 Vectors index: adds or replaces each document, by its ID, then deletes seed documents no longer in `data/` and lists them. Written-back resolutions and scenario fixtures stay. Refuses when it finds no seed documents. The local profile refuses: it reads the seed memory at startup. Run it through `make seed-memory`. | Built (phase 5); removing stale documents P1 (#195) |
 | `uv run evals/labeling.py` | Opens the judge labeling page | Built |
 | `uv run --group embeddings evals/compare.py --model M [--provider P] [--reasoning-effort E] [--retriever R] [--runs N] [--scenario ID ...]` | Runs the scenario suite on one model configuration, 5 times by default, as a Langfuse experiment (offline without Langfuse keys), and adds every run to `data/evals/runs/`. Calls real models; run only when asked | Built (phase 3) |
 | `uv run evals/report.py [--baseline]` | Writes `data/evals/comparison.json` and `comparison.md` from each configuration's latest batch, with changes from the baseline; `--baseline` records a new one | Built (phase 3) |
@@ -172,11 +174,21 @@ They read the AWS profile, the region, the budget address and the OpenRouter key
 | `make down STACK=name` | Destroys one stack, refusing while a stack that reads its outputs exists. Without `STACK`, destroys `demo-env`, `web` and `agent`. | Built (phase 5) |
 | `make package` | Builds `dist/lambda.zip`, `dist/agent.zip` and `dist/demo.zip` for arm64 Linux (#129, #134) | Built (phase 5) |
 | `make deploy-agent` | Builds the zips and applies `agent` | Built (phase 5) |
-| `make seed-memory` | Runs `incimesh seed-memory` from this machine, with the settings the `agent` stack outputs | Built (phase 5) |
+| `make seed-memory` | Runs `incimesh seed-memory` with the settings the `agent` stack outputs, which replaces the seed memory (#195) | Built (phase 5) |
 | `make check-aws` | The deploy check: one scenario end to end through the HTTP API, as a temporary user. It calls the deployed model (#128). | Built (phase 5) |
 | `make contract-aws` | The contract suites against AWS on 4 workers, each test with resources of its own, deleted at the end (#181) | Built (phase 5); 3 minutes since #181, from 23 |
 | `make pause`, `make nuke` | Destroy the demo environment; destroy everything, data and state included | Phase 6 |
 | `make tf-check` | Terraform's format and validate checks for every stack, with no backend and no AWS access, as the Check workflow runs them (#157) | Built (P1) |
+
+**What pausing and tearing down remove.** The nightly Pause workflow runs `make pause`, and the next deploy makes `demo-env` again. What a deploy changes is in "What a merge's deploy changes on staging" in [CICD.md](CICD.md); when each secret is written is in "Secrets, roles and connections (AWS)" in [ARCHITECTURE.md](ARCHITECTURE.md).
+
+| Stack | `make pause` | `make down` | `make nuke` |
+| :--- | :--- | :--- | :--- |
+| `demo-env`: the demo service, the legacy monitor and its key, the alarms | Removed | Removed | Removed |
+| `web`, `agent`: the Lambdas, the agent, the queues, the Gateway, the OpenRouter key | Kept | Removed | Removed |
+| `data`: the tables, the buckets, the memory index, Cognito, the SSM secrets | Kept | Kept | Removed |
+| `edge`: the API's and the dashboard's addresses | Kept | Kept | Removed |
+| `bootstrap`: Terraform's state, the budget alarm, the artifacts bucket, the deploy role | Kept | Kept | Removed |
 
 ## Make targets (self-hosted Langfuse)
 

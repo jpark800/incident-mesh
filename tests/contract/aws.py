@@ -57,7 +57,7 @@ from incimesh.adapters.aws.sim import DynamoServiceStates, DynamoSimSystem
 from incimesh.adapters.aws.vectors import DOCUMENT, S3VectorsRetriever
 from incimesh.adapters.local.inbox import InboxNotifier
 from incimesh.adapters.local.simulator import Simulator, scenario_time
-from incimesh.app.aws import by_tool, tool_result
+from incimesh.app.aws.lambdas import by_tool, tool_result
 from incimesh.app.composition import (
     gateway_service_tools,
     gateway_targets,
@@ -334,14 +334,36 @@ def eventbridge_scheduler(_: Path) -> SchedulerHarness:
 
 class FakeS3Vectors:
     """The part of the S3 Vectors API the retriever uses: cosine distance, and the `$and`, `$eq`
-    and `$in` filters, where `$eq` on a list matches any element (as documented, 2026-12-03)."""
+    and `$in` filters, where `$eq` on a list matches any element (as documented, 2026-12-03).
+    Listing returns pages of two, so the tests cover paging."""
+
+    PAGE = 2
 
     def __init__(self) -> None:
         self.vectors: dict[str, tuple[list[float], dict[str, Any]]] = {}
 
     def put_vectors(self, vectorBucketName: str, indexName: str, vectors: list[Any]) -> None:
+        assert 1 <= len(vectors) <= 500
         for vector in vectors:
             self.vectors[vector["key"]] = (vector["data"]["float32"], vector["metadata"])
+
+    def delete_vectors(self, vectorBucketName: str, indexName: str, keys: list[str]) -> None:
+        assert 1 <= len(keys) <= 500
+        for key in keys:
+            self.vectors.pop(key, None)
+
+    def list_vectors(self, **request: Any) -> dict[str, Any]:
+        keys = sorted(self.vectors)
+        start = int(request.get("nextToken", 0))
+        page = [
+            {
+                "key": key,
+                **({"metadata": self.vectors[key][1]} if request["returnMetadata"] else {}),
+            }
+            for key in keys[start : start + self.PAGE]
+        ]
+        more = start + self.PAGE < len(keys)
+        return {"vectors": page, **({"nextToken": str(start + self.PAGE)} if more else {})}
 
     def query_vectors(self, **request: Any) -> dict[str, Any]:
         query = request["queryVector"]["float32"]

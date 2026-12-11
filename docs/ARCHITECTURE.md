@@ -19,35 +19,26 @@ Platform limits and tool support cited here were checked in November 2026.
 
 ## Components
 
-```mermaid
-flowchart LR
-    SRC[Alert sources 1..n] -->|AlertEvent| INTAKE[Alert intake]
-    subgraph CORE[Core: vendor-neutral]
-        INTAKE --> LIFE[Incident lifecycle]
-        INTAKE --> GRAPH[Investigation graph]
-        GRAPH --> GATE[Approval gate]
-        LIFE --> OUTBOX[AlertAction outbox]
-        REG[Tool registry]
-    end
-    OUTBOX -->|AlertAction, routed by source| RESP[Source action adapters 1..n]
-    RESP -->|AlertActionResult| EV
-    LIFE --> NOTE[Notifier: dashboard inbox, Slack]
-    LIFE --> SCHED[Scheduler]
-    GRAPH -->|read-only tools| MCP[MCP tool servers]
-    GATE -->|mutating tools| MCP
-    GRAPH --> LLM[Chat model]
-    GRAPH --> RET[Retriever]
-    GRAPH --> CP[Checkpointer]
-    LIFE --> EV[Event log]
-    GRAPH --> EV
-    DASH[Dashboard] --> EV
-    DASH --> DEC[Decision endpoint]
-    SLACK[Slack buttons] --> DEC
-    DEC --> LIFE
-    DEC -->|resume| GRAPH
-    DEC --> APPR[Approval records]
-    APPR --> GATE
-```
+The vendor-neutral design: the core code, the ports it depends on, and what runs each port locally. Boxes and arrows name the technology behind them.
+
+![Vendor-neutral components. Alerts enter through source adapters as AlertEvent. The incident lifecycle pages and schedules the LangGraph investigation, which uses ports for the model, tools, retrieval, checkpoints, blobs and the event log. Only execute, through the approval gate, calls a mutating tool.](diagrams/components.svg)
+
+The lifecycle pages and schedules the investigation without waiting for it. The model sees read-only tools only. A change to a system goes from `execute` through the approval gate, and the tool checks the approval again. The graph stops at `await_decision` until someone decides; if `verify` finds no recovery, it asks again. The dashboard reads the event log, never checkpoints.
+
+### On AWS
+
+The AWS reference implementation, grouped by Terraform stack (see [Infrastructure](#infrastructure-terraform)). The IncidentMesh Lambdas run Python 3.12 on arm64 from one zip. The lifecycle and the graph are the same code as locally; only the adapters differ.
+
+![Components on AWS. CloudWatch alarms reach the alarms Lambda through SNS; the legacy monitor, Slack and the dashboard reach the api Lambda through API Gateway. Jobs go through an SQS FIFO queue to the jobs Lambda, which hands investigations to AgentCore Runtime. The agent reaches tools through AgentCore Gateway and Cedar, which invokes the tools Lambda. DynamoDB Streams feed an EventBridge Pipe to the actions Lambda, which applies AlertActions in each source.](diagrams/components-aws.svg)
+
+At the Gateway, Cedar lets only the agent's role call a mutating tool, for a service in the catalog, with an approval ID and within the tool's limits (#139). Some paths are left out of the drawing to keep it readable:
+
+- **Metric chart:** the api Lambda reads metrics through the Gateway, read-only, for the incident page's chart.
+- **Timers:** the Lambdas create the Scheduler's one-time schedules.
+- **Slack:** the Lambdas and the agent post to Slack through its Web API and read Slack's secrets from SSM Parameter Store; the tools Lambda needs neither.
+- **Traces:** AgentCore Observability sends the agent's traces to CloudWatch.
+
+The diagrams are hand-drawn SVG files in `docs/diagrams/`, with their own light and dark colors (#192). Update them in the same change as the component, port or path they show.
 
 ## Seams
 
@@ -280,7 +271,7 @@ Levels are set per action type and service. A low-risk action, such as switching
 - **Local BM25:** written in-house (#83). Runbooks are chunked at `##` headings and a search returns each document's best chunk. Tokens keep compound words whole as well as split, so a query for `error_rate` also matches `error` and `rate`, and a document naming `v1.4.2` scores higher than one naming `v1.4.1`.
 - **BM25's known limitation:** it only matches words, so different wording for the same fact can hide a relevant document. Write-back records "Ran `rollback_deploy`", while people write "rolled back". After scenario 1 has run once, searching past incidents for "checkout errors after a deploy" returns the written-back resolution first. Adding ", rolled back" to the query drops it from the top three. The scripted queries avoid that wording, so criterion 6 in phase 2 holds for them only. Embedding search, which the AWS profile uses and which can be selected locally, is the standard fix for wording differences, so the model comparison runs on local embeddings (#92). Write-back isn't reworded to suit BM25. A BM25 run in the evals shows how often this happens with model-written queries.
 - **Write-back:** when an incident closes, its resolution is stored in `incidents`. Locally, written-back resolutions are kept in `.incimesh/memory.db`.
-- **Seeding:** each profile builds its own index from the same source files in `data/runbooks/` and `data/incidents/`. Indexes built with different retrieval methods or embedding models are never mixed. Locally, the seed files are read at startup and never copied into `.incimesh/`.
+- **Seeding:** each profile builds its own index from the same source files in `data/runbooks/` and `data/incidents/`. Indexes built with different retrieval methods or embedding models are never mixed. Locally, the seed files are read at startup and never copied into `.incimesh/`. On AWS, each deploy replaces the seed memory in S3 Vectors: seed vectors are marked, so a document removed from `data/` is deleted there too, while written-back resolutions and scenario fixtures stay (#195).
 
 ### Seed memory
 
@@ -450,19 +441,50 @@ IncidentMesh reaches it through the `sim_legacy_monitor_api` source. Firing a sc
 - **Dead-letter queues and their alarm (#145).** Four queues: jobs, timers, alarm notifications (from SNS and from the alarms Lambda's failed tries) and actions. One alarm fires when any holds a message and emails the operator through the `incimesh-ops` topic. The alarm is in `demo-env`, so `make pause` removes it; the topic is in `data`, so its email subscription is confirmed once.
 - **Health page (#146)** in the dashboard, reached from the header's backend badge. `GET /api/health/details` returns one check each for the demo environment, intake, every source, the agent, Slack and the dead-letter queues. It reads the event logs of the 20 latest incidents, so it shows what each part last did and asks no source. Only the dead-letter depths come from elsewhere, through the `DeadLetters` port. A source needs attention when its latest status update failed; the agent when a run is stuck or the latest finished run failed; Slack when an incident from the last day has no Slack message after a minute, since a posting failure is only logged.
 
-**Out of scope: multi-region.** A second region in active-passive mode would need:
+**Planned for production: a second region with failover (#193, #194).** Production will replicate its data to a second region and keep a standby there that takes over when its region fails, so it keeps paging. One region serves at a time (active-passive). Staging stays in one region. PLAN_PRODUCTION.md, P5, holds the tasks and the drill.
 
 | Piece | Work required |
 | :--- | :--- |
-| DynamoDB | Global tables (replicated writes roughly double write costs) |
-| S3 and S3 Vectors | Replication for buckets; the vector index re-seeded in the second region, with incident write-back sent to both |
-| Cognito | User pools are regional, so users would need a second pool or a custom sync. This is the hardest piece. |
-| AgentCore, Lambda, SNS, EventBridge, alarms, demo service, legacy monitor | Deployed in both regions |
-| EventBridge Scheduler | Pending escalation timers rebuilt from the event log after failover |
-| Routing | Route 53 failover with health checks |
+| DynamoDB | Global tables (replicated writes roughly double write costs). Copies arrive a moment late, and the last writer wins |
+| S3 and S3 Vectors | Replication for buckets; the vector index seeded in both regions, with incident write-back sent to both |
+| Cognito | User pools are regional, so the standby has a second pool with the same sign-in methods and groups. The roster matches people by email, so it holds in both. This is the hardest piece |
+| Secrets | The SSM parameters and the OpenRouter key in AgentCore Identity kept in both regions, and rotated in both |
+| AgentCore, Lambda, SNS, EventBridge, alarms | Deployed in both regions by each deploy, with the same build |
+| Outbox delivery | Off in the standby until it takes over: replicated writes appear in its table's stream too, and would be delivered twice |
+| EventBridge Scheduler | Pending escalation timers rebuilt from the event log when the standby takes over; stuck runs resumed from their checkpoints |
+| Approvals | Honored only in the region that granted them, so a late copy can't make one usable twice. A proposal approved before a failover is approved again |
+| Routing | Production's own domain in Route 53, with failover records and health checks on the health endpoint. Takeover doesn't wait for a person |
+| Failing back | By hand, once the primary is healthy and replication has caught up |
 | Testing | Regular failover drills |
 
-At demo volume, the added AWS cost would be a few dollars a month (Route 53 hosted zone and health checks, duplicated alarms, replication). The real cost is complexity: Cognito, timer recovery, and keeping two regions' deployments and data consistent. That roughly doubles the infrastructure code and adds a class of bugs that only appear during failover.
+At demo volume, the added AWS cost would be a few dollars a month (Route 53 hosted zone and health checks, duplicated alarms, replication), since Lambda and AgentCore bill per use and the standby is idle. The real cost is complexity: Cognito, timer recovery, and keeping two regions' deployments and data consistent. That roughly doubles the infrastructure code and adds a class of bugs that only appear during failover, which is why only production gets it, and drills test it.
+
+## Secrets, roles and connections (AWS)
+
+Where each secret starts, where it is kept and which role reads it; then which IAM role each part runs as, and how each connection is secured.
+
+![Six secrets on AWS. The OpenRouter key, Slack's bot token and signing secret, and Google's client secret start in .env on the Mac and are copied to GitHub's staging environment; Terraform generates the intake token and the legacy monitor's key. Terraform writes the OpenRouter key to AgentCore Identity, four secrets to SSM Parameter Store and Google's secret to Cognito. The agent and the Lambdas read theirs at cold start; the legacy monitor reads two. Over TLS they go to OpenRouter, Slack, the intake webhook, the monitor's API and Google.](diagrams/secrets-aws.svg)
+
+**Secrets.** Four start in `.env` and are copied to GitHub's `staging` environment by `make github-secrets`; Terraform generates the intake token and the legacy monitor's key. Terraform writes every secret through a write-only argument, so none is in a plan or the state, except Google's client secret, which Cognito's provider takes as an ordinary argument and the `data` stack's state keeps (#120, #123, #172). The OpenRouter key is read with a workload token: the one AgentCore Runtime gives the agent, or one the Lambdas get for `incimesh-lambdas`. The rest are SecureString parameters, read at cold start. Slack's signing secret never leaves AWS: Slack signs each request with its own copy, and the api Lambda checks the signature.
+
+**When each secret is written.** Every deploy passes the secrets to Terraform, but Terraform keeps no copy of a write-only value, so it can't tell whether one changed. It writes one only when the resource is made or the value's version number in the code goes up.
+
+| Secret | Written to AWS when |
+| :--- | :--- |
+| Slack's bot token and signing secret | The `data` stack makes the parameters, or `slack_secrets_version` goes up. The version is also in the `web` stack's Lambdas' settings, so raising it restarts them and they read the new values |
+| OpenRouter key | The `agent` stack makes the credential provider, or `openrouter_api_key_version` goes up |
+| Intake token | The `data` stack makes the parameter. `make pause` and `make down` keep it; `make nuke` removes it |
+| Legacy monitor's key | `demo-env` is made, so each rebuild after a pause makes a new key. The Lambdas read it on each call, not at cold start, so none keeps the old one |
+| Google's client secret | Its value in `.env` or GitHub's environment changes: Terraform compares it with the state on each plan |
+
+**Rotating a write-only secret:** change it in `.env`, run `make github-secrets`, and raise its version number in the code through a pull request. Changing the value alone writes nothing.
+
+![IAM roles and connections on AWS. TLS from outside ends at CloudFront, API Gateway, Cognito's login domain and the legacy monitor's function URL. CloudFront opens a new TLS 1.2 connection to API Gateway. The agent, the Lambdas and the tools Lambda share the incimesh-runtime policy and call AWS APIs signed with SigV4; API Gateway, the jobs queue, the outbox pipe and the alarms topic invoke the Lambdas inside AWS. The Gateway's Cedar policy lets only incimesh-agent call mutating tools.](diagrams/roles-aws.svg)
+
+- **Where TLS from outside ends:** at CloudFront, with its `*.cloudfront.net` certificate, and at API Gateway, Cognito's login domain and the legacy monitor's function URL, each with AWS's certificate. CloudFront sends `/api/*` on to API Gateway over a new TLS 1.2 connection. Slack and the legacy monitor call API Gateway's own address.
+- **Calls to AWS:** every AWS API call goes over TLS to AWS's public endpoints, signed with SigV4 by the caller's role. Nothing runs in a VPC.
+- **Inside AWS:** API Gateway, the jobs queue, the alarms topic and the outbox's event bus invoke the Lambdas, and the Gateway invokes the tools Lambda. Resource policies and the services' own roles (`incimesh-scheduler`, `incimesh-outbox-pipe`, `incimesh-gateway`) allow each.
+- **One policy, three roles:** `incimesh-runtime` is attached to the agent's, the Lambdas' and the tools' roles (#125). It also allows the AWS calls behind the demo service's mutating tools, so Cedar (#139) checks those calls only when they go through the Gateway; a process with that policy could make them directly.
 
 ## Infrastructure (Terraform)
 
@@ -499,7 +521,7 @@ Stacks read each other's outputs through `terraform_remote_state`. `bootstrap` k
 | `make nuke` | Destroys everything, including data, state and the budget alarm, after the account's ID is typed |
 | `make package` | Builds the Lambda, agent and demo service zips for arm64 Linux into `dist/` (#129, #134), the Gateway's tool definitions (#138) and the dashboard, which `make dashboard` uploads (#142, #171) |
 | `make deploy-agent` | Builds the zips and applies the `agent` stack, which uploads the agent's zip and updates the runtime (#116) |
-| `make seed-memory` | Adds the seed memory to S3 Vectors, from this machine. Documents keep their IDs, so running it again replaces them |
+| `make seed-memory` | Replaces the seed memory in S3 Vectors: adds or replaces each document, by its ID, then deletes the seed documents no longer in `data/`. Written-back resolutions and scenario fixtures stay (#195) |
 | `make check-aws` | The deploy check: one scenario end to end through the HTTP API (#128). It calls the deployed model |
 | `make contract-aws` | Runs the contract suites against AWS, on 4 workers. Each test creates its own resources, and each worker deletes what its tests created (#181) |
 | `make tf-check` | Terraform's format and validate checks for every stack, with no backend and no AWS access, as the Check workflow runs them (#157). CI installs the version in `.terraform-version` |
@@ -654,7 +676,9 @@ incimesh/        Python package (CLI: incimesh)
     mcp_tools.py   MCP tools as LangChain tools, namespaced by source
   mcp_servers/     metrics, logs, deploys, actions (backends come from sources and adapters)
   app/             composition root, configuration, FastAPI app, CLI, sign-in check,
-                   investigation job runner, Lambda handlers (aws.py), the agent (agent.py)
+                   investigation job runner
+    aws/           AWS entry points: the Lambda handlers (lambdas.py) and the agent on
+                   AgentCore Runtime (agent.py)
   demo/            the demo service, traffic generator and simulated legacy monitor's own
                    Lambda code (stdlib and boto3 only), zipped on its own
 dashboard/         Vite + React + TypeScript frontend
@@ -684,6 +708,8 @@ package.json       npm scripts (dev, check), dashboard workspace; npm install se
 .mcp.json          the Playwright MCP server, for checking pages
 Makefile           deploy and teardown targets
 ```
+
+- **Vendor code goes in a vendor subpackage.** Code tied to one vendor, such as the AWS entry points, goes in a subpackage named for it. The rest of the package doesn't import it, and the composition root stays the one place that picks vendor adapters. `mcp_servers/` has no vendor-specific servers; one would go in `mcp_servers/<vendor>/` (#191).
 
 ## Open decisions
 

@@ -1,0 +1,256 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1240 868" width="1240" height="868" role="img" aria-labelledby="title desc">
+  <title id="title">IncidentMesh on AWS: each component's IAM role, and how each connection is secured</title>
+  <desc id="desc">Three kinds of connection. TLS with a token, key or signature: GitHub's OIDC token to STS for the deploy role, people's browsers to CloudFront with the Cognito ID token and to Cognito's login, Cognito to Google, CloudFront to API Gateway over a new TLS 1.2 connection, Slack's signed clicks and the legacy monitor's alerts to API Gateway, the Lambdas to Slack and to the monitor's API, and the agent to OpenRouter. TLS to an AWS API signed with SigV4 by the caller's role: the deploy role to the bootstrap buckets, CloudFront to the dashboard bucket, the jobs Lambda to the agent, the agent and the Lambdas to AgentCore Gateway, and the tools Lambda to the demo service. Inside AWS, as IAM allows: API Gateway, the jobs queue, the outbox pipe and the alarms topic invoke the Lambdas, and the Gateway invokes the tools Lambda. Roles: incimesh-github-deploy, incimesh-legacy-monitor, incimesh-lambdas, incimesh-agent, incimesh-tools, incimesh-gateway, incimesh-scheduler, incimesh-outbox-pipe, and the demo service's incimesh-demo-checkout, incimesh-demo-traffic-function and incimesh-demo-traffic. The agent's, the Lambdas' and the tools' roles share the incimesh-runtime policy, which also allows the demo service's AWS calls directly; Cedar checks only calls through the Gateway.</desc>
+  <defs>
+    <style>
+      :root {
+        --page: #F0F4F5; --panel: #FFFFFF; --ink: #073B4C; --muted: #4D6E78; --line: #9FB4BB; --arrow: #3E5F69;
+        --green-tint: #D5F6EC; --gold-tint: #FFEFC9; --coral-tint: #FDE1D7; --blue-tint: #D3EAF3;
+        --rasp: #D93360; --deep: #E1E9EB;
+        --sans: "Instrument Sans", "Helvetica Neue", Arial, sans-serif;
+        --mono: "JetBrains Mono", ui-monospace, Menlo, Consolas, monospace;
+      }
+      @media (prefers-color-scheme: dark) {
+        :root {
+          --page: #04232E; --panel: #000000; --ink: #CDD8DB; --muted: #8EA7AE; --line: #3B5964; --arrow: #A3B8BE;
+          --green-tint: #0B3B33; --gold-tint: #3A2F12; --coral-tint: #3D241C; --blue-tint: #0C3446;
+          --rasp: #FF6F91; --deep: #08303D;
+        }
+      }
+      .bg { fill: var(--panel); }
+      .lane { fill: var(--page); }
+      .b-out { fill: var(--panel); stroke: var(--line); stroke-width: 1.5; stroke-dasharray: 5 4; }
+      .b-edge { fill: var(--blue-tint); }
+      .b-run { fill: var(--panel); stroke: var(--line); stroke-width: 1; }
+      .b-data { fill: var(--coral-tint); }
+      .b-note { fill: var(--panel); stroke: var(--arrow); stroke-width: 1.2; stroke-dasharray: 4 3; }
+      .frame { fill: none; stroke: var(--arrow); stroke-width: 1.2; stroke-dasharray: 4 3; }
+      .role { fill: var(--gold-tint); }
+      .shared { fill: var(--panel); stroke: var(--arrow); stroke-width: 1; stroke-dasharray: 3 2; }
+      .t { fill: var(--ink); font: 600 12.5px var(--sans); }
+      .s { fill: var(--muted); font: 400 10.5px var(--sans); }
+      .m { fill: var(--muted); font: 400 10px var(--mono); }
+      .pm { fill: var(--ink); font: 500 10px var(--mono); }
+      .rt { fill: var(--ink); font: 500 9.5px var(--mono); }
+      .lab { fill: var(--muted); font: 500 10px var(--sans); }
+      .k { fill: var(--muted); font: 400 11px var(--sans); }
+      .pl { fill: var(--muted); font: 600 10.5px var(--sans); letter-spacing: .06em; text-transform: uppercase; }
+      .bd { fill: var(--rasp); }
+      .bdt { fill: var(--panel); font: 700 9.5px var(--sans); }
+      .ln { fill: none; stroke: var(--arrow); stroke-width: 1.4; }
+      .ln.tls { stroke-width: 2.6; }
+      .ln.dot { stroke-dasharray: 1.5 3.5; stroke-linecap: round; }
+      .ah { fill: var(--arrow); }
+    </style>
+    <marker id="rl-a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="9" markerHeight="9" markerUnits="userSpaceOnUse" orient="auto"><path d="M0,0L10,5L0,10z" class="ah"/></marker>
+  </defs>
+
+  <rect class="bg" width="1240" height="868" rx="14"/>
+
+  <!-- lanes -->
+  <rect class="lane" x="20" y="20" width="1200" height="96" rx="12"/>
+  <text class="pl" x="36" y="38">Internet</text>
+  <rect class="lane" x="20" y="132" width="1200" height="540" rx="12"/>
+  <rect class="lane" x="500" y="650" width="720" height="198" rx="12"/>
+  <text class="pl" x="36" y="152">AWS · us-east-2</text>
+
+  <!-- internet -->
+  <rect class="b-out" x="36" y="48" width="216" height="56" rx="10"/>
+  <text class="t" x="48" y="68">GitHub Actions</text>
+  <text class="s" x="48" y="85">the Deploy job, in staging</text>
+  <rect class="b-out" x="274" y="48" width="216" height="56" rx="10"/>
+  <text class="t" x="286" y="68">Google</text>
+  <text class="s" x="286" y="85">sign-in, through Cognito</text>
+  <rect class="b-out" x="512" y="48" width="216" height="56" rx="10"/>
+  <text class="t" x="524" y="68">People's browsers</text>
+  <text class="s" x="524" y="85">the dashboard</text>
+  <rect class="b-out" x="750" y="48" width="216" height="56" rx="10"/>
+  <text class="t" x="762" y="68">Slack</text>
+  <text class="s" x="762" y="85">clicks in, messages out</text>
+  <rect class="b-out" x="988" y="48" width="216" height="56" rx="10"/>
+  <text class="t" x="1000" y="68">OpenRouter</text>
+  <text class="s" x="1000" y="85">the model and embeddings</text>
+
+  <!-- edge row: where TLS from outside ends -->
+  <rect class="b-run" x="36" y="162" width="216" height="110" rx="10"/>
+  <text class="t" x="48" y="182">Deploy role</text>
+  <rect class="role" x="48" y="190" width="138" height="18" rx="4"/>
+  <text class="rt" x="54" y="202.5">incimesh-github-deploy</text>
+  <text class="s" x="48" y="229">bootstrap. Trusts only GitHub's</text>
+  <text class="s" x="48" y="244">OIDC token from staging; can't</text>
+  <text class="s" x="48" y="259">change itself or make keys.</text>
+  <rect class="b-edge" x="274" y="162" width="216" height="110" rx="10"/>
+  <text class="t" x="286" y="182">Cognito user pool</text>
+  <text class="s" x="286" y="199">TLS ends at its login domain.</text>
+  <text class="s" x="286" y="214">Code flow with PKCE: the</text>
+  <text class="s" x="286" y="229">dashboard holds no secret.</text>
+  <text class="s" x="286" y="244">Email codes go out by SES.</text>
+  <rect class="b-edge" x="512" y="162" width="216" height="110" rx="10"/>
+  <text class="t" x="524" y="182">CloudFront</text>
+  <text class="s" x="524" y="199">TLS ends here, with the</text>
+  <text class="s" x="524" y="214">*.cloudfront.net certificate.</text>
+  <text class="s" x="524" y="229">/api/* goes on to API Gateway</text>
+  <text class="s" x="524" y="244">over a new TLS 1.2 connection.</text>
+  <rect class="b-edge" x="750" y="162" width="216" height="110" rx="10"/>
+  <text class="t" x="762" y="182">API Gateway</text>
+  <text class="s" x="762" y="199">HTTP API. TLS ends here, with</text>
+  <text class="s" x="762" y="214">AWS's execute-api certificate.</text>
+  <text class="s" x="762" y="229">No authorizer: the api Lambda</text>
+  <text class="s" x="762" y="244">checks tokens itself.</text>
+
+  <!-- compute row -->
+  <rect class="b-data" x="36" y="332" width="216" height="120" rx="10"/>
+  <text class="t" x="48" y="352">bootstrap buckets</text>
+  <text class="s" x="48" y="369">Terraform state, versioned;</text>
+  <text class="s" x="48" y="384">builds and workflow logs.</text>
+  <text class="s" x="48" y="399">The deploy role can't delete</text>
+  <text class="s" x="48" y="414">or loosen them.</text>
+  <rect class="b-data" x="274" y="332" width="216" height="120" rx="10"/>
+  <text class="t" x="286" y="352">Dashboard bucket</text>
+  <text class="s" x="286" y="369">S3, private. Only CloudFront</text>
+  <text class="s" x="286" y="384">reads it, signing each request</text>
+  <text class="s" x="286" y="399">with origin access control.</text>
+  <rect class="b-run" x="512" y="332" width="216" height="120" rx="10"/>
+  <text class="t" x="524" y="352">Legacy monitor</text>
+  <text class="s" x="524" y="369">demo-env, public function URL</text>
+  <rect class="role" x="524" y="377" width="144" height="18" rx="4"/>
+  <text class="rt" x="530" y="389.5">incimesh-legacy-monitor</text>
+  <text class="s" x="524" y="416">Sends alerts with the intake</text>
+  <text class="s" x="524" y="431">token, takes actions with its key</text>
+  <rect class="b-run" x="750" y="332" width="216" height="120" rx="10"/>
+  <text class="t" x="762" y="352">Lambdas</text>
+  <text class="s" x="762" y="369">api, jobs, actions, alarms</text>
+  <rect class="role" x="762" y="377" width="104" height="18" rx="4"/>
+  <text class="rt" x="768" y="389.5">incimesh-lambdas</text>
+  <rect class="shared" x="762" y="399" width="104" height="18" rx="4"/>
+  <text class="rt" x="768" y="411.5">incimesh-runtime</text>
+  <text class="s" x="762" y="438">jobs invokes the agent.</text>
+  <rect class="b-run" x="988" y="332" width="216" height="120" rx="10"/>
+  <text class="t" x="1000" y="352">Agent</text>
+  <text class="s" x="1000" y="369">AgentCore Runtime</text>
+  <rect class="role" x="1000" y="377" width="92" height="18" rx="4"/>
+  <text class="rt" x="1006" y="389.5">incimesh-agent</text>
+  <rect class="shared" x="1000" y="399" width="104" height="18" rx="4"/>
+  <text class="rt" x="1006" y="411.5">incimesh-runtime</text>
+  <text class="s" x="1000" y="438">Investigates; calls the model.</text>
+
+  <!-- lower row -->
+  <rect class="b-data" x="36" y="512" width="454" height="130" rx="10"/>
+  <text class="t" x="48" y="532">Data and secrets</text>
+  <text class="s" x="48" y="549">DynamoDB tables, the S3 bucket and the S3 Vectors index; SSM parameters</text>
+  <text class="s" x="48" y="564">and the OpenRouter key in AgentCore Identity. Reached over TLS with</text>
+  <text class="s" x="48" y="579">SigV4, by the roles that carry incimesh-runtime. The secrets diagram</text>
+  <text class="s" x="48" y="594">shows which role reads which secret.</text>
+  <rect class="b-run" x="512" y="512" width="216" height="130" rx="10"/>
+  <text class="t" x="524" y="532">Inside AWS</text>
+  <text class="s" x="524" y="549">Scheduler → jobs queue → jobs</text>
+  <rect class="role" x="524" y="557" width="116" height="18" rx="4"/>
+  <text class="rt" x="530" y="569.5">incimesh-scheduler</text>
+  <text class="s" x="524" y="596">Stream → Pipe → bus → actions</text>
+  <rect class="role" x="524" y="604" width="127" height="18" rx="4"/>
+  <text class="rt" x="530" y="616.5">incimesh-outbox-pipe</text>
+  <rect class="b-run" x="750" y="512" width="216" height="130" rx="10"/>
+  <text class="t" x="762" y="532">Tools Lambda</text>
+  <text class="s" x="762" y="549">Runs the tool the Gateway</text>
+  <text class="s" x="762" y="564">passes on.</text>
+  <rect class="role" x="762" y="572" width="92" height="18" rx="4"/>
+  <text class="rt" x="768" y="584.5">incimesh-tools</text>
+  <rect class="shared" x="762" y="594" width="104" height="18" rx="4"/>
+  <text class="rt" x="768" y="606.5">incimesh-runtime</text>
+  <rect class="b-run" x="988" y="512" width="216" height="130" rx="10"/>
+  <text class="t" x="1000" y="532">AgentCore Gateway</text>
+  <rect class="role" x="1000" y="540" width="104" height="18" rx="4"/>
+  <text class="rt" x="1006" y="552.5">incimesh-gateway</text>
+  <text class="s" x="1000" y="579">MCP. IAM checks the caller;</text>
+  <text class="s" x="1000" y="594">Cedar lets incimesh-agent alone</text>
+  <text class="s" x="1000" y="609">call mutating tools, with an</text>
+  <text class="s" x="1000" y="624">approval ID.</text>
+
+  <!-- bottom row -->
+  <rect class="b-run" x="750" y="702" width="216" height="130" rx="10"/>
+  <text class="t" x="762" y="722">Demo service</text>
+  <text class="s" x="762" y="739">demo-env: checkout, traffic</text>
+  <rect class="role" x="762" y="747" width="138" height="18" rx="4"/>
+  <text class="rt" x="768" y="759.5">incimesh-demo-checkout</text>
+  <rect class="role" x="762" y="769" width="184" height="18" rx="4"/>
+  <text class="rt" x="768" y="781.5">incimesh-demo-traffic-function</text>
+  <rect class="role" x="762" y="791" width="133" height="18" rx="4"/>
+  <text class="rt" x="768" y="803.5">incimesh-demo-traffic</text>
+  <rect class="b-note" x="988" y="702" width="216" height="130" rx="10"/>
+  <text class="t" x="1000" y="722">Shared policy</text>
+  <rect class="shared" x="1000" y="730" width="104" height="18" rx="4"/>
+  <text class="rt" x="1006" y="742.5">incimesh-runtime</text>
+  <text class="s" x="1000" y="769">On the agent's, the Lambdas' and</text>
+  <text class="s" x="1000" y="784">the tools' roles. It also allows</text>
+  <text class="s" x="1000" y="799">the demo service's AWS calls:</text>
+  <text class="s" x="1000" y="814">Cedar checks only Gateway calls.</text>
+
+  <!-- TLS, with a token, a key or a signature -->
+  <path class="ln tls" d="M196,104L196,160" marker-end="url(#rl-a)"/>
+  <text class="s" x="188" y="124" text-anchor="end">OIDC token to STS,</text>
+  <text class="s" x="188" y="138" text-anchor="end">for temporary keys</text>
+  <path class="ln tls" d="M382,162L382,106" marker-end="url(#rl-a)"/>
+  <text class="s" x="374" y="124" text-anchor="end">code exchange, with</text>
+  <text class="s" x="374" y="138" text-anchor="end">the client secret</text>
+  <path class="ln tls" d="M512,80L501,80L501,205L490,205" marker-end="url(#rl-a)"/>
+  <text class="s" x="495" y="124" text-anchor="end">sign-in</text>
+  <path class="ln tls" d="M620,104L620,160" marker-end="url(#rl-a)"/>
+  <text class="s" x="628" y="124">HTTPS, with the</text>
+  <text class="s" x="628" y="138">Cognito ID token</text>
+  <path class="ln tls" d="M728,217L748,217" marker-end="url(#rl-a)"/>
+  <path class="ln tls" d="M858,104L858,160" marker-end="url(#rl-a)"/>
+  <text class="s" x="866" y="124">clicks, signed with</text>
+  <text class="s" x="866" y="138">the signing secret</text>
+  <path class="ln tls" d="M940,332L940,302L977,302L977,76L968,76" marker-end="url(#rl-a)"/>
+  <text class="s" x="985" y="198">messages,</text>
+  <text class="s" x="985" y="212">bot token</text>
+  <path class="ln tls" d="M1096,332L1096,106" marker-end="url(#rl-a)"/>
+  <text class="s" x="1104" y="198">HTTPS,</text>
+  <text class="s" x="1104" y="212">API key</text>
+  <path class="ln tls" d="M700,332L700,302L790,302L790,274" marker-end="url(#rl-a)"/>
+  <text class="s" x="692" y="290" text-anchor="end">alerts, with the</text>
+  <text class="s" x="692" y="304" text-anchor="end">intake token</text>
+  <path class="ln tls" d="M750,430L730,430" marker-end="url(#rl-a)"/>
+
+  <!-- TLS to an AWS API, signed with SigV4 -->
+  <path class="ln" d="M196,272L196,330" marker-end="url(#rl-a)"/>
+  <text class="s" x="188" y="298" text-anchor="end">state and builds;</text>
+  <text class="s" x="188" y="312" text-anchor="end">applies the stacks</text>
+  <path class="ln" d="M512,250L501,250L501,392L492,392" marker-end="url(#rl-a)"/>
+  <path class="ln" d="M966,392L986,392" marker-end="url(#rl-a)"/>
+  <path class="ln" d="M1096,452L1096,510" marker-end="url(#rl-a)"/>
+  <text class="s" x="1104" y="486">MCP, SigV4</text>
+  <path class="ln" d="M940,452L940,482L1040,482L1040,510" marker-end="url(#rl-a)"/>
+  <text class="s" x="948" y="474">read-only tools</text>
+  <path class="ln" d="M858,642L858,700" marker-end="url(#rl-a)"/>
+  <text class="s" x="866" y="668">changes it,</text>
+  <text class="s" x="866" y="682">with SigV4</text>
+
+  <!-- inside AWS, as IAM allows -->
+  <path class="ln dot" d="M858,272L858,330" marker-end="url(#rl-a)"/>
+  <text class="s" x="866" y="306">invokes</text>
+  <path class="ln dot" d="M700,512L700,482L790,482L790,454" marker-end="url(#rl-a)"/>
+  <text class="s" x="708" y="500">invoke the Lambdas</text>
+  <path class="ln dot" d="M988,577L968,577" marker-end="url(#rl-a)"/>
+  <path class="ln dot" d="M750,767L620,767L620,644" marker-end="url(#rl-a)"/>
+  <text class="s" x="628" y="668">alarms → SNS</text>
+
+  <!-- key -->
+  <text class="pl" x="36" y="716">Key</text>
+  <path class="ln tls" d="M36,734H54"/>
+  <text class="k" x="62" y="738">TLS, with a token, a key or a signature</text>
+  <path class="ln" d="M36,756H54"/>
+  <text class="k" x="62" y="760">TLS to an AWS API, signed with SigV4 by the caller's role</text>
+  <path class="ln dot" d="M36,778H54"/>
+  <text class="k" x="62" y="782">Inside AWS: a service invokes its target, as IAM allows</text>
+  <rect class="role" x="36" y="794" width="18" height="12" rx="3"/>
+  <text class="k" x="62" y="804">IAM role</text>
+  <rect class="shared" x="128" y="794" width="18" height="12" rx="3"/>
+  <text class="k" x="154" y="804">Shared policy</text>
+  <rect class="b-edge" x="36" y="816" width="18" height="12" rx="3"/>
+  <text class="k" x="62" y="826">TLS from outside ends here</text>
+  <rect class="b-data" x="228" y="816" width="18" height="12" rx="3"/>
+  <text class="k" x="254" y="826">Data</text>
+  <rect class="b-out" x="300" y="816" width="18" height="12" rx="3"/>
+  <text class="k" x="326" y="826">Outside AWS</text>
+</svg>

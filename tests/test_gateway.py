@@ -32,7 +32,7 @@ from incimesh.adapters.local.simulator import (
     scenario_time,
 )
 from incimesh.adapters.local.sqlite import Database
-from incimesh.app import aws as aws_entry
+from incimesh.app.aws import lambdas as aws_entry
 from incimesh.app.composition import gateway_targets, tool_servers
 from incimesh.app.config import load_sources
 from incimesh.core.models import ProposedAction

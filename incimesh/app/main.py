@@ -3,7 +3,7 @@
 It serves the dashboard API, the intake webhook and, once built, the dashboard itself. Locally it
 also runs the worker loop once a second: escalation checks, investigation jobs and outbox delivery.
 Investigations run on the runner's threads, so they never hold up the loop. On AWS the same app runs
-on Lambda without the loop, since queues and schedules do that work (`incimesh.app.aws`).
+on Lambda without the loop, since queues and schedules do that work (`incimesh.app.aws.lambdas`).
 """
 
 import hmac
