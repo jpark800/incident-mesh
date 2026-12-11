@@ -459,6 +459,21 @@ IncidentMesh reaches it through the `sim_legacy_monitor_api` source. Firing a sc
 
 At demo volume, the added AWS cost would be a few dollars a month (Route 53 hosted zone and health checks, duplicated alarms, replication), since Lambda and AgentCore bill per use and the standby is idle. The real cost is complexity: Cognito, timer recovery, and keeping two regions' deployments and data consistent. That roughly doubles the infrastructure code and adds a class of bugs that only appear during failover, which is why only production gets it, and drills test it.
 
+## Secrets, roles and connections (AWS)
+
+Where each secret starts, where it is kept and which role reads it; then which IAM role each part runs as, and how each connection is secured.
+
+![Six secrets on AWS. The OpenRouter key, Slack's bot token and signing secret, and Google's client secret start in .env on the Mac and are copied to GitHub's staging environment; Terraform generates the intake token and the legacy monitor's key. Terraform writes the OpenRouter key to AgentCore Identity, four secrets to SSM Parameter Store and Google's secret to Cognito. The agent and the Lambdas read theirs at cold start; the legacy monitor reads two. Over TLS they go to OpenRouter, Slack, the intake webhook, the monitor's API and Google.](diagrams/secrets-aws.svg)
+
+**Secrets.** Four start in `.env` and are copied to GitHub's `staging` environment by `make github-secrets`; Terraform generates the intake token and the legacy monitor's key. Terraform writes every secret through a write-only argument, so none is in a plan or the state, except Google's client secret, which Cognito's provider takes as an ordinary argument and the `data` stack's state keeps (#120, #123, #172). The OpenRouter key is read with a workload token: the one AgentCore Runtime gives the agent, or one the Lambdas get for `incimesh-lambdas`. The rest are SecureString parameters, read at cold start. Slack's signing secret never leaves AWS: Slack signs each request with its own copy, and the api Lambda checks the signature.
+
+![IAM roles and connections on AWS. TLS from outside ends at CloudFront, API Gateway, Cognito's login domain and the legacy monitor's function URL. CloudFront opens a new TLS 1.2 connection to API Gateway. The agent, the Lambdas and the tools Lambda share the incimesh-runtime policy and call AWS APIs signed with SigV4; API Gateway, the jobs queue, the outbox pipe and the alarms topic invoke the Lambdas inside AWS. The Gateway's Cedar policy lets only incimesh-agent call mutating tools.](diagrams/roles-aws.svg)
+
+- **Where TLS from outside ends:** at CloudFront, with its `*.cloudfront.net` certificate, and at API Gateway, Cognito's login domain and the legacy monitor's function URL, each with AWS's certificate. CloudFront sends `/api/*` on to API Gateway over a new TLS 1.2 connection. Slack and the legacy monitor call API Gateway's own address.
+- **Calls to AWS:** every AWS API call goes over TLS to AWS's public endpoints, signed with SigV4 by the caller's role. Nothing runs in a VPC.
+- **Inside AWS:** API Gateway, the jobs queue, the alarms topic and the outbox's event bus invoke the Lambdas, and the Gateway invokes the tools Lambda. Resource policies and the services' own roles (`incimesh-scheduler`, `incimesh-outbox-pipe`, `incimesh-gateway`) allow each.
+- **One policy, three roles:** `incimesh-runtime` is attached to the agent's, the Lambdas' and the tools' roles (#125). It also allows the AWS calls behind the demo service's mutating tools, so Cedar (#139) checks those calls only when they go through the Gateway; a process with that policy could make them directly.
+
 ## Infrastructure (Terraform)
 
 The AWS reference is defined in Terraform, split into separate stacks so parts can be torn down independently. The AWS provider has resources for AgentCore Runtime, Gateway, Policy and Memory, and the runtime takes the agent as a zip, so no step needs Docker or the AgentCore CLI (provider 6.75.0, checked 2026-12-03; #116, #117). Every stack is in us-east-2 (#121).

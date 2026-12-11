@@ -120,7 +120,7 @@ To plan after P1. Jira is a new integration, so it needs a recorded decision and
 
 ## Phase P4: Security and secrets (scoped)
 
-**Already in place:** `.env` kept out of git; SSM Parameter Store for Slack's secrets and the intake token; AgentCore Identity for the OpenRouter key, read with each workload's own identity (#120, #123); Cognito sign-in through the generic OIDC check, with the roster deciding who acts (#119); Slack request signatures checked; each function's role limited to its own log group (#149); the approval gate and its invariants (AGENTS.md); AgentCore Policy as a second guardrail (#139); the adversarial scenarios A1 to A8. P1 adds the OIDC deploy role and keeps AWS keys out of GitHub.
+**Already in place:** `.env` kept out of git; SSM Parameter Store for Slack's secrets and the intake token; AgentCore Identity for the OpenRouter key, read with each workload's own identity (#120, #123); Cognito sign-in through the generic OIDC check, with the roster deciding who acts (#119); Slack request signatures checked; each function's role limited to its own log group (#149); the approval gate and its invariants (AGENTS.md); AgentCore Policy as a second guardrail (#139); the adversarial scenarios A1 to A8. P1 adds the OIDC deploy role and keeps AWS keys out of GitHub. ARCHITECTURE.md's "Secrets, roles and connections" draws where each secret is kept, which role reads it, and how each connection is secured.
 
 **Still to do:**
 
