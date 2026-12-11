@@ -50,11 +50,11 @@ Every change reaches AWS through one pipeline: local development and tests, a pu
 
 ### P1c: Rollback (#160; see CICD.md)
 
-- [ ] **Automatic:** if the deploy fails, or the health, dashboard or contract checks fail afterward, the Deploy workflow redeploys the last commit that passed on staging, from its stored build, and runs the same checks on it. The run is marked failed, and the rollback is noted in its summary. A failed `check-aws` alone marks the run failed without rolling back, since one model run can fail by chance; the summary links the incident to look at.
-- [ ] **By hand:** a Rollback workflow takes a release tag or commit, by default the previous successful staging deployment, and redeploys it the same way. It uses that commit's Terraform code with its stored build, and records a staging deployment for that commit.
-- [ ] A rollback restores code and infrastructure, not data: events, incidents and settings written since stay. Deploys that would delete data already stop for approval (#161).
+- [ ] **Automatic:** if the deploy fails, or the health, dashboard or contract checks fail afterward, the Deploy workflow redeploys the last commit that passed on staging, from its stored build, and checks that staging runs it and the dashboard loads (#178). The run is marked failed, and the rollback is noted in its summary. A failed `check-aws` alone marks the run failed without rolling back, since one model run can fail by chance; the summary names the incident to look at, by ID and dashboard path, since it is public.
+- [ ] **By hand:** a Rollback workflow takes a release tag or commit, by default the previous successful staging deployment, and redeploys it the same way. It uses that commit's Terraform code with its stored build, checks that staging runs it and the dashboard loads, and records a staging deployment for that commit.
+- [x] A rollback restores code and infrastructure, not data: events, incidents and settings written since stay. Deploys that would delete data already stop for approval (#161).
 - [ ] The next push to `main` deploys `main` again. To keep a rollback, revert the change on `main` through a pull request; the Rollback workflow's summary says so.
-- [ ] `make rollback REF=<tag or commit>` does the same from the Mac, for when GitHub is unavailable.
+- [x] `make rollback REF=<tag or commit>` does the same from the Mac, for when GitHub is unavailable.
 
 ### P1d: Releases (#158)
 
@@ -80,7 +80,7 @@ Every change reaches AWS through one pipeline: local development and tests, a pu
 **Success criteria:**
 
 - [x] A pull request with a failing test shows a red Check and can't be merged; fixed, it turns green and merges. Checked with `gh`.
-- [ ] A push to `main` with staging paused deploys and passes its tests, and the health endpoint reports that push's commit. Checked with `gh` and `curl`.
+- [x] A push to `main` with staging paused deploys and passes its tests, and the health endpoint reports that push's commit. Checked with `gh` and `curl`.
 - [ ] A push to `main` with staging running deploys over it, with the same public link and API address as before. During the deploy, a probe polling the health endpoint and the dashboard every 2 seconds sees no error, and an alert sent to the intake webhook opens an incident.
 - [ ] An investigation started just before a deploy that changes the agent finishes after it, with its proposal approved and the incident closed.
 - [ ] A change that would replace the `data` stack's events table stops the Deploy workflow at the approval, and nothing is applied.
