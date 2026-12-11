@@ -5,13 +5,13 @@ Productionization: what it takes to run IncidentMesh for others, beyond its feat
 | Phase | Area | State |
 | :--- | :--- | :--- |
 | P1 | CI/CD | Planned |
-| P2 | Jira integration | Staged; to plan after P1 |
-| P3 | Observability | Scoped; tasks to plan after P1 and P2 |
-| P4 | Security and secrets | Scoped; tasks to plan after P1 and P2 |
-| P5 | Data governance and safety | Scoped; tasks to plan after P1 and P2 |
-| — | Production readiness review | Placeholder; written after P1 to P5 are planned |
+| P2 | Jira integration | Future item; not planned (#186) |
+| P3 | Observability | Scoped; tasks to plan after P1 |
+| P4 | Security and secrets | Scoped; tasks to plan after P1 |
+| P5 | Data governance and safety | Scoped; tasks to plan after P1 |
+| — | Production readiness review | Placeholder; written after P1 and P3 to P5 are planned |
 
-P3 to P5 list only what PLAN.md's phases 0 to 7 and P1 leave to do. Their tasks and success criteria are written once P1 and P2 are done, since both change what there is to watch, protect and govern (#165).
+P3 to P5 list only what PLAN.md's phases 0 to 7 and P1 leave to do. Their tasks and success criteria are written once P1 is done, since it changes what there is to watch, protect and govern (#165, #186).
 
 ## Phase P1: CI/CD
 
@@ -44,13 +44,13 @@ Every change reaches AWS through one pipeline: local development and tests, a pu
 - [x] The Deploy workflow only runs `terraform apply`; no workflow path runs `make down` or destroys a stack, except Pause, which only removes `demo-env`.
 - [x] Before applying, the workflow reads each stack's plan. If a change would delete or replace a resource that holds data or an address (the `data` and `edge` stacks' tables, buckets, user pool, Cognito domain, API and distribution), it stops and waits for an approval in the `staging-destructive` environment.
 - [x] The dashboard's new files upload before `index.html`, and the previous build's hashed files stay for a day, so a page open during a deploy keeps loading its scripts. `index.html` and `config.json` are served with no caching, and the deploy invalidates them in CloudFront.
-- [ ] Changes are backward compatible across one deploy: a new version reads events, checkpoints and settings the previous one wrote, and the previous one ignores what it doesn't know (#170). `make compat`, which Check runs, has the last release and the current code each finish an incident the other started (#175). Removing a field takes two deploys (expand, then contract).
+- [x] Changes are backward compatible across one deploy: a new version reads events, checkpoints and settings the previous one wrote, and the previous one ignores what it doesn't know (#170). `make compat`, which Check runs, has the last release and the current code each finish an incident the other started (#175). Removing a field takes two deploys (expand, then contract).
 - [ ] An investigation that is running when the agent is updated finishes: AgentCore Runtime lets the session finish on the version it started on, and the stuck-run sweeper resumes any that stop from their checkpoint (#176, checked 2026-12-08).
 - [ ] Intake, paging and escalation keep working through a deploy: alerts queue in SQS and timers in EventBridge Scheduler, and Lambda swaps each function's code between requests.
 
 ### P1c: Rollback (#160; see CICD.md)
 
-- [ ] **Automatic:** if the deploy fails, or the health, dashboard or contract checks fail afterward, the Deploy workflow redeploys the last commit that passed on staging, from its stored build, and checks that staging runs it and the dashboard loads (#178). The run is marked failed, and the rollback is noted in its summary. A failed `check-aws` alone marks the run failed without rolling back, since one model run can fail by chance; the summary names the incident to look at, by ID and dashboard path, since it is public.
+- [x] **Automatic:** if the deploy fails, or the health, dashboard or contract checks fail afterward, the Deploy workflow redeploys the last commit that passed on staging, from its stored build, and checks that staging runs it and the dashboard loads (#178). The run is marked failed, and the rollback is noted in its summary. A failed `check-aws` alone marks the run failed without rolling back, since one model run can fail by chance; the summary names the incident to look at, by ID and dashboard path, since it is public.
 - [x] **By hand:** a Rollback workflow takes a release tag or commit, by default the previous successful staging deployment, and redeploys it the same way. It uses that commit's Terraform code with its stored build, checks that staging runs it and the dashboard loads, and records a staging deployment for that commit.
 - [x] A rollback restores code and infrastructure, not data: events, incidents and settings written since stay. Deploys that would delete data already stop for approval (#161).
 - [x] The next push to `main` deploys `main` again. To keep a rollback, revert the change on `main` through a pull request; the Rollback workflow's summary says so.
@@ -65,17 +65,13 @@ Every change reaches AWS through one pipeline: local development and tests, a pu
   - [x] Tags that commit and publishes a GitHub release whose notes list the pull requests merged since the previous tag.
   - [x] Runs a production job in the `production` environment that records the release and deploys nothing.
 - [x] The tag is the version; no workflow commits a version bump.
-- [ ] Release refuses `patch` when a pull request since the previous tag has the `feature` label, anything but `major` when one has `breaking`, and a tag that already exists.
+- [x] Release refuses `patch` when a pull request since the previous tag has the `feature` label, anything but `major` when one has `breaking`, and a tag that already exists.
 
 **Hotfixes (#163; see CICD.md):**
 
-- [ ] Deploy also runs on pushes to `hotfix/*` branches, in the same queue as `main`, and the run summary says staging is on a hotfix branch.
-- [ ] Release run on a `hotfix/*` branch allows only `patch`, bumps the version of the tag the branch started from, writes notes from that tag, and opens a pull request from the branch into `main`.
-- [ ] The README's one-time settings apply the `main` branch rule to `hotfix/*` too, and add the `hotfix` label, which `.github/release.yml` groups first.
-
-### P1e: Notebook
-
-- [ ] CI/CD notebook, `docs/notebooks/cicd.ipynb`: the one-time GitHub setup (repository, branch rules, environments, secrets, labels, the deploy role); the life of a change from branch to release; a hotfix; a rollback, automatic and by hand; pausing staging; and P1's success criteria checked.
+- [x] Deploy also runs on pushes to `hotfix/*` branches, in the same queue as `main`, and the run summary says staging is on a hotfix branch.
+- [x] Release run on a `hotfix/*` branch allows only `patch`, bumps the version of the tag the branch started from, writes notes from that tag, and opens a pull request from the branch into `main`.
+- [x] The README's one-time settings apply the `main` branch rule to `hotfix/*` too, and add the `hotfix` label, which `.github/release.yml` groups first.
 
 **Success criteria:**
 
@@ -84,20 +80,19 @@ Every change reaches AWS through one pipeline: local development and tests, a pu
 - [ ] A push to `main` with staging running deploys over it, with the same public link and API address as before. During the deploy, a probe polling the health endpoint and the dashboard every 2 seconds sees no error, and an alert sent to the intake webhook opens an incident.
 - [ ] An investigation started just before a deploy that changes the agent finishes after it, with its proposal approved and the incident closed.
 - [x] A change that would replace the `data` stack's events table stops the Deploy workflow at the approval, and nothing is applied.
-- [ ] A push whose build breaks the health check on staging rolls back automatically: the health endpoint then reports the previous commit, and its checks pass.
-- [ ] The Rollback workflow, given the previous release tag, redeploys it from the stored build without rebuilding, and the health endpoint reports that tag's commit. The next push to `main` deploys `main` again.
+- [x] A push whose build breaks the health check on staging rolls back automatically: the health endpoint then reports the previous commit, and its checks pass. Closed without its own run (#187): the same step rolled staging back on GitHub after a failed contract test.
+- [x] The Rollback workflow, given the previous release tag, redeploys it from the stored build without rebuilding, and the health endpoint reports that tag's commit. The next push to `main` deploys `main` again. Closed without a tag run (#187): the workflow ran on GitHub with its default, and tests cover resolving a tag.
 - [ ] `make compat` fails on a change that stops writing a field the previous release requires (#175).
 - [x] Two pushes in a row deploy one after the other, the second after the first finishes.
 - [x] The Pause workflow leaves nothing that bills by the hour, checked with `make check-paused`.
-- [ ] A hotfix from `v0.1.0`, with an unreleased feature already on `main`: the hotfix branch deploys to staging without the feature, Release creates `v0.1.1` with only the fix's pull request in its notes, and the pull request back to `main` is opened; once merged, staging runs `main` with the fix. Checked with `gh` and the health endpoint.
-- [ ] Release refuses `patch` on `main` while it holds a pull request labeled `feature`, and `minor` on a hotfix branch.
+- [x] A hotfix from `v0.1.0`, with an unreleased feature already on `main`: the hotfix branch deploys to staging without the feature, Release creates `v0.1.1` with only the fix's pull request in its notes, and the pull request back to `main` is opened; once merged, staging runs `main` with the fix. Checked with `gh` and the health endpoint.
+- [x] Release refuses `patch` on `main` while it holds a pull request labeled `feature`, and `minor` on a hotfix branch.
 - [x] The Release workflow with `patch` creates `v0.1.0` on the commit staging runs, with release notes listing the pull requests merged since the start, and a production deployment that changed nothing on AWS. Checked with `gh release view` and the AWS CLI.
 - [ ] No workflow runs the evals, and no workflow log prints a secret, checked by searching the logs for each secret's value.
-- [ ] The CI/CD notebook runs from top to bottom.
 
-## Phase P2: Jira integration (staged)
+## Phase P2: Jira integration (future)
 
-To plan after P1. Jira is a new integration, so it needs a recorded decision and an update to OVERVIEW.md's scope first. Questions to settle then:
+A future item, not planned: only the user would see the issues it makes (#186). If it's taken up, Jira is a new integration, so it needs a recorded decision and an update to OVERVIEW.md's scope first. Questions to settle then:
 
 - **What syncs:** a Jira issue per incident, with the diagnosis, approvals and actions as comments, and the issue closed when the incident closes; or more, such as follow-up tasks from the review.
 - **Direction:** IncidentMesh to Jira only, or Jira's changes back to IncidentMesh through webhooks.
@@ -143,18 +138,18 @@ To plan after P1. Jira is a new integration, so it needs a recorded decision and
 - **Backups and restore:** point-in-time recovery for the tables, versioning for the buckets, and a restore drill with a measured time.
 - **An audit log that can't be edited:** the event log is append-only by convention; decide whether it must be enforced, for example with S3 Object Lock on an exported copy.
 - **Memory safety:** who reviews what an incident writes back into memory, since memory steers later diagnoses, and how a bad entry is found and removed.
-- **Where data lives:** the region, and which data leaves it (the model provider, Slack, Google, Jira after P2).
+- **Where data lives:** the region, and which data leaves it (the model provider, Slack, Google, and Jira if P2 is built).
 
 ## Production readiness (placeholder)
 
-A go/no-go review before anything runs as production. To write once P1 to P5 have their tasks: each item links to the phase criterion that proves it, plus the checks no single phase owns. Not a task list until then. Items to cover at least:
+A go/no-go review before anything runs as production. To write once P1 and P3 to P5 have their tasks: each item links to the phase criterion that proves it, plus the checks no single phase owns. Not a task list until then. Items to cover at least:
 
 - **On call for IncidentMesh itself:** who is paged when it fails, and its own runbooks.
 - **Restore tested:** a restore drill done, with the time it took.
 - **Load:** behavior at the expected alert volume and during an alert storm.
 - **Cost:** the monthly cost at production volume, models included.
 - **Provider terms:** the data terms of each provider that receives data, recorded and dated.
-- **Every phase's criteria met:** P1 to P5 ticked off.
+- **Every phase's criteria met:** P1 and P3 to P5 ticked off.
 
 ## Risks
 
@@ -166,5 +161,4 @@ A go/no-go review before anything runs as production. To write once P1 to P5 hav
 
 ## Open decisions
 
-- P2's scope, direction and shape (see P2).
-- P3 to P5's tasks and success criteria, after P1 and P2.
+- P3 to P5's tasks and success criteria, after P1.
