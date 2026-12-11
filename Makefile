@@ -267,8 +267,10 @@ compat:
 github-secrets:
 	./infra/github_secrets.sh
 
+# The contract suites against AWS, on 4 workers (#181). Each test makes its own resources, and each
+# worker deletes what its tests made.
 contract-aws:
-	INCIMESH_CONTRACT_AWS=1 uv run pytest tests/contract --no-cov -q
+	INCIMESH_CONTRACT_AWS=1 uv run pytest tests/contract --no-cov -q -n 4
 
 # Self-hosted Langfuse on this machine (#155), on Colima's Docker. Its settings come from .env,
 # where `langfuse-env` adds any that are missing. `langfuse-down` keeps the data;

@@ -3,7 +3,8 @@
 By default they run against moto, which fakes the AWS APIs in memory, so `npm run check` needs no
 AWS account. With `INCIMESH_CONTRACT_AWS=1` they run against the AWS account and region the
 environment names (`AWS_PROFILE`, `AWS_REGION`): each test creates its own tables, buckets and
-schedule group, and the run deletes them at the end.
+schedule group, and each test process deletes what its tests created when it ends. `make
+contract-aws` runs 4 such processes with pytest-xdist (#181).
 
 moto doesn't implement S3 Vectors queries, so against moto the retriever uses `FakeS3Vectors`,
 which follows the documented filter and distance rules; the run against AWS checks the real one.
@@ -109,6 +110,15 @@ class Created:
 
 CREATED = Created()
 
+# Against AWS, one role of each kind serves a test process's whole run, since a new role needs
+# about 10 seconds before a service can use it. Against moto, each test has its own fake account,
+# so each makes its own.
+ROLES: dict[str, str] = {}
+
+# boto3's `table_exists` waiter looks every 20 seconds, and a new on-demand table is usually ready
+# within a few, so each table cost a test about 20 seconds against AWS (measured 2026-12-10).
+TABLE_READY = {"Delay": 1, "MaxAttempts": 120}
+
 
 def name(kind: str) -> str:
     return f"incimesh-contract-{kind}-{uuid.uuid4().hex[:10]}"
@@ -133,7 +143,7 @@ def new_table(keys: tuple[str, str] = ("pk", "sk")) -> str:
         ],
         BillingMode="PAY_PER_REQUEST",
     )
-    dynamodb.get_waiter("table_exists").wait(TableName=table)
+    dynamodb.get_waiter("table_exists").wait(TableName=table, WaiterConfig=TABLE_READY)
     CREATED.tables.append(table)
     return table
 
@@ -210,6 +220,8 @@ def scheduler_role() -> str:
     """The role EventBridge Scheduler sends jobs with; moto accepts any ARN."""
     if not REAL:
         return "arn:aws:iam::123456789012:role/incimesh-scheduler"
+    if "scheduler" in ROLES:
+        return ROLES["scheduler"]
     role = name("role")
     iam = client("iam")
     trust = {
@@ -225,6 +237,7 @@ def scheduler_role() -> str:
     arn = iam.create_role(RoleName=role, AssumeRolePolicyDocument=json.dumps(trust))["Role"]["Arn"]
     CREATED.roles.append(role)
     time.sleep(10)  # IAM roles take a few seconds to be usable
+    ROLES["scheduler"] = arn
     return arn
 
 
@@ -541,6 +554,8 @@ def legacy_monitor_api_actions(_: Path) -> ActionHarness:
 
 def lambda_role() -> str:
     """A role the demo service's functions run as; moto only needs it to exist."""
+    if REAL and "lambda" in ROLES:
+        return ROLES["lambda"]
     role = name("role")
     iam = client("iam")
     trust = {
@@ -561,6 +576,7 @@ def lambda_role() -> str:
             PolicyArn="arn:aws:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole",
         )
         time.sleep(10)  # IAM roles take a few seconds to be usable
+        ROLES["lambda"] = arn
     return arn
 
 

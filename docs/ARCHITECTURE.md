@@ -499,7 +499,7 @@ Stacks read each other's outputs through `terraform_remote_state`. `bootstrap` k
 | `make deploy-agent` | Builds the zips and applies the `agent` stack, which uploads the agent's zip and updates the runtime (#116) |
 | `make seed-memory` | Adds the seed memory to S3 Vectors, from this machine. Documents keep their IDs, so running it again replaces them |
 | `make check-aws` | The deploy check: one scenario end to end through the HTTP API (#128). It calls the deployed model |
-| `make contract-aws` | Runs the contract suites against AWS. Each test creates its own resources, and the run deletes them |
+| `make contract-aws` | Runs the contract suites against AWS, on 4 workers. Each test creates its own resources, and each worker deletes what its tests created (#181) |
 | `make tf-check` | Terraform's format and validate checks for every stack, with no backend and no AWS access, as the Check workflow runs them (#157). CI installs the version in `.terraform-version` |
 | `make clean` | Deletes build output, test reports and caches, all gitignored. Keeps `.env`, the local state, the installed packages and everything in `infra/terraform/`, where `bootstrap` keeps its state and Terraform its provider cache |
 | `make local` | Builds the dashboard and serves it with the API at http://localhost:8000, as the end-to-end tests do, with the settings in `.env` |

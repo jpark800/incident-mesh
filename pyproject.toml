@@ -78,6 +78,7 @@ dev = [
     "pyright>=1.1.414",
     "pytest>=9.2.0",
     "pytest-cov>=7.1.0",
+    "pytest-xdist>=3.8.0",
     "ruff>=0.17.6",
     "types-boto3-lite[bedrock-agentcore,cloudfront,cloudwatch,cognito-idp,dynamodb,lambda,logs,s3,s3vectors,scheduler,sns,sqs,ssm]>=1.44.18",
     "types-pyyaml>=6.0.12.20261122",

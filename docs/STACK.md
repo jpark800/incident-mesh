@@ -92,7 +92,7 @@ Used by both reference implementations.
 | Every check | `npm run check` at the repo root; a git pre-commit hook, which `npm install` sets up, runs the format, lint, type and unit test checks ([PROCESS.md](PROCESS.md), #67) |
 | Python lint and format | ruff |
 | Python type checks | pyright |
-| Python tests (contracts, lifecycle, approval gate, adversarial cases, restart, eval code) | pytest, 80% coverage. The AWS adapters' contract suites run against moto by default, and against AWS with `make contract-aws`; moto has no S3 Vectors queries, so a fake following the documented rules stands in. moto runs without Docker, so it records Lambda invocations without running them, and the tests call the demo service's and the legacy monitor's handlers directly. The AgentCore Policy statements are tested with Cedar's own engine, through `cedarpy` (#139) |
+| Python tests (contracts, lifecycle, approval gate, adversarial cases, restart, eval code) | pytest, 80% coverage. The AWS adapters' contract suites run against moto by default, and against AWS with `make contract-aws`, on 4 pytest-xdist workers (#181); moto has no S3 Vectors queries, so a fake following the documented rules stands in. moto runs without Docker, so it records Lambda invocations without running them, and the tests call the demo service's and the legacy monitor's handlers directly. The AgentCore Policy statements are tested with Cedar's own engine, through `cedarpy` (#139) |
 | Architecture rule: the core imports no adapter | import-linter |
 | TypeScript lint and format | ESLint, Prettier |
 | TypeScript type checks | tsc, strict mode |
