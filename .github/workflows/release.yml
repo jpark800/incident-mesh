@@ -100,8 +100,9 @@ jobs:
             -f log_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" > /dev/null
           echo "- Recorded $VERSION in \`production\`; nothing was deployed." >> "$GITHUB_STEP_SUMMARY"
 
-  # The hotfix's way back to `main` (#163). GitHub starts no workflow for a pull request that the
-  # workflow's token opens; the Check from the branch's last push is on the same commit.
+  # The hotfix's way back to `main` (#163). GitHub holds the Check run for a pull request the
+  # workflow's token opens until someone approves it. The branch's last push already ran Check on
+  # the same commit, which meets the branch rule (#188).
   back:
     name: Open the pull request back to main
     needs: [release, production]
