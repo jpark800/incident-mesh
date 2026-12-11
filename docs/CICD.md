@@ -14,9 +14,9 @@ How a change gets from a laptop to AWS: the environments, the pipeline, rollback
 
 ## The pipeline
 
-![The pipeline in three lanes: the Mac, GitHub and AWS. A pull request runs Check; the user merges; after a push passes, Check calls Deploy with its build, which checks the plans, waits for an approval only when a plan deletes data or an address, deploys to staging and tests it. Pause, Rollback and Release are started by hand. Rollback and Release are designed but not built yet.](diagrams/cicd.svg)
+![The pipeline in three lanes: the Mac, GitHub and AWS. A pull request runs Check; the user merges; after a push passes, Check calls Deploy with its build, which checks the plans, waits for an approval only when a plan deletes data or an address, deploys to staging and tests it. Pause, Rollback and Release are started by hand. Release records each tag in production and deploys nothing; production on AWS isn't built yet.](diagrams/cicd.svg)
 
-How a change moves from the Mac through GitHub to AWS. Solid parts are built (P1a, P1b). Dashed parts are designed but not built yet: rollback (P1c), and releases with the production job (P1d).
+How a change moves from the Mac through GitHub to AWS. Solid parts are built (P1a to P1d). The dashed production box isn't: Release records each tag in GitHub's `production` environment and deploys nothing.
 
 1. **Local:** work on a branch; `npm run check` and the pre-commit hook as now.
 2. **Pull request to `main`:** the Check workflow runs `npm run check`, Terraform's format and validate checks, and the package build. Merging needs it green.
@@ -28,9 +28,9 @@ How a change moves from the Mac through GitHub to AWS. Solid parts are built (P1
 | :--- | :--- | :--- |
 | Check | Pull requests to `main` and `hotfix/*`, pushes to them | Tests, Terraform checks, the package build, the compatibility check with the last release (#175); after a push that passes, Deploy |
 | Deploy | Called by Check after a push to `main` or a `hotfix/*` branch passes (#173) | The plan check, `make deploy` with Check's build, `make seed-memory`, staging tests, automatic rollback |
-| Rollback | By hand, with a tag or commit | Redeploys that commit's stored build and checks it |
+| Rollback | By hand, with a tag or commit, or empty for the previous commit that passed | Plans that commit, waits for an approval if the plan is destructive, redeploys its stored build and checks it, and records a staging deployment (#180) |
 | Release | By hand, with `patch`, `minor` or `major` | Tags the last good staging commit, publishes the release, runs the no-op production job. From a hotfix branch: `patch` only, and it opens the pull request that brings the fix back to `main` |
-| Pause | By hand, and nightly at 02:00 Pacific | `make pause` and `make check-paused` (#159). GitHub turns off a public repository's schedules after 60 days without activity (checked 2026-12-08) |
+| Pause | By hand, and nightly at 02:17 Pacific | `make pause` and `make check-paused` (#159). GitHub turns off a public repository's schedules after 60 days without activity (checked 2026-12-08). It runs at 17 past because GitHub can delay scheduled runs at the start of every hour, and drop them under enough load (checked 2026-12-11, #182) |
 
 **Not in any workflow:** the evals. They call real models, so they run locally and only when asked.
 
@@ -66,10 +66,12 @@ Every push to `main` deploys; Check has no path filter. So even a merge that cha
 ## Versions and releases
 
 - **Tags:** `vX.Y.Z`, starting at `v0.1.0`. The tag is the version; no workflow commits a version bump.
-- **What gets tagged:** the commit of the last successful staging deployment, not the tip of `main`. A release names what was reviewed.
-- **Notes:** GitHub generates them from the pull requests merged since the previous tag, grouped by label as `.github/release.yml` sets out.
-- **Production job:** runs in the `production` environment, records the release and deploys nothing. A real deployment goes in that job later.
-- **The bump matches the changes:** `patch` is refused if a pull request since the previous tag carries the `feature` label, and `major` is the only choice when one carries `breaking`.
+- **What gets tagged:** the commit of the last successful staging deployment, not the tip of `main`. A release names what was reviewed. GitHub records a staging deployment, with its result, for each Deploy run and each Rollback, so Release takes the newest one that succeeded, and its summary says if a newer one didn't. The commit must be on the branch Release runs on, contain the latest release, and not be released yet (#183).
+- **The version:** the latest tag with the bump applied, so it never exists yet. The first release is `v0.1.0`, whatever the bump.
+- **Notes:** GitHub generates them from the pull requests merged since the previous tag, grouped by label as `.github/release.yml` sets out: hotfixes, breaking changes, features, fixes, infrastructure, docs, then the rest. A pull request with labels from two groups is listed once, under the first (seen on `v0.1.1`, 2026-12-11). `make github-labels` adds the labels (#184).
+- **Production job:** runs in the `production` environment and deploys nothing. It records a deployment of the tag there, marked successful, so the environment lists each release (#184). A real deployment goes in that job later.
+- **The bump matches the changes:** `patch` is refused if a pull request since the previous tag carries the `feature` label, and `major` is the only choice when one carries `breaking`. The first release has no previous tag, so its bump isn't checked.
+- **Preview:** `make release-plan [BUMP=patch] [BRANCH=main]` runs Release's checks from the Mac and prints what it would tag, changing nothing (#183).
 - **Data changes wait for a release:** a field is removed (the contract step) only after a release that no longer writes it. So any released version can read what later code writes, which a hotfix or a rollback to a release relies on.
 
 ## Hotfixes
@@ -87,17 +89,18 @@ Rolling forward is the default; a hotfix branch is for when `main` can't be rele
 
 **Hotfix branch steps:**
 
-1. **Branch from the tag:** `git switch -c hotfix/v0.3.1 v0.3.0`, and push the branch.
+1. **Branch from the tag:** `git switch -c hotfix/v0.3.1 v0.3.0`, and push the branch. The branch rule lets this push through because the tag's commit passed Check; a commit that hasn't passed can't start a `hotfix/*` branch (checked 2026-12-10).
 2. **Fix through a pull request** into `hotfix/v0.3.1`, labeled `hotfix`. Check runs as on `main`; the same branch rule applies to `hotfix/*`.
 3. **Deploy:** the merge deploys the branch to staging and runs the staging tests. Staging now runs the release plus the fix, without `main`'s newer work; the run summary says so.
 4. **Review staging,** then run Release on the hotfix branch with `patch`. It tags `v0.3.1` on the deployed commit, publishes notes from `v0.3.0` (the fix's pull requests), and runs the production job.
-5. **Bring the fix back:** the Release workflow opens a pull request from `hotfix/v0.3.1` into `main`. Merging it deploys `main` to staging again, now with the fix; until then, a push to `main` would put staging back on a version without it.
+5. **Bring the fix back:** the Release workflow opens a pull request from `hotfix/v0.3.1` into `main`, labeled `hotfix`. GitHub creates a Check run for it but holds it until someone approves it. The branch rule is already met, by the branch's last push, which ran Check on the same commit. Approving the held run tests the fix merged with `main`; merging without it is fine, since the push to `main` runs Check before Deploy (#188, seen 2026-12-11). Merging it deploys `main` to staging again, now with the fix; until then, a push to `main` would put staging back on a version without it.
 6. **Delete the branch** once the pull request is merged. The tag keeps the commit.
 
 **Rules:**
 
-- **Latest release only.** A hotfix branch starts from the latest tag; there are no long-lived release lines to patch.
-- **One version, one commit.** Release refuses a tag that already exists, and refuses `minor` or `major` from a hotfix branch.
+- **Latest release only.** A hotfix branch starts from the latest tag; Release refuses one that starts from an older tag. There are no long-lived release lines to patch.
+- **One version, one commit.** Release takes the version after the latest tag, so it never reuses a tag. It refuses a commit that is already released, and `minor` or `major` from a hotfix branch.
+- **A release from `main` keeps the hotfix.** While a hotfix's pull request isn't merged, `main` doesn't contain the latest release, so Release on `main` refuses until it is merged and deployed (#183).
 - **Versions stay in order.** `v0.3.1` follows `v0.3.0`; the next release from `main` is `v0.4.0` or later, and its notes start from `v0.3.1`, so the fix appears in both releases' notes.
 - **Rollback during a hotfix** goes to the last good staging deployment, as always.
 
@@ -106,8 +109,9 @@ Rolling forward is the default; a hotfix branch is for when `main` can't be rele
 ## Rollback
 
 - **Stored builds:** each deploy's build is kept in `bootstrap`'s artifacts bucket under its commit for 90 days, so a rollback doesn't rebuild.
-- **Automatic:** a failed deploy, or failed health, dashboard or contract checks after it, redeploys the last commit that passed on staging and checks it again. A failed `check-aws` alone marks the run failed without rolling back: it runs a real model, and one failure can be chance.
-- **By hand:** the Rollback workflow, or `make rollback REF=<tag or commit>` from the Mac when GitHub is unavailable. Either uses that commit's Terraform code with its stored build.
+- **What passed:** each time a deploy's health, dashboard and contract checks pass on staging, the artifacts bucket records the commit under `staging/passed/`. A rollback records its commit again only if it had a record (#177).
+- **Automatic:** a failed deploy, or failed health, dashboard or contract checks after it, redeploys the last commit that passed on staging and checks that it runs and the dashboard loads (#178, #179). The run stays failed, and its summary says which commit staging runs. A failed `check-aws` alone marks the run failed without rolling back, since it runs a real model and one failure can be chance; the summary names its incident. A failure before the deploy step changes nothing on staging, so it doesn't roll back. How long staging is down when a deploy breaks the health check hasn't been measured; shortening it, by checking health right after the `web` stack applies or by a shorter retry window, is a future item (#187).
+- **By hand:** the Rollback workflow, with a tag or commit, or empty for the newest commit that passed other than the one staging runs; or `make rollback REF=<tag or commit>` from the Mac when GitHub is unavailable. Either runs that commit's own Makefile and Terraform code, in a git worktree, with its stored build, then checks that staging runs it and the dashboard loads. A rollback doesn't run the contract tests: the commit passed them when it was first deployed (#178). The workflow plans the commit first, waits for an approval in `staging-destructive` if the rollback deletes or replaces data or an address, and records a staging deployment of the commit (#180).
 - **Code, not data:** events, incidents and settings written since stay. Plans that would delete data stop for approval before they apply (see below).
 - **Keeping a rollback:** the next push to `main` deploys `main` again, so revert the change on `main` through a pull request. Pull requests merge with a merge commit (#168), so the revert undoes that commit: the Revert button on the merged pull request, or `git revert -m 1 <merge commit>`.
 

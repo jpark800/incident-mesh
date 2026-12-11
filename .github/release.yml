@@ -1,0 +1,20 @@
+# How GitHub groups a release's generated notes, by pull request label (#158, #163). A pull request
+# with labels from two groups is listed once, under the first: v0.1.1's notes list one labeled
+# `hotfix` and `fix` under Hotfixes only (seen 2026-12-11; GitHub's docs don't say).
+# `make github-labels` adds the labels.
+changelog:
+  categories:
+    - title: Hotfixes
+      labels: [hotfix]
+    - title: Breaking changes
+      labels: [breaking]
+    - title: Features
+      labels: [feature]
+    - title: Fixes
+      labels: [fix]
+    - title: Infrastructure
+      labels: [infrastructure]
+    - title: Docs
+      labels: [docs]
+    - title: Other
+      labels: ["*"]

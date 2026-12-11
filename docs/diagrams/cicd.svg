@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1240 826" width="1240" height="826" role="img" aria-labelledby="title desc">
   <title id="title">IncidentMesh CI/CD: from a branch to staging and a release</title>
-  <desc id="desc">CI/CD pipeline in three lanes: the Mac, GitHub and AWS. Agents push a branch and open a pull request; the Check workflow runs the tests, the build and Terraform checks, and the compatibility check, without AWS credentials. The user merges. After a push that passes, Check calls Deploy with its build: a plan check on the edge and data stacks, an approval in the staging-destructive environment only when a plan deletes data or an address, then the deploy to staging and its tests. Deploy assumes the deploy role through GitHub's OIDC provider and keeps the build and logs in the artifacts bucket. Pause removes demo-env nightly. Rollback, automatic and by hand, and Release with its production job that deploys nothing are designed but not built yet.</desc>
+  <desc id="desc">CI/CD pipeline in three lanes: the Mac, GitHub and AWS. Agents push a branch and open a pull request; the Check workflow runs the tests, the build and Terraform checks, and the compatibility check, without AWS credentials. The user merges. After a push that passes, Check calls Deploy with its build: a plan check on the edge and data stacks, an approval in the staging-destructive environment only when a plan deletes data or an address, then the deploy to staging and its tests. Deploy assumes the deploy role through GitHub's OIDC provider and keeps the build and logs in the artifacts bucket. Pause removes demo-env nightly. Rollback runs automatically after a failed deploy or check, or by hand. Release tags what staging runs and records each tag in GitHub's production environment, deploying nothing: production on AWS isn't built yet.</desc>
   <defs>
     <style>
       :root {
@@ -69,7 +69,7 @@
   <text class="s" x="580" y="102">role, the artifacts bucket and the Terraform state.</text>
   <text class="s" x="580" y="117">No workflow can change its own access.</text>
 
-  <rect class="job plan" x="944" y="50" width="248" height="82" rx="10"/>
+  <rect class="job" x="944" y="50" width="248" height="82" rx="10"/>
   <text class="t" x="956" y="70">Roll back from the Mac</text>
   <text class="m" x="1180" y="70" text-anchor="end">P1c</text>
   <text class="m" x="956" y="87">make rollback REF=&lt;tag&gt;</text>
@@ -132,31 +132,31 @@
   <text class="m" x="740" y="425">make check-staging</text>
   <text class="m" x="740" y="440">make contract-aws</text>
   <text class="m" x="740" y="455">make check-aws</text>
-  <rect class="job plan" x="582" y="492" width="296" height="42" rx="7"/>
+  <rect class="job" x="582" y="492" width="296" height="42" rx="7"/>
   <text class="j" x="594" y="509">Automatic rollback</text>
   <text class="m" x="866" y="509" text-anchor="end">P1c</text>
   <text class="s" x="594" y="525">Redeploys the last good build, then checks it.</text>
 
   <!-- GitHub: by hand -->
-  <rect class="wf plan" x="944" y="206" width="248" height="112" rx="10"/>
+  <rect class="wf" x="944" y="206" width="248" height="112" rx="10"/>
   <text class="t" x="956" y="226">Release</text>
-  <text class="m" x="1180" y="226" text-anchor="end">P1d</text>
+  <text class="m" x="1180" y="226" text-anchor="end">release.yml · P1d</text>
   <text class="s" x="956" y="243">By the user: patch, minor or major.</text>
   <text class="s" x="956" y="258">Tags the commit staging runs: vX.Y.Z</text>
   <text class="s" x="956" y="273">Publishes notes from the merged PRs.</text>
   <text class="s" x="956" y="288">Production job deploys nothing.</text>
   <text class="s" x="956" y="303">On hotfix/*: patch only.</text>
 
-  <rect class="wf plan" x="944" y="340" width="248" height="64" rx="10"/>
+  <rect class="wf" x="944" y="340" width="248" height="64" rx="10"/>
   <text class="t" x="956" y="360">Rollback</text>
-  <text class="m" x="1180" y="360" text-anchor="end">P1c</text>
+  <text class="m" x="1180" y="360" text-anchor="end">rollback.yml · P1c</text>
   <text class="s" x="956" y="377">By the user, with a tag or commit.</text>
   <text class="s" x="956" y="392">Redeploys its stored build, checks it.</text>
 
   <rect class="wf" x="944" y="424" width="248" height="78" rx="10"/>
   <text class="t" x="956" y="444">Pause</text>
   <text class="m" x="1180" y="444" text-anchor="end">pause.yml · P1b</text>
-  <text class="s" x="956" y="461">By hand, and nightly at 02:00 Pacific.</text>
+  <text class="s" x="956" y="461">By hand, and nightly at 02:17 Pacific.</text>
   <text class="m" x="956" y="477">make pause · make check-paused</text>
   <text class="s" x="956" y="492">So staging doesn't bill overnight.</text>
 
@@ -203,8 +203,8 @@
   <rect class="job plan" x="1032" y="640" width="160" height="80" rx="10"/>
   <text class="t" x="1044" y="660">Production</text>
   <text class="m" x="1180" y="660" text-anchor="end">P1d</text>
-  <text class="s" x="1044" y="677">None yet.</text>
-  <text class="s" x="1044" y="692">The release job records</text>
+  <text class="s" x="1044" y="677">None on AWS yet.</text>
+  <text class="s" x="1044" y="692">Release records each tag</text>
   <text class="s" x="1044" y="707">and deploys nothing.</text>
 
   <!-- arrows: a change -->
@@ -228,14 +228,14 @@
   <text class="lab" x="657" y="344">no deletions</text>
   <path class="ln" d="M811,328V354" marker-end="url(#cd-a)"/>
   <text class="lab" x="819" y="344">approved</text>
-  <path class="ln dash" d="M730,470V490" marker-end="url(#cd-a)"/>
+  <path class="ln" d="M730,470V490" marker-end="url(#cd-a)"/>
   <text class="lab" x="738" y="484">on failure</text>
 
   <!-- arrows: release, rollback, hotfix -->
-  <path class="ln dash" d="M892,290H942" marker-end="url(#cd-a)"/>
+  <path class="ln" d="M892,290H942" marker-end="url(#cd-a)"/>
   <text class="lab" x="917" y="283" text-anchor="middle">last good</text>
   <text class="lab" x="917" y="304" text-anchor="middle">commit</text>
-  <path class="ln dash" d="M1068,206V186H176V204" marker-end="url(#cd-a)"/>
+  <path class="ln" d="M1068,206V186H176V204" marker-end="url(#cd-a)"/>
   <text class="lab" x="620" y="180" text-anchor="middle">On hotfix/*, Release opens the PR that brings the fix back to main</text>
   <path class="ln dash" d="M1192,262H1208V680H1194" marker-end="url(#cd-a)"/>
 
@@ -246,7 +246,7 @@
   <text class="lab" x="562" y="729" text-anchor="middle">build, logs</text>
   <path class="ln" d="M760,546V612" marker-end="url(#cd-a)"/>
   <text class="lab" x="768" y="600">apply the stacks</text>
-  <path class="ln dash" d="M944,372H918V612" marker-end="url(#cd-a)"/>
+  <path class="ln" d="M944,372H918V612" marker-end="url(#cd-a)"/>
   <text class="lab" x="912" y="600" text-anchor="end">redeploy</text>
   <path class="ln" d="M968,502V644" marker-end="url(#cd-a)"/>
   <text class="lab" x="976" y="600">removes demo-env</text>
@@ -261,8 +261,8 @@
   <rect class="aws" x="392" y="800" width="18" height="12" rx="3"/>
   <text class="k" x="418" y="810">AWS resource</text>
   <rect class="job plan" x="514" y="800" width="18" height="12" rx="3"/>
-  <text class="k" x="540" y="810">Designed, not built yet</text>
-  <path class="ln dash" d="M690,806H708"/>
-  <text class="k" x="716" y="810">Path not built yet</text>
-  <text class="k" x="838" y="810">P1a to P1d: the phases in PLAN_PRODUCTION.md</text>
+  <text class="k" x="540" y="810">Not built yet</text>
+  <path class="ln dash" d="M630,806H648"/>
+  <text class="k" x="656" y="810">Path not built yet</text>
+  <text class="k" x="778" y="810">P1a to P1d: the phases in PLAN_PRODUCTION.md</text>
 </svg>

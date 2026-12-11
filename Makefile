@@ -23,6 +23,12 @@ TERRAFORM = terraform -chdir=infra/terraform/$(1)
 # so after a provider upgrade, delete the old version's folder. Two `terraform init` runs at once
 # aren't safe with it; make runs the stacks one at a time (checked 2026-12-08).
 export TF_PLUGIN_CACHE_DIR := $(CURDIR)/infra/terraform/.plugin-cache
+# The lock files hold the providers' checksums for this Mac and for GitHub's Linux runners. After a
+# provider upgrade, record both in each stack with
+#   terraform providers lock -platform=darwin_arm64 -platform=linux_amd64
+# In CI, `terraform init` checks the providers against the lock files but never changes them: a
+# changed file would mark the deployed commit "-dirty" partway through a run.
+LOCKFILE := $(if $(CI),-lockfile=readonly)
 ACCOUNT = $(shell aws sts get-caller-identity --query Account --output text)
 STATE_BUCKET = incimesh-tfstate-$(ACCOUNT)-$(REGION)
 # Each deploy's build, for 90 days, and the deploy workflows' logs (#160, #169).
@@ -43,6 +49,7 @@ DEPENDENTS_demo-env :=
 # Not the up-, down- and init- pattern targets: make skips pattern rules for phony targets.
 .PHONY: up down deploy pause nuke package deploy-agent seed-memory check-aws check-paused contract-aws \
 	tf-check plan-check dashboard check-staging store-build fetch-build ci-logs store-logs compat github-secrets \
+	rollback rollback-target record-passed github-labels release-plan \
 	clean local bootstrap langfuse-env langfuse-up langfuse-down langfuse-nuke check-langfuse
 
 ifeq ($(STACK),)
@@ -74,7 +81,7 @@ bootstrap: | $(TF_PLUGIN_CACHE_DIR)
 		$(call TERRAFORM,bootstrap) apply -input=false -auto-approve -var region=$(REGION)
 
 init-%: | $(TF_PLUGIN_CACHE_DIR)
-	$(call TERRAFORM,$*) init -input=false -reconfigure \
+	$(call TERRAFORM,$*) init -input=false -reconfigure $(LOCKFILE) \
 		-backend-config="bucket=$(STATE_BUCKET)" -backend-config="key=$*.tfstate" \
 		-backend-config="region=$(REGION)" -backend-config="use_lockfile=true"
 
@@ -127,6 +134,9 @@ dashboard: init-edge
 	uv run python -m incimesh.deploy.dashboard $$($(call TERRAFORM,edge) output -raw dashboard_bucket) \
 		$$($(call TERRAFORM,edge) output -raw dashboard_distribution_id) dashboard/dist
 
+# Destroying reads only the state, without a refresh: a refresh evaluates each resource's
+# arguments, the packages' checksums among them, so a checkout without a build, such as the Pause
+# workflow's, couldn't destroy.
 down-%: init-%
 	@for dependent in $(DEPENDENTS_$*); do \
 		$(MAKE) --no-print-directory init-$$dependent >/dev/null; \
@@ -134,7 +144,7 @@ down-%: init-%
 			echo "$* is still used by $$dependent: make down STACK=$$dependent first"; exit 1; \
 		fi; \
 	done
-	$(VARS_$*) $(call TERRAFORM,$*) destroy -input=false -auto-approve -var region=$(REGION)
+	$(VARS_$*) $(call TERRAFORM,$*) destroy -input=false -auto-approve -refresh=false -var region=$(REGION)
 
 # Stop what bills by the hour (#143): the traffic generator's schedule, which the API makes in the
 # agent stack's group, then the demo-env stack. Data, the API and the dashboard stay up, and launches
@@ -213,7 +223,7 @@ tf-check: | $(TF_PLUGIN_CACHE_DIR)
 	terraform -chdir=infra/terraform fmt -check -recursive
 	@set -e; for stack in bootstrap $(STACKS); do \
 		export TF_DATA_DIR=$(TF_CHECK)/$$stack; \
-		$(call TERRAFORM,$$stack) init -backend=false -input=false -no-color >/dev/null; \
+		$(call TERRAFORM,$$stack) init -backend=false -input=false -no-color $(LOCKFILE) >/dev/null; \
 		printf '%s: ' $$stack; $(call TERRAFORM,$$stack) validate -no-color; \
 	done
 
@@ -234,6 +244,34 @@ store-build:
 
 fetch-build:
 	aws s3 cp s3://$(ARTIFACTS_BUCKET)/builds/$(COMMIT).tar.gz - | tar -xzf -
+
+# Rollback (#160). After the health, dashboard and contract checks pass on staging, the Deploy
+# workflow records the commit; a rollback returns to the newest commit recorded.
+record-passed:
+	uv run python -m incimesh.deploy.rollback record $(ARTIFACTS_BUCKET) $(COMMIT)
+
+# The commit a rollback redeploys: REF, a tag or commit, or else the newest that passed on staging
+# other than FAILED or, without it, other than the one staging runs now. Its build must be stored.
+# With TARGET_FILE, `rollback-target` writes it there instead of printing it.
+ROLLBACK_TARGET = uv run python -m incimesh.deploy.rollback target $(ARTIFACTS_BUCKET) \
+	"$$($(call TERRAFORM,web) output -raw api_url)" "$(REF)" $(if $(FAILED),--failed $(FAILED))
+
+rollback-target: init-web
+	$(ROLLBACK_TARGET) > $(or $(TARGET_FILE),/dev/stdout)
+
+# Redeploys that commit with its own Makefile, Terraform code and stored build, from a git worktree,
+# then checks that staging runs it and the dashboard loads (#178): the commit passed the contract
+# tests when it was first deployed. Then it records the commit again, if it had passed before. The data stays: a plan that would delete or replace data stops,
+# as in a deploy, unless ALLOW_DESTRUCTIVE=1 (#161, #174). Works from this machine with no GitHub,
+# given the commit here.
+ROLLBACK_TARGETS := deploy seed-memory check-staging
+rollback: init-web
+	@commit=$$($(ROLLBACK_TARGET)) || exit 1; \
+	echo "Rolling staging back to $$commit."; \
+	ARTIFACTS_BUCKET=$(ARTIFACTS_BUCKET) ./infra/rollback.sh $$commit $(ROLLBACK_TARGETS) \
+		&& uv run python -m incimesh.deploy.rollback record $(ARTIFACTS_BUCKET) $$commit --again \
+		&& echo "Staging runs $$commit again. The next push to main deploys main again: to keep this," \
+		&& echo "revert the change on main through a pull request (git revert -m 1 <merge commit>)."
 
 # A deploy run's logs, which the workflows keep in the artifacts bucket, since the repository's
 # workflow logs are public (#169). RUN is the run's ID; without STEP, it lists them.
@@ -258,8 +296,22 @@ compat:
 github-secrets:
 	./infra/github_secrets.sh
 
+# The pull request labels that Release checks and its notes group by (#158, #163). Safe to run again.
+github-labels:
+	./infra/github_labels.sh
+
+# What the Release workflow would do (#183), changing nothing: the commit, the version and the pull
+# requests since the last release. BUMP is patch, minor or major; BRANCH is main or a hotfix branch.
+BUMP ?= patch
+BRANCH ?= main
+release-plan:
+	git fetch --quiet --tags origin $(BRANCH)
+	uv run python -m incimesh.deploy.release plan $(BUMP) $(BRANCH) --ref origin/$(BRANCH)
+
+# The contract suites against AWS, on 4 workers (#181). Each test makes its own resources, and each
+# worker deletes what its tests made.
 contract-aws:
-	INCIMESH_CONTRACT_AWS=1 uv run pytest tests/contract --no-cov -q
+	INCIMESH_CONTRACT_AWS=1 uv run pytest tests/contract --no-cov -q -n 4
 
 # Self-hosted Langfuse on this machine (#155), on Colima's Docker. Its settings come from .env,
 # where `langfuse-env` adds any that are missing. `langfuse-down` keeps the data;

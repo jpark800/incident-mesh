@@ -1,0 +1,184 @@
+# Rollback (#160): redeploys an earlier commit to staging, by hand. Give it a release tag or a
+# commit; left empty, it takes the newest commit that passed on staging other than the one staging
+# runs now. It uses that commit's Terraform code with its stored build, plans the data and edge
+# stacks first and waits for an approval in `staging-destructive` if they would delete or replace
+# data or an address, as Deploy does (#174), then deploys the commit, checks its health and the
+# dashboard (#178), and records a staging deployment for it. The next push to `main` deploys `main`
+# again.
+#
+# The whole run holds the `staging` concurrency group, which Deploy and Pause share, so it queues
+# with them (#173). Each step's output goes to the artifacts bucket, not the public log (#169).
+name: Rollback
+
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: A release tag or commit. Empty for the commit that passed on staging before the one it runs now.
+        required: false
+        default: ""
+
+permissions:
+  contents: read
+  id-token: write
+
+concurrency:
+  group: staging
+  queue: max
+
+jobs:
+  plan:
+    name: Plan check
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment:
+      name: staging
+      deployment: false
+    outputs:
+      commit: ${{ steps.target.outputs.commit }}
+      destructive: ${{ steps.check.outputs.destructive }}
+    steps:
+      # The whole history, for tags and older commits.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: ./.github/actions/staging
+        with:
+          role-arn: ${{ secrets.AWS_DEPLOY_ROLE_ARN }}
+          region: ${{ vars.AWS_REGION }}
+      - name: Write .env from the environment's secrets
+        env:
+          AWS_REGION: ${{ vars.AWS_REGION }}
+          OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+          INCIMESH_BUDGET_EMAIL: ${{ secrets.INCIMESH_BUDGET_EMAIL }}
+          INCIMESH_SENDER_EMAIL: ${{ secrets.INCIMESH_SENDER_EMAIL }}
+          INCIMESH_SLACK_CHANNEL: ${{ secrets.INCIMESH_SLACK_CHANNEL }}
+          SLACK_AWS_BOT_TOKEN: ${{ secrets.SLACK_AWS_BOT_TOKEN }}
+          SLACK_AWS_SIGNING_SECRET: ${{ secrets.SLACK_AWS_SIGNING_SECRET }}
+          GOOGLE_CLIENT_ID: ${{ secrets.GOOGLE_CLIENT_ID }}
+          GOOGLE_CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
+        run: infra/ci/write_env.sh
+      - id: target
+        name: Find the commit
+        env:
+          REF: ${{ inputs.ref }}
+        run: |
+          infra/ci/quiet.sh target make rollback-target REF="$REF" TARGET_FILE="$RUNNER_TEMP/commit"
+          commit=$(cat "$RUNNER_TEMP/commit")
+          echo "commit=$commit" >> "$GITHUB_OUTPUT"
+          echo "Rolling staging back to $commit."
+      - id: check
+        name: Plan its data and edge stacks
+        env:
+          ROLLBACK_TO: ${{ steps.target.outputs.commit }}
+        run: |
+          found="$RUNNER_TEMP/destructive"
+          : > "$found"
+          infra/ci/quiet.sh plan-check infra/rollback.sh "$ROLLBACK_TO" plan-check DESTRUCTIVE_FILE="$found"
+          stacks=$(paste -sd ' ' "$found")
+          echo "destructive=$stacks" >> "$GITHUB_OUTPUT"
+          if [ -n "$stacks" ]; then
+            echo "::warning title=Destructive plan::Rolling back the $stacks stacks deletes or replaces data or an address. The rollback waits for an approval in staging-destructive."
+          fi
+      - name: Keep the logs in the artifacts bucket
+        if: always()
+        run: make store-logs
+
+  approve:
+    name: Approve a destructive change
+    needs: plan
+    if: needs.plan.outputs.destructive != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    environment:
+      name: staging-destructive
+      deployment: false
+    steps:
+      - name: Approved
+        env:
+          STACKS: ${{ needs.plan.outputs.destructive }}
+        run: echo "Approved deleting or replacing resources in $STACKS."
+
+  rollback:
+    name: Roll back staging
+    needs: [plan, approve]
+    if: >-
+      !cancelled() && needs.plan.result == 'success'
+      && (needs.approve.result == 'success' || needs.approve.result == 'skipped')
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    # Its own deployment would name the commit the workflow ran from, so the job records one for
+    # the rolled-back commit instead.
+    environment:
+      name: staging
+      deployment: false
+    permissions:
+      contents: read
+      id-token: write
+      deployments: write
+    env:
+      ROLLBACK_TO: ${{ needs.plan.outputs.commit }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: ./.github/actions/staging
+        with:
+          role-arn: ${{ secrets.AWS_DEPLOY_ROLE_ARN }}
+          region: ${{ vars.AWS_REGION }}
+      - name: Write .env from the environment's secrets
+        env:
+          AWS_REGION: ${{ vars.AWS_REGION }}
+          OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+          INCIMESH_BUDGET_EMAIL: ${{ secrets.INCIMESH_BUDGET_EMAIL }}
+          INCIMESH_SENDER_EMAIL: ${{ secrets.INCIMESH_SENDER_EMAIL }}
+          INCIMESH_SLACK_CHANNEL: ${{ secrets.INCIMESH_SLACK_CHANNEL }}
+          SLACK_AWS_BOT_TOKEN: ${{ secrets.SLACK_AWS_BOT_TOKEN }}
+          SLACK_AWS_SIGNING_SECRET: ${{ secrets.SLACK_AWS_SIGNING_SECRET }}
+          GOOGLE_CLIENT_ID: ${{ secrets.GOOGLE_CLIENT_ID }}
+          GOOGLE_CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
+        run: infra/ci/write_env.sh
+      # GitHub's documentation doesn't say whether an environment's branch rules apply to a
+      # deployment made through the API (checked 2026-12-10), so a refusal only warns.
+      - id: deployment
+        name: Record a staging deployment of the commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          request=$(jq -n --arg ref "$ROLLBACK_TO" \
+            '{ref: $ref, environment: "staging", auto_merge: false, required_contexts: [], description: "Rollback"}')
+          if id=$(gh api "repos/$GITHUB_REPOSITORY/deployments" --input - --jq .id <<< "$request"); then
+            echo "id=$id" >> "$GITHUB_OUTPUT"
+            gh api "repos/$GITHUB_REPOSITORY/deployments/$id/statuses" -f state=in_progress \
+              -f log_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" > /dev/null
+          else
+            echo "::warning title=No deployment recorded::GitHub refused a staging deployment for ${ROLLBACK_TO:0:7}; the rollback goes on."
+          fi
+      - id: rollback
+        name: Redeploy and check the commit
+        env:
+          ALLOW_DESTRUCTIVE: ${{ needs.approve.result == 'success' && '1' || '' }}
+        run: infra/ci/quiet.sh rollback make rollback REF="$ROLLBACK_TO"
+      - name: Finish the deployment
+        if: always() && steps.deployment.outputs.id != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ID: ${{ steps.deployment.outputs.id }}
+          OUTCOME: ${{ steps.rollback.outcome }}
+        run: |
+          state=failure
+          if [ "$OUTCOME" = success ]; then state=success; fi
+          gh api "repos/$GITHUB_REPOSITORY/deployments/$ID/statuses" -f state="$state" \
+            -f log_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" > /dev/null
+      - name: Say how to keep it
+        if: success()
+        run: |
+          {
+            echo "**Staging runs ${ROLLBACK_TO:0:7}**, and its health and dashboard check passed."
+            echo "The next push to \`main\` deploys \`main\` again. To keep this rollback, revert the change on \`main\` through a pull request: the Revert button on its pull request, or \`git revert -m 1 <merge commit>\`."
+          } >> "$GITHUB_STEP_SUMMARY"
+      - name: Keep the logs in the artifacts bucket
+        if: always()
+        run: make store-logs

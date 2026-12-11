@@ -75,14 +75,14 @@ Used by both reference implementations.
 | Infrastructure as code | Terraform, split into `bootstrap`, `edge`, `data`, `agent`, `web` and `demo-env` stacks (#38, #152) |
 | Terraform state | S3 with native state locking |
 | Cost alarm | AWS Budgets, in the `bootstrap` stack (#118) |
-| Build and log storage | The `bootstrap` stack's artifacts bucket: each deploy's build and the deploy workflows' logs, for 90 days (#160, #169) |
+| Build and log storage | The `bootstrap` stack's artifacts bucket: each deploy's build and the deploy workflows' logs, for 90 days, and a record of each commit that passed on staging (#160, #169, #177) |
 | AgentCore Policy | Terraform's AgentCore Policy resources, with Cedar policies (#117) |
 | AWS region | us-east-2 (#121) |
 | Lambda and agent packages | Zips in S3, built by `infra/package.sh`: dependencies for arm64 Linux by `uv pip install --python-platform aarch64-manylinux_2_28` (#116, #129). The agent's zip adds fastembed and the cross-encoder (#122) |
 | Local setup and development | `uv sync` and `npm install`; `npm run dev` starts the backend and the dashboard; `make local` serves the built dashboard with the API. macOS or Linux; Windows isn't supported for local dev (#69) |
-| Deploy and teardown | Make targets (`make up`, `make deploy`, `make pause`, `make down`, `make nuke`, plus `make package`, `make deploy-agent`, `make dashboard`, `make seed-memory`, `make check-staging`, `make check-aws`, `make contract-aws`, `make plan-check` and `make tf-check`); the plan check and the dashboard upload are Python in `incimesh/deploy/` (#171, #174) |
+| Deploy and teardown | Make targets (`make up`, `make deploy`, `make pause`, `make down`, `make nuke`, plus `make package`, `make deploy-agent`, `make dashboard`, `make seed-memory`, `make check-staging`, `make check-aws`, `make contract-aws`, `make plan-check`, `make rollback` and `make tf-check`); the plan check, the dashboard upload and the rollback's choice of commit are Python in `incimesh/deploy/` (#171, #174, #177) |
 | CI | GitHub Actions: the Check workflow runs `npm run check`, the package build, `make tf-check` and `make compat` on pull requests into `main` and `hotfix/*` and on pushes to them (#76, #157, #175) |
-| CD | GitHub Actions: after a push passes Check, the Deploy workflow deploys Check's build to staging with the Make targets; the Pause workflow pauses staging nightly (#157, #159, #173). AWS access through GitHub's OIDC provider and a deploy role, with no stored key (#172) |
+| CD | GitHub Actions: after a push passes Check, the Deploy workflow deploys Check's build to staging with the Make targets, and rolls back if the deploy or its checks fail; the Rollback workflow redeploys an earlier commit by hand; the Release workflow tags the last successful staging deployment and publishes a GitHub release by hand; the Pause workflow pauses staging nightly (#157, #159, #173, #179, #180, #183). AWS access through GitHub's OIDC provider and a deploy role, with no stored key (#172) |
 | Editor (VS Code or Cursor) | Workspace settings in `.vscode/`: the Ruff extension formats on save and lints, and Pylance or Cursor's pyright checks types, all from `pyproject.toml`. Pylint, mypy and Black are off for this project (#79) |
 
 ## Testing and evals
@@ -92,7 +92,7 @@ Used by both reference implementations.
 | Every check | `npm run check` at the repo root; a git pre-commit hook, which `npm install` sets up, runs the format, lint, type and unit test checks ([PROCESS.md](PROCESS.md), #67) |
 | Python lint and format | ruff |
 | Python type checks | pyright |
-| Python tests (contracts, lifecycle, approval gate, adversarial cases, restart, eval code) | pytest, 80% coverage. The AWS adapters' contract suites run against moto by default, and against AWS with `make contract-aws`; moto has no S3 Vectors queries, so a fake following the documented rules stands in. moto runs without Docker, so it records Lambda invocations without running them, and the tests call the demo service's and the legacy monitor's handlers directly. The AgentCore Policy statements are tested with Cedar's own engine, through `cedarpy` (#139) |
+| Python tests (contracts, lifecycle, approval gate, adversarial cases, restart, eval code) | pytest, 80% coverage. The AWS adapters' contract suites run against moto by default, and against AWS with `make contract-aws`, on 4 pytest-xdist workers (#181); moto has no S3 Vectors queries, so a fake following the documented rules stands in. moto runs without Docker, so it records Lambda invocations without running them, and the tests call the demo service's and the legacy monitor's handlers directly. The AgentCore Policy statements are tested with Cedar's own engine, through `cedarpy` (#139) |
 | Architecture rule: the core imports no adapter | import-linter |
 | TypeScript lint and format | ESLint, Prettier |
 | TypeScript type checks | tsc, strict mode |

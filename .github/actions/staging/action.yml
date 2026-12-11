@@ -13,6 +13,21 @@ inputs:
 runs:
   using: composite
   steps:
+    # An empty input means the job couldn't read the environment's settings. Without this check,
+    # configure-aws-credentials looks for other credentials and fails with "Could not load
+    # credentials from any providers", which doesn't say what is missing.
+    - shell: bash
+      env:
+        ROLE_ARN: ${{ inputs.role-arn }}
+        REGION: ${{ inputs.region }}
+      run: |
+        missing=""
+        [ -n "$ROLE_ARN" ] || missing="the AWS_DEPLOY_ROLE_ARN secret"
+        [ -n "$REGION" ] || missing="${missing:+$missing and }the AWS_REGION variable"
+        if [ -n "$missing" ]; then
+          echo "::error title=No staging settings::The job can't read $missing. Run make github-secrets; the job must be in the staging environment, and a workflow that calls this one must pass its secrets."
+          exit 1
+        fi
     - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
     - id: terraform
       shell: bash
