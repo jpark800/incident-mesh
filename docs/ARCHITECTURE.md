@@ -271,7 +271,7 @@ Levels are set per action type and service. A low-risk action, such as switching
 - **Local BM25:** written in-house (#83). Runbooks are chunked at `##` headings and a search returns each document's best chunk. Tokens keep compound words whole as well as split, so a query for `error_rate` also matches `error` and `rate`, and a document naming `v1.4.2` scores higher than one naming `v1.4.1`.
 - **BM25's known limitation:** it only matches words, so different wording for the same fact can hide a relevant document. Write-back records "Ran `rollback_deploy`", while people write "rolled back". After scenario 1 has run once, searching past incidents for "checkout errors after a deploy" returns the written-back resolution first. Adding ", rolled back" to the query drops it from the top three. The scripted queries avoid that wording, so criterion 6 in phase 2 holds for them only. Embedding search, which the AWS profile uses and which can be selected locally, is the standard fix for wording differences, so the model comparison runs on local embeddings (#92). Write-back isn't reworded to suit BM25. A BM25 run in the evals shows how often this happens with model-written queries.
 - **Write-back:** when an incident closes, its resolution is stored in `incidents`. Locally, written-back resolutions are kept in `.incimesh/memory.db`.
-- **Seeding:** each profile builds its own index from the same source files in `data/runbooks/` and `data/incidents/`. Indexes built with different retrieval methods or embedding models are never mixed. Locally, the seed files are read at startup and never copied into `.incimesh/`.
+- **Seeding:** each profile builds its own index from the same source files in `data/runbooks/` and `data/incidents/`. Indexes built with different retrieval methods or embedding models are never mixed. Locally, the seed files are read at startup and never copied into `.incimesh/`. On AWS, each deploy replaces the seed memory in S3 Vectors: seed vectors are marked, so a document removed from `data/` is deleted there too, while written-back resolutions and scenario fixtures stay (#181).
 
 ### Seed memory
 
@@ -507,7 +507,7 @@ Stacks read each other's outputs through `terraform_remote_state`. `bootstrap` k
 | `make nuke` | Destroys everything, including data, state and the budget alarm, after the account's ID is typed |
 | `make package` | Builds the Lambda, agent and demo service zips for arm64 Linux into `dist/` (#129, #134), the Gateway's tool definitions (#138) and the dashboard, which `make dashboard` uploads (#142, #171) |
 | `make deploy-agent` | Builds the zips and applies the `agent` stack, which uploads the agent's zip and updates the runtime (#116) |
-| `make seed-memory` | Adds the seed memory to S3 Vectors, from this machine. Documents keep their IDs, so running it again replaces them |
+| `make seed-memory` | Replaces the seed memory in S3 Vectors: adds or replaces each document, by its ID, then deletes the seed documents no longer in `data/`. Written-back resolutions and scenario fixtures stay (#181) |
 | `make check-aws` | The deploy check: one scenario end to end through the HTTP API (#128). It calls the deployed model |
 | `make contract-aws` | Runs the contract suites against AWS. Each test creates its own resources, and the run deletes them |
 | `make tf-check` | Terraform's format and validate checks for every stack, with no backend and no AWS access, as the Check workflow runs them (#157). CI installs the version in `.terraform-version` |

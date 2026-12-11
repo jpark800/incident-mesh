@@ -50,13 +50,17 @@ class StoredMemory:
     def __init__(self, database: Database):
         self.db = database
         self.documents: dict[str, MemoryDocument] = {}
+        self.seed: set[str] = set()
         with database.transaction() as db:
             rows = db.execute("SELECT data FROM documents").fetchall()
         self.load(MemoryDocument.model_validate_json(data, extra="ignore") for (data,) in rows)
 
     def load(self, documents: Iterable[MemoryDocument]) -> None:
-        """Add documents for this process only, such as the seed memory read from its files."""
+        """Add documents for this process only, as the evals do."""
         self.documents.update((doc.id, doc) for doc in documents)
+
+    def forget(self, doc_id: str) -> None:
+        self.documents.pop(doc_id, None)
 
     def add(self, document: MemoryDocument) -> None:
         with self.db.transaction() as db:
@@ -65,6 +69,17 @@ class StoredMemory:
                 (document.id, document.model_dump_json()),
             )
         self.load([document])
+        self.seed.discard(document.id)
+
+    def replace_seed(self, documents: Sequence[MemoryDocument]) -> list[str]:
+        """The seed memory is kept for this process only, so each start reads it from its files."""
+        keep = {doc.id for doc in documents}
+        self.load(documents)
+        removed = sorted(self.seed - keep)
+        for doc_id in removed:
+            self.forget(doc_id)
+        self.seed = keep
+        return removed
 
     def candidates(
         self, collection: str, service: str, alert_type: AlertType | None

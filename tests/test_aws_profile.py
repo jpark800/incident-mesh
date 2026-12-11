@@ -8,6 +8,7 @@ handing each pending outbox item to the action adapter handler.
 import argparse
 import json
 from collections.abc import Iterator
+from dataclasses import replace
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, cast
@@ -350,3 +351,25 @@ def test_seed_memory_is_added_on_aws_only(
     assert "memory documents" in capsys.readouterr().out
     with pytest.raises(SystemExit, match="loads the seed memory at startup"):
         seed_memory(local_runtime(tmp_path), argparse.Namespace())
+
+
+def test_seed_memory_removes_seed_documents_no_longer_in_the_files(
+    runtime: Runtime, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+):
+    everything = seed_documents(ROOT / "data")
+    seed_memory(runtime, argparse.Namespace())
+    for folder, name in [("runbooks", "checkout-overview.md"), ("incidents", "INC-2026-0114.md")]:
+        (tmp_path / folder).mkdir()
+        (tmp_path / folder / name).write_text((ROOT / "data" / folder / name).read_text())
+    kept = seed_documents(tmp_path)
+    smaller = replace(runtime, config=runtime.config.model_copy(update={"memory_dir": tmp_path}))
+    capsys.readouterr()
+
+    seed_memory(smaller, argparse.Namespace())
+
+    out = capsys.readouterr().out
+    assert f"added {len(kept)} memory documents, removed {len(everything) - len(kept)}" in out
+    assert "removed INC-2026-0227" in out
+    with pytest.raises(SystemExit, match="no seed memory"):
+        empty = runtime.config.model_copy(update={"memory_dir": tmp_path / "missing"})
+        seed_memory(replace(runtime, config=empty), argparse.Namespace())

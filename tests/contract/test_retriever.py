@@ -50,3 +50,50 @@ def test_search_with_nothing_relevant_finds_nothing(retriever: Retriever):
 
     assert retriever.search("runbooks", "quantum entanglement", service="checkout") == []
     assert retriever.search("incidents", "roll back", service="checkout") == []
+
+
+def test_replace_seed_removes_only_seed_documents_left_out(retriever: Retriever):
+    retriever.replace_seed(
+        [
+            document("rollback#0", "checkout", "roll back a bad deploy"),
+            document("rollback#1", "checkout", "check errors after the rollback"),
+            document("retired#0", "checkout", "obsolete cache runbook"),
+            document("retired#1", "checkout", "obsolete cache steps"),
+            document("INC-1", "checkout", "obsolete cache incident", collection="incidents"),
+        ]
+    )
+    retriever.add(document("fixture#0", "checkout", "obsolete cache from a fixture"))
+    retriever.add(
+        document("inc_written", "checkout", "obsolete cache resolved", collection="incidents")
+    )
+
+    removed = retriever.replace_seed(
+        [
+            document("rollback#0", "checkout", "roll back a bad deploy and verify it"),
+            document("rollback#1", "checkout", "check errors after the rollback"),
+        ]
+    )
+
+    assert removed == ["INC-1", "retired#0", "retired#1"]
+    runbooks = retriever.search("runbooks", "obsolete cache", service="checkout")
+    assert [hit.id for hit in runbooks] == ["fixture#0"]
+    incidents = retriever.search("incidents", "obsolete cache", service="checkout")
+    assert [hit.id for hit in incidents] == ["inc_written"]
+    (hit,) = retriever.search("runbooks", "verify", service="checkout")
+    assert hit.text.endswith("verify it")
+
+
+def test_a_seed_document_added_again_is_no_longer_seed(retriever: Retriever):
+    retriever.replace_seed(
+        [
+            document("cache", "checkout", "clear the cache"),
+            document("rollback", "checkout", "roll back a bad deploy"),
+        ]
+    )
+    retriever.add(document("cache", "checkout", "clear the cache, as written back"))
+
+    assert (
+        retriever.replace_seed([document("rollback", "checkout", "roll back a bad deploy")]) == []
+    )
+    (hit,) = retriever.search("runbooks", "cache", service="checkout")
+    assert hit.text.endswith("as written back")

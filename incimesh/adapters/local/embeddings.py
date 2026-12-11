@@ -78,6 +78,10 @@ class EmbeddingRetriever(StoredMemory):
         )
         super().load(documents)
 
+    def forget(self, doc_id: str) -> None:
+        self.vectors.pop(doc_id, None)
+        super().forget(doc_id)
+
     def search(
         self,
         collection: Literal["runbooks", "incidents"],

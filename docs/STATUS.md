@@ -1,6 +1,6 @@
 # Status
 
-Updated 2026-12-10.
+Updated 2026-12-11.
 
 - **Stage:** phases 0 to 7 of [PLAN.md](PLAN.md) are done: the local reference implementation is complete, and the AWS demo environment runs in us-east-2 from a public link. Phase 7, the self-hosted Langfuse (#155), is done: traces and evals stay on this machine. Productionization is planned separately in [PLAN_PRODUCTION.md](PLAN_PRODUCTION.md): P1, CI/CD on GitHub Actions with local, staging and production environments, where the phase 6 environment becomes staging (#156 to #163; [CICD.md](CICD.md) holds its design); P2, the Jira integration, staged for planning after P1 (#164); and P3 to P5, observability, security and secrets, and data governance and safety, scoped with their tasks to plan after P1 and P2 (#165). For P1, the GitHub repository is public (#166), and agents push feature and `hotfix/*` branches and open pull requests while the user merges them (#167). P1a, the Check workflow, is done; P1b, deploying to staging, is built and has run from the Mac, and its workflows run on GitHub once merged.
 - **Done:**
@@ -69,6 +69,7 @@ Updated 2026-12-10.
       - **Compatibility (#170, #175):** both stores read stored records that carry fields they don't know. `make compat` passes with nothing to check until the first release.
       - **Found by running it:** applying a saved plan needs the stack's ephemeral variables, the Slack secrets, again, so `make up` passes them to apply as well. On GitHub, the launch quota's concurrency test failed against moto, as it did locally 4 times in 25: moto applies a transaction's writes without a lock. Its moto fixture now runs transactions one at a time, as DynamoDB isolates them; it then passed 25 times in 25.
   - **Package layout (2026-12-10, #177):** the AWS entry points are in `incimesh/app/aws/`: the Lambda handlers in `lambdas.py` and the agent in `agent.py`. The Lambdas' handlers are now `incimesh.app.aws.lambdas.<handler>`; staging still runs the old names until the next deploy.
+  - **Seed memory on AWS (2026-12-11, #181):** `incimesh seed-memory` now replaces the seed memory, so a runbook or past incident removed from `data/` is deleted from S3 Vectors too; written-back resolutions and fixtures stay. The `Retriever` contract suite covers it on BM25, local embeddings and S3 Vectors, and passed against AWS. Staging's index, read on 2026-12-11, held the 53 seed documents and 7 written-back resolutions, so nothing stale; the next deploy marks the 53 as seed.
 - **Next:**
   - **For P1b:** the one-time GitHub settings in docs/README.md (the `staging` and `staging-destructive` environments, then `make github-secrets`), then the merge, whose push runs the first Deploy. Its remaining criteria are checked on that run. Then P1c to P1e.
   - **For phase 6:** a sender address on a domain we own, so SES signs the codes for that domain and they reach the inbox. The API Lambda's first request after a while idle takes about 7 s (6.3 s of it starting up; checked 2026-12-03), which the dashboard should allow for.
@@ -118,7 +119,7 @@ Run with `uv run incimesh`. Every command reads and writes `.incimesh/`, or `INC
 | `incimesh approve INCIDENT [--as NAME]` | Approves the proposed action as the named person; the server runs it | Built (phase 2) |
 | `incimesh ack`, `escalate` or `resolve INCIDENT [--as NAME]` | Acts on an incident as the named person | Built (phase 1) |
 | `incimesh roster [NAME ...]` | Shows the roster, or replaces it in escalation order | Built (phase 1) |
-| `incimesh seed-memory` | Adds the seed memory to the AWS profile's S3 Vectors index. Documents keep their IDs, so running it again replaces them. The local profile refuses: it reads the seed memory at startup. Run it through `make seed-memory`. | Built (phase 5) |
+| `incimesh seed-memory` | Replaces the seed memory in the AWS profile's S3 Vectors index: adds or replaces each document, by its ID, then deletes seed documents no longer in `data/` and lists them. Written-back resolutions and scenario fixtures stay. Refuses when it finds no seed documents. The local profile refuses: it reads the seed memory at startup. Run it through `make seed-memory`. | Built (phase 5); removing stale documents P1 (#181) |
 | `uv run evals/labeling.py` | Opens the judge labeling page | Built |
 | `uv run --group embeddings evals/compare.py --model M [--provider P] [--reasoning-effort E] [--retriever R] [--runs N] [--scenario ID ...]` | Runs the scenario suite on one model configuration, 5 times by default, as a Langfuse experiment (offline without Langfuse keys), and adds every run to `data/evals/runs/`. Calls real models; run only when asked | Built (phase 3) |
 | `uv run evals/report.py [--baseline]` | Writes `data/evals/comparison.json` and `comparison.md` from each configuration's latest batch, with changes from the baseline; `--baseline` records a new one | Built (phase 3) |
@@ -151,7 +152,7 @@ They read the AWS profile, the region, the budget address and the OpenRouter key
 | `make down STACK=name` | Destroys one stack, refusing while a stack that reads its outputs exists. Without `STACK`, destroys `demo-env`, `web` and `agent`. | Built (phase 5) |
 | `make package` | Builds `dist/lambda.zip`, `dist/agent.zip` and `dist/demo.zip` for arm64 Linux (#129, #134) | Built (phase 5) |
 | `make deploy-agent` | Builds the zips and applies `agent` | Built (phase 5) |
-| `make seed-memory` | Runs `incimesh seed-memory` from this machine, with the settings the `agent` stack outputs | Built (phase 5) |
+| `make seed-memory` | Runs `incimesh seed-memory` with the settings the `agent` stack outputs, which replaces the seed memory (#181) | Built (phase 5) |
 | `make check-aws` | The deploy check: one scenario end to end through the HTTP API, as a temporary user. It calls the deployed model (#128). | Built (phase 5) |
 | `make contract-aws` | The contract suites against AWS, each test with resources of its own, deleted at the end | Built (phase 5) |
 | `make pause`, `make nuke` | Destroy the demo environment; destroy everything, data and state included | Phase 6 |

@@ -394,7 +394,7 @@ def local_parts(config: Config, clock: Callable[[], datetime]) -> Parts:
     scheduler = LocalScheduler(database)
     sim_database = Database(config.data_dir / "sim.db", SIM_SCHEMA + SERVICE_SCHEMA)
     retriever = memory(config)
-    retriever.load(seed_documents(config.memory_dir))
+    retriever.replace_seed(seed_documents(config.memory_dir))
     checkpoints = sqlite3.connect(config.data_dir / "checkpoints.db", check_same_thread=False)
 
     def investigation_job(job: Job) -> None:
