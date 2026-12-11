@@ -47,17 +47,18 @@ jobs:
           persist-credentials: false
           fetch-depth: 0
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
-      # The plan needs only the standard library, so the project isn't installed.
+      # The plan needs only the standard library, so the project isn't installed. uv runs quietly,
+      # so the output is the plan's alone, and a refusal's reason is its last line.
       - id: plan
         name: Find the commit and the version
         env:
           BUMP: ${{ inputs.bump }}
           BRANCH: ${{ github.ref_name }}
         run: |
-          if ! uv run --no-project --python 3.12 python -m incimesh.deploy.release plan "$BUMP" \
-            "$BRANCH" --output "$GITHUB_OUTPUT" > "$RUNNER_TEMP/plan" 2>&1; then
+          if ! uv run --quiet --no-project --python 3.12 python -m incimesh.deploy.release plan \
+            "$BUMP" "$BRANCH" --output "$GITHUB_OUTPUT" > "$RUNNER_TEMP/plan" 2>&1; then
             cat "$RUNNER_TEMP/plan"
-            echo "::error title=Release refused::$(head -n 1 "$RUNNER_TEMP/plan")"
+            echo "::error title=Release refused::$(tail -n 1 "$RUNNER_TEMP/plan")"
             exit 1
           fi
           cat "$RUNNER_TEMP/plan"
