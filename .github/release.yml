@@ -1,0 +1,18 @@
+# How GitHub groups a release's generated notes, by pull request label (#158, #163). A pull request
+# goes under the first group whose label it has. `make github-labels` adds the labels.
+changelog:
+  categories:
+    - title: Hotfixes
+      labels: [hotfix]
+    - title: Breaking changes
+      labels: [breaking]
+    - title: Features
+      labels: [feature]
+    - title: Fixes
+      labels: [fix]
+    - title: Infrastructure
+      labels: [infrastructure]
+    - title: Docs
+      labels: [docs]
+    - title: Other
+      labels: ["*"]

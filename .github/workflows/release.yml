@@ -1,0 +1,131 @@
+# Release (#158, #163, #183): by hand from the Actions tab, on `main` or a `hotfix/*` branch, with
+# a bump. It tags the commit of the last successful staging deployment with the next version,
+# publishes a GitHub release whose notes list the pull requests merged since the previous one,
+# grouped as .github/release.yml sets out, and records the release in `production`, deploying
+# nothing. On a hotfix branch it takes `patch` only and opens the pull request that brings the fix
+# back to `main`. `make release-plan` shows from the Mac what it would do.
+#
+# The tag is the version: no workflow commits a version bump. Releases run one at a time.
+name: Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      bump:
+        description: patch, minor or major. A hotfix branch takes patch only.
+        type: choice
+        options: [patch, minor, major]
+        default: patch
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release
+  queue: max
+
+jobs:
+  release:
+    name: Tag and publish
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      deployments: read
+      issues: read
+      pull-requests: read
+    outputs:
+      version: ${{ steps.plan.outputs.version }}
+      hotfix: ${{ steps.plan.outputs.hotfix }}
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      # The whole history and every tag.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      # The plan needs only the standard library, so the project isn't installed.
+      - id: plan
+        name: Find the commit and the version
+        env:
+          BUMP: ${{ inputs.bump }}
+          BRANCH: ${{ github.ref_name }}
+        run: |
+          if ! uv run --no-project --python 3.12 python -m incimesh.deploy.release plan "$BUMP" \
+            "$BRANCH" --output "$GITHUB_OUTPUT" > "$RUNNER_TEMP/plan" 2>&1; then
+            cat "$RUNNER_TEMP/plan"
+            echo "::error title=Release refused::$(head -n 1 "$RUNNER_TEMP/plan")"
+            exit 1
+          fi
+          cat "$RUNNER_TEMP/plan"
+          sed 's/^/- /' "$RUNNER_TEMP/plan" >> "$GITHUB_STEP_SUMMARY"
+      - name: Tag and publish the release
+        env:
+          VERSION: ${{ steps.plan.outputs.version }}
+          COMMIT: ${{ steps.plan.outputs.commit }}
+          PREVIOUS: ${{ steps.plan.outputs.previous }}
+        run: |
+          notes=(--generate-notes)
+          if [ -n "$PREVIOUS" ]; then notes+=(--notes-start-tag "$PREVIOUS"); fi
+          gh release create "$VERSION" --target "$COMMIT" --title "$VERSION" "${notes[@]}"
+          echo "- Published [$VERSION]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/tag/$VERSION)." >> "$GITHUB_STEP_SUMMARY"
+
+  # Production deploys nothing yet (#158). The job records the release there, under its tag, so
+  # it records the deployment itself: GitHub's own would name the commit the workflow ran from.
+  production:
+    name: Record the release in production
+    needs: release
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    environment:
+      name: production
+      deployment: false
+    permissions:
+      deployments: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      VERSION: ${{ needs.release.outputs.version }}
+    steps:
+      - name: Record a production deployment that deploys nothing
+        run: |
+          request=$(jq -n --arg ref "$VERSION" '{ref: $ref, environment: "production",
+            production_environment: true, auto_merge: false, required_contexts: [],
+            description: "Records the release; deploys nothing"}')
+          id=$(gh api "repos/$GITHUB_REPOSITORY/deployments" --input - --jq .id <<< "$request")
+          gh api "repos/$GITHUB_REPOSITORY/deployments/$id/statuses" -f state=success \
+            -f log_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" > /dev/null
+          echo "- Recorded $VERSION in \`production\`; nothing was deployed." >> "$GITHUB_STEP_SUMMARY"
+
+  # The hotfix's way back to `main` (#163). GitHub starts no workflow for a pull request that the
+  # workflow's token opens; the Check from the branch's last push is on the same commit.
+  back:
+    name: Open the pull request back to main
+    needs: [release, production]
+    if: needs.release.outputs.hotfix == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: write
+      pull-requests: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      VERSION: ${{ needs.release.outputs.version }}
+      BRANCH: ${{ github.ref_name }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Open it, unless it's open already
+        run: |
+          open=$(gh pr list --base main --head "$BRANCH" --state open --json url --jq '.[0].url // empty')
+          if [ -z "$open" ]; then
+            open=$(gh pr create --base main --head "$BRANCH" --label hotfix \
+              --title "Bring $VERSION's fix back to main" \
+              --body "Merges \`$BRANCH\`, released as $VERSION, into \`main\`, so the next release from \`main\` keeps the fix. Merging it deploys \`main\` to staging again, now with the fix.")
+          fi
+          echo "- Pull request back to \`main\`: $open" >> "$GITHUB_STEP_SUMMARY"

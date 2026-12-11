@@ -49,7 +49,7 @@ DEPENDENTS_demo-env :=
 # Not the up-, down- and init- pattern targets: make skips pattern rules for phony targets.
 .PHONY: up down deploy pause nuke package deploy-agent seed-memory check-aws check-paused contract-aws \
 	tf-check plan-check dashboard check-staging store-build fetch-build ci-logs store-logs compat github-secrets \
-	rollback rollback-target record-passed \
+	rollback rollback-target record-passed github-labels release-plan \
 	clean local bootstrap langfuse-env langfuse-up langfuse-down langfuse-nuke check-langfuse
 
 ifeq ($(STACK),)
@@ -295,6 +295,18 @@ compat:
 # printing a value (#172).
 github-secrets:
 	./infra/github_secrets.sh
+
+# The pull request labels that Release checks and its notes group by (#158, #163). Safe to run again.
+github-labels:
+	./infra/github_labels.sh
+
+# What the Release workflow would do (#183), changing nothing: the commit, the version and the pull
+# requests since the last release. BUMP is patch, minor or major; BRANCH is main or a hotfix branch.
+BUMP ?= patch
+BRANCH ?= main
+release-plan:
+	git fetch --quiet --tags origin $(BRANCH)
+	uv run python -m incimesh.deploy.release plan $(BUMP) $(BRANCH) --ref origin/$(BRANCH)
 
 # The contract suites against AWS, on 4 workers (#181). Each test makes its own resources, and each
 # worker deletes what its tests made.
