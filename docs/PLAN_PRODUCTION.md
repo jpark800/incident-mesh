@@ -28,7 +28,7 @@ Every change reaches AWS through one pipeline: local development and tests, a pu
 ### P1b: Deploy to staging on push to `main` (#157)
 
 - [x] `bootstrap` adds GitHub's OIDC provider and a deploy role that only the repository's `staging` environment can assume. The repository's name comes from `.env` (`INCIMESH_GITHUB_REPOSITORY`), not from a committed file. No long-lived AWS keys go to GitHub.
-- [ ] The Deploy workflow runs on pushes to `main` after Check passes, one at a time (a later push waits; none is cancelled), in the `staging` environment:
+- [x] The Deploy workflow runs on pushes to `main` after Check passes, one at a time (a later push waits; none is cancelled), in the `staging` environment:
   - [x] Build once: the packages and the dashboard, kept as the run's artifact.
   - [x] Write `.env` from the environment's secrets inside the job, so the Makefile reads it as it does locally. No secret is printed.
   - [x] `make up` with the built packages. It brings back a paused (`demo-env` missing) or downed (`agent`, `web` and `demo-env` missing) environment, and deploys over a running one.
@@ -42,7 +42,7 @@ Every change reaches AWS through one pipeline: local development and tests, a pu
 **Staying up during a deploy (#161; see CICD.md):** a deploy over a running staging updates it in place and never takes a stack down.
 
 - [x] The Deploy workflow only runs `terraform apply`; no workflow path runs `make down` or destroys a stack, except Pause, which only removes `demo-env`.
-- [ ] Before applying, the workflow reads each stack's plan. If a change would delete or replace a resource that holds data or an address (the `data` and `edge` stacks' tables, buckets, user pool, Cognito domain, API and distribution), it stops and waits for an approval in the `staging-destructive` environment.
+- [x] Before applying, the workflow reads each stack's plan. If a change would delete or replace a resource that holds data or an address (the `data` and `edge` stacks' tables, buckets, user pool, Cognito domain, API and distribution), it stops and waits for an approval in the `staging-destructive` environment.
 - [x] The dashboard's new files upload before `index.html`, and the previous build's hashed files stay for a day, so a page open during a deploy keeps loading its scripts. `index.html` and `config.json` are served with no caching, and the deploy invalidates them in CloudFront.
 - [ ] Changes are backward compatible across one deploy: a new version reads events, checkpoints and settings the previous one wrote, and the previous one ignores what it doesn't know (#170). `make compat`, which Check runs, has the last release and the current code each finish an incident the other started (#175). Removing a field takes two deploys (expand, then contract).
 - [ ] An investigation that is running when the agent is updated finishes: AgentCore Runtime lets the session finish on the version it started on, and the stuck-run sweeper resumes any that stop from their checkpoint (#176, checked 2026-12-08).
@@ -83,11 +83,11 @@ Every change reaches AWS through one pipeline: local development and tests, a pu
 - [x] A push to `main` with staging paused deploys and passes its tests, and the health endpoint reports that push's commit. Checked with `gh` and `curl`.
 - [ ] A push to `main` with staging running deploys over it, with the same public link and API address as before. During the deploy, a probe polling the health endpoint and the dashboard every 2 seconds sees no error, and an alert sent to the intake webhook opens an incident.
 - [ ] An investigation started just before a deploy that changes the agent finishes after it, with its proposal approved and the incident closed.
-- [ ] A change that would replace the `data` stack's events table stops the Deploy workflow at the approval, and nothing is applied.
+- [x] A change that would replace the `data` stack's events table stops the Deploy workflow at the approval, and nothing is applied.
 - [ ] A push whose build breaks the health check on staging rolls back automatically: the health endpoint then reports the previous commit, and its checks pass.
 - [ ] The Rollback workflow, given the previous release tag, redeploys it from the stored build without rebuilding, and the health endpoint reports that tag's commit. The next push to `main` deploys `main` again.
 - [ ] `make compat` fails on a change that stops writing a field the previous release requires (#175).
-- [ ] Two pushes in a row deploy one after the other, the second after the first finishes.
+- [x] Two pushes in a row deploy one after the other, the second after the first finishes.
 - [x] The Pause workflow leaves nothing that bills by the hour, checked with `make check-paused`.
 - [ ] A hotfix from `v0.1.0`, with an unreleased feature already on `main`: the hotfix branch deploys to staging without the feature, Release creates `v0.1.1` with only the fix's pull request in its notes, and the pull request back to `main` is opened; once merged, staging runs `main` with the fix. Checked with `gh` and the health endpoint.
 - [ ] Release refuses `patch` on `main` while it holds a pull request labeled `feature`, and `minor` on a hotfix branch.

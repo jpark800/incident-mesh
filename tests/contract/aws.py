@@ -29,6 +29,7 @@ from unittest.mock import patch
 import anyio
 import boto3
 import httpx
+from botocore.exceptions import ClientError
 from langgraph.checkpoint.base import BaseCheckpointSaver
 from langgraph_checkpoint_aws import DynamoDBSaver
 from mcp.server.context import ServerRequestContext
@@ -118,6 +119,42 @@ ROLES: dict[str, str] = {}
 # boto3's `table_exists` waiter looks every 20 seconds, and a new on-demand table is usually ready
 # within a few, so each table cost a test about 20 seconds against AWS (measured 2026-12-10).
 TABLE_READY = {"Delay": 1, "MaxAttempts": 120}
+
+# A new IAM role can take longer than the 10 seconds waited for it to reach every service: in a
+# Deploy on 2026-12-10, EventBridge Scheduler refused one that was 10 seconds old. Against AWS, the
+# calls that hand a new role to a service retry while the service can't use it yet.
+ROLE_SPREAD_SECONDS = 60
+
+
+def until_role_works(call: Callable[..., Any], code: str, phrase: str) -> Callable[..., Any]:
+    """`call`, retried every 2 seconds for up to `ROLE_SPREAD_SECONDS` while it fails with the
+    error `code` and a message holding `phrase`."""
+
+    def again(**request: Any) -> Any:
+        deadline = time.monotonic() + ROLE_SPREAD_SECONDS
+        while True:
+            try:
+                return call(**request)
+            except ClientError as error:
+                found = error.response.get("Error", {})
+                spreading = found.get("Code") == code and phrase in found.get("Message", "")
+                if not spreading or time.monotonic() >= deadline:
+                    raise
+            time.sleep(2)
+
+    return again
+
+
+def scheduler_client() -> Any:
+    """EventBridge Scheduler's client; against AWS, it retries a schedule whose new role it
+    can't assume yet."""
+    scheduler = client("scheduler")
+    if REAL:
+        phrase = "must allow AWS EventBridge Scheduler to assume the role"
+        for method in ("create_schedule", "update_schedule"):
+            retried = until_role_works(getattr(scheduler, method), "ValidationException", phrase)
+            setattr(scheduler, method, retried)
+    return scheduler
 
 
 def name(kind: str) -> str:
@@ -262,7 +299,7 @@ def sqs_dead_letters(_: Path) -> DeadLettersHarness:
 
 def eventbridge_scheduler(_: Path) -> SchedulerHarness:
     group = name("group")
-    scheduler = client("scheduler")
+    scheduler = scheduler_client()
     scheduler.create_schedule_group(Name=group)
     CREATED.schedule_groups.append(group)
     sqs = client("sqs")
@@ -595,7 +632,12 @@ def new_function(
     """A function of the demo code. Lambda makes its log group when it first runs, if the test
     hasn't, so the cleanup deletes that too."""
     function = function or name("function")
-    created = client("lambda").create_function(
+    create = client("lambda").create_function
+    if REAL:
+        create = until_role_works(
+            create, "InvalidParameterValueException", "cannot be assumed by Lambda"
+        )
+    created = create(
         FunctionName=function,
         Runtime="python3.12",
         Architectures=["arm64"],
@@ -660,7 +702,7 @@ def demo_service(environment: DemoEnvironment) -> DemoService:
         cloudwatch=client("cloudwatch"),
         logs=client("logs"),
         s3=client("s3"),
-        scheduler=client("scheduler"),
+        scheduler=scheduler_client(),
     )
     return DemoService(clients, sim_table(), ROOT / "scenarios", lambda: environment, group)
 
