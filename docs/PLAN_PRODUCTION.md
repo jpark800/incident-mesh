@@ -58,13 +58,13 @@ Every change reaches AWS through one pipeline: local development and tests, a pu
 
 ### P1d: Releases (#158)
 
-- [ ] `.github/release.yml` groups the generated notes by pull request label: features, fixes, infrastructure, docs, other.
-- [ ] A Release workflow, run by hand with a bump (`patch`, `minor` or `major`):
-  - [ ] Finds the commit of the last successful staging deployment, and stops if there is none.
-  - [ ] Works out the next version from the latest `vX.Y.Z` tag, starting at `v0.1.0`, the version in `pyproject.toml`.
-  - [ ] Tags that commit and publishes a GitHub release whose notes list the pull requests merged since the previous tag.
-  - [ ] Runs a production job in the `production` environment that records the release and deploys nothing.
-- [ ] The tag is the version; no workflow commits a version bump.
+- [x] `.github/release.yml` groups the generated notes by pull request label: features, fixes, infrastructure, docs, other.
+- [x] A Release workflow, run by hand with a bump (`patch`, `minor` or `major`):
+  - [x] Finds the commit of the last successful staging deployment, and stops if there is none.
+  - [x] Works out the next version from the latest `vX.Y.Z` tag, starting at `v0.1.0`, the version in `pyproject.toml`.
+  - [x] Tags that commit and publishes a GitHub release whose notes list the pull requests merged since the previous tag.
+  - [x] Runs a production job in the `production` environment that records the release and deploys nothing.
+- [x] The tag is the version; no workflow commits a version bump.
 - [ ] Release refuses `patch` when a pull request since the previous tag has the `feature` label, anything but `major` when one has `breaking`, and a tag that already exists.
 
 **Hotfixes (#163; see CICD.md):**
@@ -91,7 +91,7 @@ Every change reaches AWS through one pipeline: local development and tests, a pu
 - [x] The Pause workflow leaves nothing that bills by the hour, checked with `make check-paused`.
 - [ ] A hotfix from `v0.1.0`, with an unreleased feature already on `main`: the hotfix branch deploys to staging without the feature, Release creates `v0.1.1` with only the fix's pull request in its notes, and the pull request back to `main` is opened; once merged, staging runs `main` with the fix. Checked with `gh` and the health endpoint.
 - [ ] Release refuses `patch` on `main` while it holds a pull request labeled `feature`, and `minor` on a hotfix branch.
-- [ ] The Release workflow with `patch` creates `v0.1.0` on the commit staging runs, with release notes listing the pull requests merged since the start, and a production deployment that changed nothing on AWS. Checked with `gh release view` and the AWS CLI.
+- [x] The Release workflow with `patch` creates `v0.1.0` on the commit staging runs, with release notes listing the pull requests merged since the start, and a production deployment that changed nothing on AWS. Checked with `gh release view` and the AWS CLI.
 - [ ] No workflow runs the evals, and no workflow log prints a secret, checked by searching the logs for each secret's value.
 - [ ] The CI/CD notebook runs from top to bottom.
 
