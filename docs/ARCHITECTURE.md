@@ -441,21 +441,23 @@ IncidentMesh reaches it through the `sim_legacy_monitor_api` source. Firing a sc
 - **Dead-letter queues and their alarm (#145).** Four queues: jobs, timers, alarm notifications (from SNS and from the alarms Lambda's failed tries) and actions. One alarm fires when any holds a message and emails the operator through the `incimesh-ops` topic. The alarm is in `demo-env`, so `make pause` removes it; the topic is in `data`, so its email subscription is confirmed once.
 - **Health page (#146)** in the dashboard, reached from the header's backend badge. `GET /api/health/details` returns one check each for the demo environment, intake, every source, the agent, Slack and the dead-letter queues. It reads the event logs of the 20 latest incidents, so it shows what each part last did and asks no source. Only the dead-letter depths come from elsewhere, through the `DeadLetters` port. A source needs attention when its latest status update failed; the agent when a run is stuck or the latest finished run failed; Slack when an incident from the last day has no Slack message after a minute, since a posting failure is only logged.
 
-**Planned for production: data in a second region (#179).** Production will replicate its tables, buckets and memory index to a second region, so losing its region doesn't lose incidents, approvals or memory. The DynamoDB and S3 rows below are that work. Staging stays in one region. If production's region is lost, production is brought up in the second region by hand (PLAN_PRODUCTION.md, P5).
-
-**Out of scope: multi-region failover.** Failing over to a second region in active-passive mode would need:
+**Planned for production: a second region with failover (#179, #180).** Production will replicate its data to a second region and keep a standby there that takes over when its region fails, so it keeps paging. One region serves at a time (active-passive). Staging stays in one region. PLAN_PRODUCTION.md, P5, holds the tasks and the drill.
 
 | Piece | Work required |
 | :--- | :--- |
-| DynamoDB | Global tables (replicated writes roughly double write costs) |
-| S3 and S3 Vectors | Replication for buckets; the vector index re-seeded in the second region, with incident write-back sent to both |
-| Cognito | User pools are regional, so users would need a second pool or a custom sync. This is the hardest piece. |
-| AgentCore, Lambda, SNS, EventBridge, alarms, demo service, legacy monitor | Deployed in both regions |
-| EventBridge Scheduler | Pending escalation timers rebuilt from the event log after failover |
-| Routing | Route 53 failover with health checks |
+| DynamoDB | Global tables (replicated writes roughly double write costs). Copies arrive a moment late, and the last writer wins |
+| S3 and S3 Vectors | Replication for buckets; the vector index seeded in both regions, with incident write-back sent to both |
+| Cognito | User pools are regional, so the standby has a second pool with the same sign-in methods and groups. The roster matches people by email, so it holds in both. This is the hardest piece |
+| Secrets | The SSM parameters and the OpenRouter key in AgentCore Identity kept in both regions, and rotated in both |
+| AgentCore, Lambda, SNS, EventBridge, alarms | Deployed in both regions by each deploy, with the same build |
+| Outbox delivery | Off in the standby until it takes over: replicated writes appear in its table's stream too, and would be delivered twice |
+| EventBridge Scheduler | Pending escalation timers rebuilt from the event log when the standby takes over; stuck runs resumed from their checkpoints |
+| Approvals | Honored only in the region that granted them, so a late copy can't make one usable twice. A proposal approved before a failover is approved again |
+| Routing | Production's own domain in Route 53, with failover records and health checks on the health endpoint. Takeover doesn't wait for a person |
+| Failing back | By hand, once the primary is healthy and replication has caught up |
 | Testing | Regular failover drills |
 
-At demo volume, the added AWS cost would be a few dollars a month (Route 53 hosted zone and health checks, duplicated alarms, replication). The real cost is complexity: Cognito, timer recovery, and keeping two regions' deployments and data consistent. That roughly doubles the infrastructure code and adds a class of bugs that only appear during failover.
+At demo volume, the added AWS cost would be a few dollars a month (Route 53 hosted zone and health checks, duplicated alarms, replication), since Lambda and AgentCore bill per use and the standby is idle. The real cost is complexity: Cognito, timer recovery, and keeping two regions' deployments and data consistent. That roughly doubles the infrastructure code and adds a class of bugs that only appear during failover, which is why only production gets it, and drills test it.
 
 ## Infrastructure (Terraform)
 

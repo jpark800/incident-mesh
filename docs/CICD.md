@@ -130,5 +130,4 @@ Staging deploys lose no alerts or timers, but they can delay them. For staging t
 4. **No gaps in the delivery path:** queues, the Pipe, rules and schedule groups are never replaced in a deploy. The plan check that stops data deletions stops these too, and any replacement uses create-before-destroy with both running until the old one is empty.
 5. **Deploy windows:** a routine deploy waits while a high-severity incident is open, and a hotfix can skip the queue, recorded with who approved it.
 6. **Separate release paths:** the paging path (intake, lifecycle, escalation, notifications) deploys on its own, so an agent or dashboard change never touches the code that pages.
-
-**Out of scope even then:** multi-region failover, which OVERVIEW.md lists under "Not in scope". Production's data is still replicated to a second region (#179; PLAN_PRODUCTION.md, P5).
+7. **Both regions:** each deploy updates the primary region, then the standby in the second region, with the same build, so a failover never runs older code (#180; PLAN_PRODUCTION.md, P5).

@@ -141,7 +141,16 @@ To plan after P1. Jira is a new integration, so it needs a recorded decision and
 - **What reaches the model provider:** logs, alerts and memory can hold personal or secret data. Decide what to redact before a model sees it, and record the provider's data-retention terms, dated.
 - **Retention and deletion:** how long events, incidents, checkpoints, blobs, memory and user accounts are kept, and how a person's data is deleted on request.
 - **Backups and restore:** point-in-time recovery for the tables, versioning for the buckets, and a restore drill with a measured time.
-- **Data in a second region (production only, #179):** replicate the tables, the buckets and the memory index to a second region, so losing production's region doesn't lose incidents, approvals or memory. Set targets for how much recent data a region loss may lose and how long recovery may take, and check both with a drill that brings production up in the second region by hand, on the replicated data. Staging stays in one region. Failing over automatically stays out of scope (#37, #179), and replication doesn't replace the backups above: it copies bad writes and deletions too.
+- **Data in a second region (production only, #179):** replicate the tables, the buckets and the memory index to a second region, so losing production's region doesn't lose incidents, approvals or memory. Set a target for how much recent data a region loss may lose; the failover drill below measures it. Staging stays in one region. Replication doesn't replace the backups above: it copies bad writes and deletions too.
+- **Failover to the second region (production only, #180):** a standby of every stack in the second region, on the replicated data, that takes over without waiting for a person when production's region fails, so paging goes on. Set a target for how long a region loss may stop paging. The work:
+  - **Routing:** production's own domain in Route 53, with failover records and health checks on the health endpoint, for intake, the API, Slack's requests and the dashboard.
+  - **Taking over:** how the standby learns it is active. It then turns on outbox delivery, rebuilds pending escalation timers from the event log and resumes stuck runs from their checkpoints.
+  - **Sign-in:** a second user pool with the same sign-in methods and groups, and its redirect address in Google's client.
+  - **Secrets:** Slack's secrets, the intake token and the model provider's key in both regions, and rotated in both (P4).
+  - **Approvals:** honored only in the region that granted them; a proposal approved before a failover is approved again after it.
+  - **Deploys:** each production deploy updates both regions with the same build (CICD.md).
+  - **Failing back:** by hand, once the primary is healthy and replication has caught up.
+  - **Drill:** with the primary's functions and agent stopped while alerts arrive, the standby pages within the target, an escalation timer fires, a stuck investigation resumes, an approval granted before the failover is refused and a new one runs the action once. Failing back then loses nothing.
 - **An audit log that can't be edited:** the event log is append-only by convention; decide whether it must be enforced, for example with S3 Object Lock on an exported copy.
 - **Memory safety:** who reviews what an incident writes back into memory, since memory steers later diagnoses, and how a bad entry is found and removed.
 - **Where data lives:** the regions, production's second one included, and which data leaves them (the model provider, Slack, Google, Jira after P2).
@@ -152,7 +161,7 @@ A go/no-go review before anything runs as production. To write once P1 to P5 hav
 
 - **On call for IncidentMesh itself:** who is paged when it fails, and its own runbooks.
 - **Restore tested:** a restore drill done, with the time it took.
-- **Region loss:** production's data replicated to the second region, and a recovery drill there done, with the time it took and the data it lost.
+- **Region loss:** a failover drill done, with how long paging stopped and the data lost, and a failback that lost nothing.
 - **Load:** behavior at the expected alert volume and during an alert storm.
 - **Cost:** the monthly cost at production volume, models included.
 - **Provider terms:** the data terms of each provider that receives data, recorded and dated.
