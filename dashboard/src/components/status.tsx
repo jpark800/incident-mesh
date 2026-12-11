@@ -1,3 +1,4 @@
+import { useEffect, useState } from "react";
 import type { IncidentState, InvestigationStatus } from "@/api";
 import { Badge } from "@/components/ui/badge";
 import { label } from "@/format";
@@ -51,10 +52,27 @@ export function PageTitle({
   );
 }
 
+/** How long loading runs before the message says why it can be slow: after a quiet period, the
+ * API's first request takes about 7 s while it starts (checked 2026-12-03). */
+export const SLOW_AFTER_MS = 2000;
+
 export function Loading({ error }: { error: Error | null }) {
+  const [slow, setSlow] = useState(false);
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      setSlow(true);
+    }, SLOW_AFTER_MS);
+    return () => {
+      clearTimeout(timer);
+    };
+  }, []);
   return (
     <p role={error ? "alert" : "status"} className="text-muted-foreground">
-      {error ? `Could not load: ${error.message}` : "Loading"}
+      {error
+        ? `Could not load: ${error.message}`
+        : slow
+          ? "Still loading. After a quiet period, the first request takes a few seconds."
+          : "Loading"}
     </p>
   );
 }
