@@ -14,6 +14,10 @@ How a change gets from a laptop to AWS: the environments, the pipeline, rollback
 
 ## The pipeline
 
+![The pipeline in three lanes: the Mac, GitHub and AWS. A pull request runs Check; the user merges; after a push passes, Check calls Deploy with its build, which checks the plans, waits for an approval only when a plan deletes data or an address, deploys to staging and tests it. Pause, Rollback and Release are started by hand. Rollback and Release are designed but not built yet.](diagrams/cicd.svg)
+
+How a change moves from the Mac through GitHub to AWS. Solid parts are built (P1a, P1b). Dashed parts are designed but not built yet: rollback (P1c), and releases with the production job (P1d).
+
 1. **Local:** work on a branch; `npm run check` and the pre-commit hook as now.
 2. **Pull request to `main`:** the Check workflow runs `npm run check`, Terraform's format and validate checks, and the package build. Merging needs it green.
 3. **Push to `main`:** Check runs again, then Deploy: it builds once, brings staging up if it's paused or down, deploys that build in place, and tests staging: health, the dashboard, `make contract-aws` and `make check-aws` (#157).

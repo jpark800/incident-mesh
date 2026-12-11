@@ -1,0 +1,268 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1240 826" width="1240" height="826" role="img" aria-labelledby="title desc">
+  <title id="title">IncidentMesh CI/CD: from a branch to staging and a release</title>
+  <desc id="desc">CI/CD pipeline in three lanes: the Mac, GitHub and AWS. Agents push a branch and open a pull request; the Check workflow runs the tests, the build and Terraform checks, and the compatibility check, without AWS credentials. The user merges. After a push that passes, Check calls Deploy with its build: a plan check on the edge and data stacks, an approval in the staging-destructive environment only when a plan deletes data or an address, then the deploy to staging and its tests. Deploy assumes the deploy role through GitHub's OIDC provider and keeps the build and logs in the artifacts bucket. Pause removes demo-env nightly. Rollback, automatic and by hand, and Release with its production job that deploys nothing are designed but not built yet.</desc>
+  <defs>
+    <style>
+      :root {
+        --page: #F0F4F5; --panel: #FFFFFF; --ink: #073B4C; --muted: #4D6E78; --line: #9FB4BB; --arrow: #3E5F69;
+        --green-tint: #D5F6EC; --blue-tint: #D3EAF3; --rasp-tint: #FBDDE5; --deep: #E1E9EB;
+        --sans: "Instrument Sans", "Helvetica Neue", Arial, sans-serif;
+        --mono: "JetBrains Mono", ui-monospace, Menlo, Consolas, monospace;
+      }
+      @media (prefers-color-scheme: dark) {
+        :root {
+          --page: #04232E; --panel: #000000; --ink: #CDD8DB; --muted: #8EA7AE; --line: #3B5964; --arrow: #A3B8BE;
+          --green-tint: #0B3B33; --blue-tint: #0C3446; --rasp-tint: #3E1522; --deep: #08303D;
+        }
+      }
+      .bg { fill: var(--panel); }
+      .lane { fill: var(--page); }
+      .panel { fill: var(--deep); }
+      .wf { fill: var(--green-tint); }
+      .job { fill: var(--panel); stroke: var(--line); stroke-width: 1; }
+      .gate { fill: var(--rasp-tint); }
+      .aws { fill: var(--blue-tint); }
+      .plan { stroke: var(--arrow); stroke-width: 1.3; stroke-dasharray: 5 4; }
+      .t { fill: var(--ink); font: 600 12.5px var(--sans); }
+      .j { fill: var(--ink); font: 600 11px var(--sans); }
+      .s { fill: var(--muted); font: 400 10.5px var(--sans); }
+      .m { fill: var(--muted); font: 400 10px var(--mono); }
+      .pm { fill: var(--ink); font: 500 10.5px var(--mono); }
+      .lab { fill: var(--muted); font: 500 10px var(--sans); }
+      .labm { fill: var(--muted); font: 500 9.5px var(--mono); }
+      .k { fill: var(--muted); font: 400 11px var(--sans); }
+      .pl { fill: var(--muted); font: 600 10.5px var(--sans); letter-spacing: .06em; text-transform: uppercase; }
+      .ln { fill: none; stroke: var(--arrow); stroke-width: 1.4; }
+      .ln.dash { stroke-dasharray: 5 4; }
+      .ah { fill: var(--arrow); }
+    </style>
+    <marker id="cd-a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0L10,5L0,10z" class="ah"/></marker>
+  </defs>
+
+  <rect class="bg" width="1240" height="826" rx="14"/>
+
+  <!-- lanes -->
+  <rect class="lane" x="20" y="20" width="1200" height="126" rx="12"/>
+  <text class="pl" x="40" y="40">Mac</text>
+  <rect class="lane" x="20" y="166" width="1200" height="400" rx="12"/>
+  <text class="pl" x="40" y="186">GitHub</text>
+  <rect class="lane" x="20" y="586" width="1200" height="198" rx="12"/>
+  <text class="pl" x="40" y="606">AWS</text>
+
+  <!-- Mac -->
+  <rect class="job" x="40" y="50" width="156" height="82" rx="10"/>
+  <text class="t" x="52" y="70">Work on a branch</text>
+  <text class="m" x="52" y="87">npm run check</text>
+  <text class="s" x="52" y="102">pre-commit: fast checks</text>
+  <text class="s" x="52" y="117">Agents never merge.</text>
+
+  <rect class="job" x="252" y="50" width="244" height="82" rx="10"/>
+  <text class="t" x="264" y="70">Evals</text>
+  <text class="s" x="264" y="87">They call real models, so they run</text>
+  <text class="s" x="264" y="102">here, and only when asked.</text>
+  <text class="s" x="264" y="117">Never in a workflow.</text>
+
+  <rect class="job" x="568" y="50" width="324" height="82" rx="10"/>
+  <text class="t" x="580" y="70">Apply bootstrap</text>
+  <text class="m" x="880" y="70" text-anchor="end">make bootstrap</text>
+  <text class="s" x="580" y="87">Once, from the Mac only: the OIDC provider, the deploy</text>
+  <text class="s" x="580" y="102">role, the artifacts bucket and the Terraform state.</text>
+  <text class="s" x="580" y="117">No workflow can change its own access.</text>
+
+  <rect class="job plan" x="944" y="50" width="248" height="82" rx="10"/>
+  <text class="t" x="956" y="70">Roll back from the Mac</text>
+  <text class="m" x="1180" y="70" text-anchor="end">P1c</text>
+  <text class="m" x="956" y="87">make rollback REF=&lt;tag&gt;</text>
+  <text class="s" x="956" y="102">When GitHub is unavailable.</text>
+  <text class="s" x="956" y="117">Same as the Rollback workflow.</text>
+
+  <!-- GitHub: pull request and merge -->
+  <rect class="job" x="40" y="206" width="150" height="84" rx="10"/>
+  <text class="t" x="52" y="226">Pull request</text>
+  <text class="s" x="52" y="243">into main or hotfix/*</text>
+  <text class="s" x="52" y="258">The branch rule needs</text>
+  <text class="s" x="52" y="273">a green Check.</text>
+
+  <rect class="gate" x="40" y="350" width="150" height="64" rx="10"/>
+  <text class="t" x="52" y="370">Merge</text>
+  <text class="s" x="52" y="387">By the user only.</text>
+  <text class="s" x="52" y="402">A merge commit (#168).</text>
+
+  <!-- GitHub: Check -->
+  <rect class="wf" x="252" y="206" width="244" height="264" rx="10"/>
+  <text class="t" x="264" y="226">Check</text>
+  <text class="m" x="484" y="226" text-anchor="end">check.yml · P1a</text>
+  <text class="s" x="264" y="243">No AWS credentials.</text>
+  <rect class="job" x="266" y="256" width="204" height="40" rx="7"/>
+  <text class="j" x="278" y="272">Tests</text>
+  <text class="m" x="278" y="288">npm run check</text>
+  <rect class="job" x="266" y="304" width="204" height="40" rx="7"/>
+  <text class="j" x="278" y="320">Build and Terraform</text>
+  <text class="m" x="278" y="336">make package · make tf-check</text>
+  <rect class="job" x="266" y="352" width="204" height="40" rx="7"/>
+  <text class="j" x="278" y="368">Compatibility</text>
+  <text class="m" x="278" y="384">make compat</text>
+  <rect class="job" x="266" y="414" width="204" height="42" rx="7"/>
+  <text class="j" x="278" y="431">Check job</text>
+  <text class="s" x="278" y="447">Passes only if all three do.</text>
+
+  <!-- GitHub: Deploy -->
+  <rect class="wf" x="568" y="206" width="324" height="340" rx="10"/>
+  <text class="t" x="580" y="226">Deploy</text>
+  <text class="m" x="880" y="226" text-anchor="end">deploy.yml · P1b</text>
+  <text class="s" x="580" y="243">Deploys the build Check made.</text>
+  <rect class="job" x="582" y="256" width="134" height="72" rx="7"/>
+  <text class="j" x="594" y="274">Plan check</text>
+  <text class="m" x="594" y="290">make plan-check</text>
+  <text class="s" x="594" y="306">plans edge and data</text>
+  <rect class="gate" x="744" y="256" width="134" height="72" rx="7"/>
+  <text class="j" x="756" y="274">Approve</text>
+  <text class="labm" x="756" y="289">staging-destructive</text>
+  <text class="s" x="756" y="304">when a plan deletes</text>
+  <text class="s" x="756" y="318">data or an address</text>
+  <rect class="job" x="582" y="356" width="296" height="114" rx="7"/>
+  <text class="j" x="594" y="374">Deploy to staging</text>
+  <text class="labm" x="866" y="374" text-anchor="end">environment: staging</text>
+  <text class="s" x="594" y="390">Writes .env from the environment's secrets.</text>
+  <text class="lab" x="594" y="410">deploy</text>
+  <text class="lab" x="740" y="410">test staging</text>
+  <text class="m" x="594" y="425">make store-build</text>
+  <text class="m" x="594" y="440">make deploy</text>
+  <text class="m" x="594" y="455">make seed-memory</text>
+  <text class="m" x="740" y="425">make check-staging</text>
+  <text class="m" x="740" y="440">make contract-aws</text>
+  <text class="m" x="740" y="455">make check-aws</text>
+  <rect class="job plan" x="582" y="492" width="296" height="42" rx="7"/>
+  <text class="j" x="594" y="509">Automatic rollback</text>
+  <text class="m" x="866" y="509" text-anchor="end">P1c</text>
+  <text class="s" x="594" y="525">Redeploys the last good build, then checks it.</text>
+
+  <!-- GitHub: by hand -->
+  <rect class="wf plan" x="944" y="206" width="248" height="112" rx="10"/>
+  <text class="t" x="956" y="226">Release</text>
+  <text class="m" x="1180" y="226" text-anchor="end">P1d</text>
+  <text class="s" x="956" y="243">By the user: patch, minor or major.</text>
+  <text class="s" x="956" y="258">Tags the commit staging runs: vX.Y.Z</text>
+  <text class="s" x="956" y="273">Publishes notes from the merged PRs.</text>
+  <text class="s" x="956" y="288">Production job deploys nothing.</text>
+  <text class="s" x="956" y="303">On hotfix/*: patch only.</text>
+
+  <rect class="wf plan" x="944" y="340" width="248" height="64" rx="10"/>
+  <text class="t" x="956" y="360">Rollback</text>
+  <text class="m" x="1180" y="360" text-anchor="end">P1c</text>
+  <text class="s" x="956" y="377">By the user, with a tag or commit.</text>
+  <text class="s" x="956" y="392">Redeploys its stored build, checks it.</text>
+
+  <rect class="wf" x="944" y="424" width="248" height="78" rx="10"/>
+  <text class="t" x="956" y="444">Pause</text>
+  <text class="m" x="1180" y="444" text-anchor="end">pause.yml · P1b</text>
+  <text class="s" x="956" y="461">By hand, and nightly at 02:00 Pacific.</text>
+  <text class="m" x="956" y="477">make pause · make check-paused</text>
+  <text class="s" x="956" y="492">So staging doesn't bill overnight.</text>
+
+  <text class="s" x="40" y="512">Deploy, Rollback and Pause queue on one staging</text>
+  <text class="s" x="40" y="527">group: one runs at a time, and none is cancelled.</text>
+
+  <!-- AWS: bootstrap -->
+  <rect class="panel" x="40" y="614" width="480" height="156" rx="12"/>
+  <text class="pl" x="52" y="632">bootstrap</text>
+  <text class="s" x="508" y="632" text-anchor="end">applied once, from the Mac</text>
+  <rect class="aws" x="56" y="640" width="220" height="122" rx="10"/>
+  <text class="t" x="68" y="658">Terraform state</text>
+  <text class="s" x="68" y="675">Versioned S3 bucket.</text>
+  <text class="s" x="68" y="690">A lock per stack, so two</text>
+  <text class="s" x="68" y="705">applies never overlap.</text>
+  <rect class="aws" x="292" y="640" width="212" height="60" rx="10"/>
+  <text class="t" x="304" y="658">Deploy role</text>
+  <text class="s" x="304" y="674">Only staging's jobs assume it,</text>
+  <text class="s" x="304" y="689">through GitHub's OIDC provider.</text>
+  <rect class="aws" x="292" y="708" width="212" height="54" rx="10"/>
+  <text class="t" x="304" y="726">Artifacts bucket</text>
+  <text class="s" x="304" y="741">Builds by commit, for 90 days,</text>
+  <text class="s" x="304" y="755">and the workflows' logs.</text>
+
+  <!-- AWS: staging -->
+  <rect class="panel" x="632" y="614" width="368" height="156" rx="12"/>
+  <text class="pl" x="644" y="632">staging</text>
+  <text class="s" x="712" y="632">phase 6's names and addresses</text>
+  <rect class="aws" x="644" y="646" width="62" height="28" rx="7"/>
+  <text class="pm" x="675" y="664" text-anchor="middle">edge</text>
+  <rect class="aws" x="714" y="646" width="62" height="28" rx="7"/>
+  <text class="pm" x="745" y="664" text-anchor="middle">data</text>
+  <rect class="aws" x="784" y="646" width="62" height="28" rx="7"/>
+  <text class="pm" x="815" y="664" text-anchor="middle">agent</text>
+  <rect class="aws" x="854" y="646" width="62" height="28" rx="7"/>
+  <text class="pm" x="885" y="664" text-anchor="middle">web</text>
+  <rect class="aws" x="924" y="646" width="62" height="28" rx="7"/>
+  <text class="pm" x="955" y="664" text-anchor="middle">demo-env</text>
+  <text class="s" x="644" y="694">Updated in place: alerts wait in SQS, timers in Scheduler.</text>
+  <text class="s" x="644" y="710">edge keeps the public link and the API's address.</text>
+  <text class="s" x="644" y="726">Pause removes demo-env; the next deploy brings it back.</text>
+
+  <!-- AWS: production -->
+  <rect class="job plan" x="1032" y="640" width="160" height="80" rx="10"/>
+  <text class="t" x="1044" y="660">Production</text>
+  <text class="m" x="1180" y="660" text-anchor="end">P1d</text>
+  <text class="s" x="1044" y="677">None yet.</text>
+  <text class="s" x="1044" y="692">The release job records</text>
+  <text class="s" x="1044" y="707">and deploys nothing.</text>
+
+  <!-- arrows: a change -->
+  <path class="ln" d="M118,132V204" marker-end="url(#cd-a)"/>
+  <text class="lab" x="126" y="158">push, open a PR</text>
+  <path class="ln" d="M190,246H250" marker-end="url(#cd-a)"/>
+  <text class="lab" x="220" y="240" text-anchor="middle">on the PR</text>
+  <path class="ln" d="M118,290V348" marker-end="url(#cd-a)"/>
+  <text class="lab" x="126" y="322">green Check</text>
+  <path class="ln" d="M190,382H250" marker-end="url(#cd-a)"/>
+  <text class="lab" x="220" y="376" text-anchor="middle">on the push</text>
+  <path class="ln" d="M470,276H482V435H473" marker-end="url(#cd-a)"/>
+  <path class="ln" d="M470,324H482M470,372H482"/>
+  <path class="ln" d="M496,435H566" marker-end="url(#cd-a)"/>
+  <text class="lab" x="531" y="429" text-anchor="middle">push passed</text>
+  <text class="labm" x="531" y="450" text-anchor="middle">build-&lt;sha&gt;</text>
+
+  <!-- arrows: inside Deploy -->
+  <path class="ln" d="M716,292H742" marker-end="url(#cd-a)"/>
+  <path class="ln" d="M649,328V354" marker-end="url(#cd-a)"/>
+  <text class="lab" x="657" y="344">no deletions</text>
+  <path class="ln" d="M811,328V354" marker-end="url(#cd-a)"/>
+  <text class="lab" x="819" y="344">approved</text>
+  <path class="ln dash" d="M730,470V490" marker-end="url(#cd-a)"/>
+  <text class="lab" x="738" y="484">on failure</text>
+
+  <!-- arrows: release, rollback, hotfix -->
+  <path class="ln dash" d="M892,290H942" marker-end="url(#cd-a)"/>
+  <text class="lab" x="917" y="283" text-anchor="middle">last good</text>
+  <text class="lab" x="917" y="304" text-anchor="middle">commit</text>
+  <path class="ln dash" d="M1068,206V186H176V204" marker-end="url(#cd-a)"/>
+  <text class="lab" x="620" y="180" text-anchor="middle">On hotfix/*, Release opens the PR that brings the fix back to main</text>
+  <path class="ln dash" d="M1192,262H1208V680H1194" marker-end="url(#cd-a)"/>
+
+  <!-- arrows: to AWS -->
+  <path class="ln" d="M592,546V670H506" marker-end="url(#cd-a)"/>
+  <text class="lab" x="556" y="664" text-anchor="middle">assume role</text>
+  <path class="ln" d="M608,546V735H506" marker-end="url(#cd-a)"/>
+  <text class="lab" x="562" y="729" text-anchor="middle">build, logs</text>
+  <path class="ln" d="M760,546V612" marker-end="url(#cd-a)"/>
+  <text class="lab" x="768" y="600">apply the stacks</text>
+  <path class="ln dash" d="M944,372H918V612" marker-end="url(#cd-a)"/>
+  <text class="lab" x="912" y="600" text-anchor="end">redeploy</text>
+  <path class="ln" d="M968,502V644" marker-end="url(#cd-a)"/>
+  <text class="lab" x="976" y="600">removes demo-env</text>
+
+  <!-- key -->
+  <rect class="wf" x="40" y="800" width="18" height="12" rx="3"/>
+  <text class="k" x="66" y="810">Workflow</text>
+  <rect class="job" x="136" y="800" width="18" height="12" rx="3"/>
+  <text class="k" x="162" y="810">Job or step</text>
+  <rect class="gate" x="246" y="800" width="18" height="12" rx="3"/>
+  <text class="k" x="272" y="810">A person approves</text>
+  <rect class="aws" x="392" y="800" width="18" height="12" rx="3"/>
+  <text class="k" x="418" y="810">AWS resource</text>
+  <rect class="job plan" x="514" y="800" width="18" height="12" rx="3"/>
+  <text class="k" x="540" y="810">Designed, not built yet</text>
+  <path class="ln dash" d="M690,806H708"/>
+  <text class="k" x="716" y="810">Path not built yet</text>
+  <text class="k" x="838" y="810">P1a to P1d: the phases in PLAN_PRODUCTION.md</text>
+</svg>
