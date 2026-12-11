@@ -96,7 +96,7 @@ locals {
 # sources' state, and the checkpoints. The main table's stream feeds the outbox Pipe.
 
 resource "aws_dynamodb_table" "main" {
-  name                        = "incimesh"
+  name                        = "incimesh-approval-test"
   billing_mode                = "PAY_PER_REQUEST"
   hash_key                    = "pk"
   range_key                   = "sk"
