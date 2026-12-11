@@ -38,7 +38,7 @@ At the Gateway, Cedar lets only the agent's role call a mutating tool, for a ser
 - **Slack:** the Lambdas and the agent post to Slack through its Web API and read Slack's secrets from SSM Parameter Store; the tools Lambda needs neither.
 - **Traces:** AgentCore Observability sends the agent's traces to CloudWatch.
 
-The diagrams are hand-drawn SVG files in `docs/diagrams/`, with their own light and dark colors (#178). Update them in the same change as the component, port or path they show.
+The diagrams are hand-drawn SVG files in `docs/diagrams/`, with their own light and dark colors (#192). Update them in the same change as the component, port or path they show.
 
 ## Seams
 
@@ -271,7 +271,7 @@ Levels are set per action type and service. A low-risk action, such as switching
 - **Local BM25:** written in-house (#83). Runbooks are chunked at `##` headings and a search returns each document's best chunk. Tokens keep compound words whole as well as split, so a query for `error_rate` also matches `error` and `rate`, and a document naming `v1.4.2` scores higher than one naming `v1.4.1`.
 - **BM25's known limitation:** it only matches words, so different wording for the same fact can hide a relevant document. Write-back records "Ran `rollback_deploy`", while people write "rolled back". After scenario 1 has run once, searching past incidents for "checkout errors after a deploy" returns the written-back resolution first. Adding ", rolled back" to the query drops it from the top three. The scripted queries avoid that wording, so criterion 6 in phase 2 holds for them only. Embedding search, which the AWS profile uses and which can be selected locally, is the standard fix for wording differences, so the model comparison runs on local embeddings (#92). Write-back isn't reworded to suit BM25. A BM25 run in the evals shows how often this happens with model-written queries.
 - **Write-back:** when an incident closes, its resolution is stored in `incidents`. Locally, written-back resolutions are kept in `.incimesh/memory.db`.
-- **Seeding:** each profile builds its own index from the same source files in `data/runbooks/` and `data/incidents/`. Indexes built with different retrieval methods or embedding models are never mixed. Locally, the seed files are read at startup and never copied into `.incimesh/`. On AWS, each deploy replaces the seed memory in S3 Vectors: seed vectors are marked, so a document removed from `data/` is deleted there too, while written-back resolutions and scenario fixtures stay (#181).
+- **Seeding:** each profile builds its own index from the same source files in `data/runbooks/` and `data/incidents/`. Indexes built with different retrieval methods or embedding models are never mixed. Locally, the seed files are read at startup and never copied into `.incimesh/`. On AWS, each deploy replaces the seed memory in S3 Vectors: seed vectors are marked, so a document removed from `data/` is deleted there too, while written-back resolutions and scenario fixtures stay (#195).
 
 ### Seed memory
 
@@ -441,7 +441,7 @@ IncidentMesh reaches it through the `sim_legacy_monitor_api` source. Firing a sc
 - **Dead-letter queues and their alarm (#145).** Four queues: jobs, timers, alarm notifications (from SNS and from the alarms Lambda's failed tries) and actions. One alarm fires when any holds a message and emails the operator through the `incimesh-ops` topic. The alarm is in `demo-env`, so `make pause` removes it; the topic is in `data`, so its email subscription is confirmed once.
 - **Health page (#146)** in the dashboard, reached from the header's backend badge. `GET /api/health/details` returns one check each for the demo environment, intake, every source, the agent, Slack and the dead-letter queues. It reads the event logs of the 20 latest incidents, so it shows what each part last did and asks no source. Only the dead-letter depths come from elsewhere, through the `DeadLetters` port. A source needs attention when its latest status update failed; the agent when a run is stuck or the latest finished run failed; Slack when an incident from the last day has no Slack message after a minute, since a posting failure is only logged.
 
-**Planned for production: a second region with failover (#179, #180).** Production will replicate its data to a second region and keep a standby there that takes over when its region fails, so it keeps paging. One region serves at a time (active-passive). Staging stays in one region. PLAN_PRODUCTION.md, P5, holds the tasks and the drill.
+**Planned for production: a second region with failover (#193, #194).** Production will replicate its data to a second region and keep a standby there that takes over when its region fails, so it keeps paging. One region serves at a time (active-passive). Staging stays in one region. PLAN_PRODUCTION.md, P5, holds the tasks and the drill.
 
 | Piece | Work required |
 | :--- | :--- |
@@ -519,7 +519,7 @@ Stacks read each other's outputs through `terraform_remote_state`. `bootstrap` k
 | `make nuke` | Destroys everything, including data, state and the budget alarm, after the account's ID is typed |
 | `make package` | Builds the Lambda, agent and demo service zips for arm64 Linux into `dist/` (#129, #134), the Gateway's tool definitions (#138) and the dashboard, which `make dashboard` uploads (#142, #171) |
 | `make deploy-agent` | Builds the zips and applies the `agent` stack, which uploads the agent's zip and updates the runtime (#116) |
-| `make seed-memory` | Replaces the seed memory in S3 Vectors: adds or replaces each document, by its ID, then deletes the seed documents no longer in `data/`. Written-back resolutions and scenario fixtures stay (#181) |
+| `make seed-memory` | Replaces the seed memory in S3 Vectors: adds or replaces each document, by its ID, then deletes the seed documents no longer in `data/`. Written-back resolutions and scenario fixtures stay (#195) |
 | `make check-aws` | The deploy check: one scenario end to end through the HTTP API (#128). It calls the deployed model |
 | `make contract-aws` | Runs the contract suites against AWS. Each test creates its own resources, and the run deletes them |
 | `make tf-check` | Terraform's format and validate checks for every stack, with no backend and no AWS access, as the Check workflow runs them (#157). CI installs the version in `.terraform-version` |
@@ -707,7 +707,7 @@ package.json       npm scripts (dev, check), dashboard workspace; npm install se
 Makefile           deploy and teardown targets
 ```
 
-- **Vendor code goes in a vendor subpackage.** Code tied to one vendor, such as the AWS entry points, goes in a subpackage named for it. The rest of the package doesn't import it, and the composition root stays the one place that picks vendor adapters. `mcp_servers/` has no vendor-specific servers; one would go in `mcp_servers/<vendor>/` (#177).
+- **Vendor code goes in a vendor subpackage.** Code tied to one vendor, such as the AWS entry points, goes in a subpackage named for it. The rest of the package doesn't import it, and the composition root stays the one place that picks vendor adapters. `mcp_servers/` has no vendor-specific servers; one would go in `mcp_servers/<vendor>/` (#191).
 
 ## Open decisions
 

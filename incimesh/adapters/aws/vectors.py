@@ -24,7 +24,7 @@ if TYPE_CHECKING:
 DOCUMENT = "document"
 """The non-filterable metadata key that holds the document."""
 SEED = "seed"
-"""Marks the seed memory, so replacing it leaves written-back resolutions and fixtures (#181)."""
+"""Marks the seed memory, so replacing it leaves written-back resolutions and fixtures (#195)."""
 BATCH = 500
 """The most vectors one put or delete takes."""
 CANDIDATES = 100

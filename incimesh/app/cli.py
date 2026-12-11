@@ -256,7 +256,7 @@ def seed_memory(runtime: Runtime, _: argparse.Namespace) -> None:
     """The local profile loads the seed memory from its files at startup; on AWS the memory is
     kept in S3 Vectors, so each deploy replaces the seed memory there. Documents keep their IDs,
     so adding them again replaces them, and seed documents no longer in the files are removed
-    (#181). Written-back resolutions and scenario fixtures stay."""
+    (#195). Written-back resolutions and scenario fixtures stay."""
     if runtime.config.profile == "local":
         sys.exit("incimesh: the local profile loads the seed memory at startup")
     documents = seed_documents(runtime.config.memory_dir)

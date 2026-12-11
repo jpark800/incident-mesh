@@ -52,7 +52,7 @@ Every push to `main` deploys; Check has no path filter. So even a merge that cha
 | :--- | :--- |
 | Artifacts bucket | Every deploy: the build, under its commit, and the run's step logs, each kept 90 days (#160, #169) |
 | The api Lambda's settings | Every deploy: the commit and release tag it reports, so its next request starts cold. No other function's settings change (#157) |
-| Seed memory | Every deploy: replaced in S3 Vectors from `data/`, with documents removed from `data/` deleted (#181) |
+| Seed memory | Every deploy: replaced in S3 Vectors from `data/`, with documents removed from `data/` deleted (#195) |
 | Dashboard | Every deploy: changed files uploaded, `index.html` last, and CloudFront's copies of the files outside `assets/` and of `config.json` invalidated (#171) |
 | What the deploy's tests leave | Every deploy: `make check-aws` adds one `checkout` incident with its pages, a Slack message when Slack is on, a launch counted against the day's limits, a rollback of the demo service, the sources' status updates and a written-back resolution in memory. It restores the roster and deletes its temporary user. `make contract-aws` deletes what it makes |
 | `demo-env` | Made again in full when the nightly pause removed it: the demo service, its alarms, the traffic generator's role and the legacy monitor with a new API key (#150) |
@@ -149,4 +149,4 @@ Staging deploys lose no alerts or timers, but they can delay them. For staging t
 4. **No gaps in the delivery path:** queues, the Pipe, rules and schedule groups are never replaced in a deploy. The plan check that stops data deletions stops these too, and any replacement uses create-before-destroy with both running until the old one is empty.
 5. **Deploy windows:** a routine deploy waits while a high-severity incident is open, and a hotfix can skip the queue, recorded with who approved it.
 6. **Separate release paths:** the paging path (intake, lifecycle, escalation, notifications) deploys on its own, so an agent or dashboard change never touches the code that pages.
-7. **Both regions:** each deploy updates the primary region, then the standby in the second region, with the same build, so a failover never runs older code (#180; PLAN_PRODUCTION.md, P5).
+7. **Both regions:** each deploy updates the primary region, then the standby in the second region, with the same build, so a failover never runs older code (#194; PLAN_PRODUCTION.md, P5).

@@ -135,7 +135,7 @@ class Retriever(Protocol):
 
     def replace_seed(self, documents: Sequence[MemoryDocument]) -> list[str]:
         """Make the seed memory exactly these documents: add or replace each, then remove the
-        seed documents not among them. Returns the IDs removed (#181)."""
+        seed documents not among them. Returns the IDs removed (#195)."""
         ...
 
     def search(
