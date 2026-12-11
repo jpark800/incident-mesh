@@ -33,7 +33,7 @@ Every change reaches AWS through one pipeline: local development and tests, a pu
   - [x] Write `.env` from the environment's secrets inside the job, so the Makefile reads it as it does locally. No secret is printed.
   - [x] `make up` with the built packages. It brings back a paused (`demo-env` missing) or downed (`agent`, `web` and `demo-env` missing) environment, and deploys over a running one.
   - [x] `make seed-memory`.
-  - [ ] Test staging: the health endpoint reports the deployed commit, the dashboard loads from the public link, `make contract-aws` passes, and `make check-aws` runs one scenario end to end. `check-aws` calls the deployed model, a few cents per deploy (#157).
+  - [x] Test staging: the health endpoint reports the deployed commit, the dashboard loads from the public link, `make contract-aws` passes, and `make check-aws` runs one scenario end to end. `check-aws` calls the deployed model, a few cents per deploy (#157).
 - [x] The API's health endpoint and the dashboard's health page show the deployed commit and, once one exists, the release tag it carries.
 - [ ] A Pause workflow runs `make pause`, by hand and every night at 02:00 Pacific, so a forgotten staging doesn't bill overnight (#159). The next deploy brings it back.
 - [x] Staging keeps its names, state keys, the public link, the API's address and the Cognito domain, so the Slack and Google settings don't change (#152, #153, #156).
@@ -79,7 +79,7 @@ Every change reaches AWS through one pipeline: local development and tests, a pu
 
 **Success criteria:**
 
-- [ ] A pull request with a failing test shows a red Check and can't be merged; fixed, it turns green and merges. Checked with `gh`.
+- [x] A pull request with a failing test shows a red Check and can't be merged; fixed, it turns green and merges. Checked with `gh`.
 - [ ] A push to `main` with staging paused deploys and passes its tests, and the health endpoint reports that push's commit. Checked with `gh` and `curl`.
 - [ ] A push to `main` with staging running deploys over it, with the same public link and API address as before. During the deploy, a probe polling the health endpoint and the dashboard every 2 seconds sees no error, and an alert sent to the intake webhook opens an incident.
 - [ ] An investigation started just before a deploy that changes the agent finishes after it, with its proposal approved and the incident closed.
@@ -88,7 +88,7 @@ Every change reaches AWS through one pipeline: local development and tests, a pu
 - [ ] The Rollback workflow, given the previous release tag, redeploys it from the stored build without rebuilding, and the health endpoint reports that tag's commit. The next push to `main` deploys `main` again.
 - [ ] `make compat` fails on a change that stops writing a field the previous release requires (#175).
 - [ ] Two pushes in a row deploy one after the other, the second after the first finishes.
-- [ ] The Pause workflow leaves nothing that bills by the hour, checked with `make check-paused`.
+- [x] The Pause workflow leaves nothing that bills by the hour, checked with `make check-paused`.
 - [ ] A hotfix from `v0.1.0`, with an unreleased feature already on `main`: the hotfix branch deploys to staging without the feature, Release creates `v0.1.1` with only the fix's pull request in its notes, and the pull request back to `main` is opened; once merged, staging runs `main` with the fix. Checked with `gh` and the health endpoint.
 - [ ] Release refuses `patch` on `main` while it holds a pull request labeled `feature`, and `minor` on a hotfix branch.
 - [ ] The Release workflow with `patch` creates `v0.1.0` on the commit staging runs, with release notes listing the pull requests merged since the start, and a production deployment that changed nothing on AWS. Checked with `gh release view` and the AWS CLI.
