@@ -10,7 +10,7 @@ IncidentMesh is an AI incident-response agent that works across several monitori
 - [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md): how it is built.
 - [docs/DECISIONS.md](docs/DECISIONS.md): numbered log of decisions and the reasons for them.
 - [docs/PLAN.md](docs/PLAN.md): build order, phases and success criteria for the product's features.
-- [docs/PLAN_PRODUCTION.md](docs/PLAN_PRODUCTION.md): the productionization plan: CI/CD, observability, security and secrets, and data governance and safety, with the Jira integration as a future item.
+- [docs/PLAN_PRODUCTION.md](docs/PLAN_PRODUCTION.md): the productionization plan: CI/CD, with the Jira integration, observability, security and secrets, and data governance and safety as future phases.
 - [docs/CICD.md](docs/CICD.md): environments, the CI/CD pipeline, releases, rollback, and deploying without downtime.
 - [docs/STACK.md](docs/STACK.md): the technologies used, per implementation.
 - [docs/STATUS.md](docs/STATUS.md): where the work stands.

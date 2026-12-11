@@ -4,14 +4,14 @@ Productionization: what it takes to run IncidentMesh for others, beyond its feat
 
 | Phase | Area | State |
 | :--- | :--- | :--- |
-| P1 | CI/CD | Planned |
-| P2 | Jira integration | Future item; not planned (#186) |
-| P3 | Observability | Scoped; tasks to plan after P1 |
-| P4 | Security and secrets | Scoped; tasks to plan after P1 |
-| P5 | Data governance and safety | Scoped; tasks to plan after P1 |
-| — | Production readiness review | Placeholder; written after P1 and P3 to P5 are planned |
+| P1 | CI/CD | Done, except seeing the nightly Pause run (#189) |
+| P2 | Jira integration | Future item (#186) |
+| P3 | Observability | Scoped; future item (#190) |
+| P4 | Security and secrets | Scoped; future item (#190) |
+| P5 | Data governance and safety | Scoped; future item (#190) |
+| — | Production readiness review | Placeholder; future item (#190) |
 
-P3 to P5 list only what PLAN.md's phases 0 to 7 and P1 leave to do. Their tasks and success criteria are written once P1 is done, since it changes what there is to watch, protect and govern (#165, #186).
+P2 to P5 and the readiness review are future items, revisited later (#186, #190). P3 to P5 list only what PLAN.md's phases 0 to 7 and P1 leave to do; their tasks and success criteria are written when they're taken up.
 
 ## Phase P1: CI/CD
 
@@ -45,8 +45,8 @@ Every change reaches AWS through one pipeline: local development and tests, a pu
 - [x] Before applying, the workflow reads each stack's plan. If a change would delete or replace a resource that holds data or an address (the `data` and `edge` stacks' tables, buckets, user pool, Cognito domain, API and distribution), it stops and waits for an approval in the `staging-destructive` environment.
 - [x] The dashboard's new files upload before `index.html`, and the previous build's hashed files stay for a day, so a page open during a deploy keeps loading its scripts. `index.html` and `config.json` are served with no caching, and the deploy invalidates them in CloudFront.
 - [x] Changes are backward compatible across one deploy: a new version reads events, checkpoints and settings the previous one wrote, and the previous one ignores what it doesn't know (#170). `make compat`, which Check runs, has the last release and the current code each finish an incident the other started (#175). Removing a field takes two deploys (expand, then contract).
-- [ ] An investigation that is running when the agent is updated finishes: AgentCore Runtime lets the session finish on the version it started on, and the stuck-run sweeper resumes any that stop from their checkpoint (#176, checked 2026-12-08).
-- [ ] Intake, paging and escalation keep working through a deploy: alerts queue in SQS and timers in EventBridge Scheduler, and Lambda swaps each function's code between requests.
+- [x] An investigation that is running when the agent is updated finishes: AgentCore Runtime lets the session finish on the version it started on, and the stuck-run sweeper resumes any that stop from their checkpoint (#176, checked 2026-12-08). Closed without its own run (#189).
+- [x] Intake, paging and escalation keep working through a deploy: alerts queue in SQS and timers in EventBridge Scheduler, and Lambda swaps each function's code between requests. Closed without its own run (#189).
 
 ### P1c: Rollback (#160; see CICD.md)
 
@@ -77,18 +77,18 @@ Every change reaches AWS through one pipeline: local development and tests, a pu
 
 - [x] A pull request with a failing test shows a red Check and can't be merged; fixed, it turns green and merges. Checked with `gh`.
 - [x] A push to `main` with staging paused deploys and passes its tests, and the health endpoint reports that push's commit. Checked with `gh` and `curl`.
-- [ ] A push to `main` with staging running deploys over it, with the same public link and API address as before. During the deploy, a probe polling the health endpoint and the dashboard every 2 seconds sees no error, and an alert sent to the intake webhook opens an incident.
-- [ ] An investigation started just before a deploy that changes the agent finishes after it, with its proposal approved and the incident closed.
+- [x] A push to `main` with staging running deploys over it, with the same public link and API address as before. During the deploy, a probe polling the health endpoint and the dashboard every 2 seconds sees no error, and an alert sent to the intake webhook opens an incident. Closed without the alert (#189): probes through three deploys got only 200s, at the same addresses; the alert, which pages through Slack, wasn't sent.
+- [x] An investigation started just before a deploy that changes the agent finishes after it, with its proposal approved and the incident closed. Closed without its own run (#189): it pages through Slack.
 - [x] A change that would replace the `data` stack's events table stops the Deploy workflow at the approval, and nothing is applied.
 - [x] A push whose build breaks the health check on staging rolls back automatically: the health endpoint then reports the previous commit, and its checks pass. Closed without its own run (#187): the same step rolled staging back on GitHub after a failed contract test.
 - [x] The Rollback workflow, given the previous release tag, redeploys it from the stored build without rebuilding, and the health endpoint reports that tag's commit. The next push to `main` deploys `main` again. Closed without a tag run (#187): the workflow ran on GitHub with its default, and tests cover resolving a tag.
-- [ ] `make compat` fails on a change that stops writing a field the previous release requires (#175).
+- [x] `make compat` fails on a change that stops writing a field the previous release requires (#175). Closed without its own run (#189): it has passed against `v0.1.0` both ways, but hasn't been seen to fail.
 - [x] Two pushes in a row deploy one after the other, the second after the first finishes.
 - [x] The Pause workflow leaves nothing that bills by the hour, checked with `make check-paused`.
 - [x] A hotfix from `v0.1.0`, with an unreleased feature already on `main`: the hotfix branch deploys to staging without the feature, Release creates `v0.1.1` with only the fix's pull request in its notes, and the pull request back to `main` is opened; once merged, staging runs `main` with the fix. Checked with `gh` and the health endpoint.
 - [x] Release refuses `patch` on `main` while it holds a pull request labeled `feature`, and `minor` on a hotfix branch.
 - [x] The Release workflow with `patch` creates `v0.1.0` on the commit staging runs, with release notes listing the pull requests merged since the start, and a production deployment that changed nothing on AWS. Checked with `gh release view` and the AWS CLI.
-- [ ] No workflow runs the evals, and no workflow log prints a secret, checked by searching the logs for each secret's value.
+- [x] No workflow runs the evals, and no workflow log prints a secret, checked by searching the logs for each secret's value.
 
 ## Phase P2: Jira integration (future)
 
@@ -99,7 +99,7 @@ A future item, not planned: only the user would see the issues it makes (#186). 
 - **Shape:** an outbound adapter behind the outbox, like `AlertAction` delivery, so paging never waits for Jira.
 - **Account:** Jira Cloud's free plan, a local fake for tests and the local run, and the credentials in `.env` and the staging secrets.
 
-## Phase P3: Observability (scoped)
+## Phase P3: Observability (scoped, future)
 
 **Already in place:** CloudWatch logs for every function with 14-day retention (#148, #149); the API's access log; AgentCore Observability traces on AWS; the dead-letter-queue alarm emailing the operator (#145); the health endpoint and page; the event log, which records every decision, approval and action; the AWS budget alarm; and, after phase 7, Langfuse traces locally. P1 adds deploy probes and the deployed commit on the health page.
 
@@ -113,7 +113,7 @@ A future item, not planned: only the user would see the issues it makes (#186). 
 - **A synthetic alert on a schedule,** not only in deploys, to show the path from alert to page works.
 - **Dashboards** for the above, and a decision on log retention beyond 14 days.
 
-## Phase P4: Security and secrets (scoped)
+## Phase P4: Security and secrets (scoped, future)
 
 **Already in place:** `.env` kept out of git; SSM Parameter Store for Slack's secrets and the intake token; AgentCore Identity for the OpenRouter key, read with each workload's own identity (#120, #123); Cognito sign-in through the generic OIDC check, with the roster deciding who acts (#119); Slack request signatures checked; each function's role limited to its own log group (#149); the approval gate and its invariants (AGENTS.md); AgentCore Policy as a second guardrail (#139); the adversarial scenarios A1 to A8. P1 adds the OIDC deploy role and keeps AWS keys out of GitHub.
 
@@ -127,7 +127,7 @@ A future item, not planned: only the user would see the issues it makes (#186). 
 - **Audit trail of the account:** CloudTrail, and who may change the `admin` group and the roster.
 - **A threat model** written down, including prompt injection beyond A1 to A8 and what a stolen session or token can do.
 
-## Phase P5: Data governance and safety (scoped)
+## Phase P5: Data governance and safety (scoped, future)
 
 **Already in place:** the event log records every decision, approval, action and result; deletion protection on the tables and the user pool when data is retained; versioning on the Terraform state bucket; adversarial content kept out of seed memory; large tool outputs in the blob store, not in graph state; traces kept on the Mac with the self-hosted Langfuse (#155). P1 stops deploys that would delete data (#161).
 
@@ -140,15 +140,16 @@ A future item, not planned: only the user would see the issues it makes (#186). 
 - **Memory safety:** who reviews what an incident writes back into memory, since memory steers later diagnoses, and how a bad entry is found and removed.
 - **Where data lives:** the region, and which data leaves it (the model provider, Slack, Google, and Jira if P2 is built).
 
-## Production readiness (placeholder)
+## Production readiness (placeholder, future)
 
-A go/no-go review before anything runs as production. To write once P1 and P3 to P5 have their tasks: each item links to the phase criterion that proves it, plus the checks no single phase owns. Not a task list until then. Items to cover at least:
+A go/no-go review before anything runs as production. To write when P3 to P5 are taken up (#190): each item links to the phase criterion that proves it, plus the checks no single phase owns. Not a task list until then. Items to cover at least:
 
 - **On call for IncidentMesh itself:** who is paged when it fails, and its own runbooks.
 - **Restore tested:** a restore drill done, with the time it took.
 - **Load:** behavior at the expected alert volume and during an alert storm.
 - **Cost:** the monthly cost at production volume, models included.
 - **Provider terms:** the data terms of each provider that receives data, recorded and dated.
+- **Staying up, seen end to end:** an alert sent to intake during a deploy opens an incident, an investigation started just before an agent update finishes after it, and `make compat` fails on a change that breaks the last release. P1 closed these without their own runs (#189).
 - **Every phase's criteria met:** P1 and P3 to P5 ticked off.
 
 ## Risks
@@ -161,4 +162,4 @@ A go/no-go review before anything runs as production. To write once P1 and P3 to
 
 ## Open decisions
 
-- P3 to P5's tasks and success criteria, after P1.
+- P2 to P5's tasks and success criteria, when they're taken up (#190).
