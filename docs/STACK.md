@@ -105,7 +105,7 @@ Used by both reference implementations.
 
 ## To decide
 
-Nothing at the moment.
+- **Production's second region (#179):** where production's data is replicated. Chosen when production is planned.
 
 ## Considered and not used
 

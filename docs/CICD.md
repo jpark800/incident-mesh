@@ -131,4 +131,4 @@ Staging deploys lose no alerts or timers, but they can delay them. For staging t
 5. **Deploy windows:** a routine deploy waits while a high-severity incident is open, and a hotfix can skip the queue, recorded with who approved it.
 6. **Separate release paths:** the paging path (intake, lifecycle, escalation, notifications) deploys on its own, so an agent or dashboard change never touches the code that pages.
 
-**Out of scope even then:** multi-region failover, which OVERVIEW.md lists under "Not in scope".
+**Out of scope even then:** multi-region failover, which OVERVIEW.md lists under "Not in scope". Production's data is still replicated to a second region (#179; PLAN_PRODUCTION.md, P5).

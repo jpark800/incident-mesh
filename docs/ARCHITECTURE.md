@@ -441,7 +441,9 @@ IncidentMesh reaches it through the `sim_legacy_monitor_api` source. Firing a sc
 - **Dead-letter queues and their alarm (#145).** Four queues: jobs, timers, alarm notifications (from SNS and from the alarms Lambda's failed tries) and actions. One alarm fires when any holds a message and emails the operator through the `incimesh-ops` topic. The alarm is in `demo-env`, so `make pause` removes it; the topic is in `data`, so its email subscription is confirmed once.
 - **Health page (#146)** in the dashboard, reached from the header's backend badge. `GET /api/health/details` returns one check each for the demo environment, intake, every source, the agent, Slack and the dead-letter queues. It reads the event logs of the 20 latest incidents, so it shows what each part last did and asks no source. Only the dead-letter depths come from elsewhere, through the `DeadLetters` port. A source needs attention when its latest status update failed; the agent when a run is stuck or the latest finished run failed; Slack when an incident from the last day has no Slack message after a minute, since a posting failure is only logged.
 
-**Out of scope: multi-region.** A second region in active-passive mode would need:
+**Planned for production: data in a second region (#179).** Production will replicate its tables, buckets and memory index to a second region, so losing its region doesn't lose incidents, approvals or memory. The DynamoDB and S3 rows below are that work. Staging stays in one region. If production's region is lost, production is brought up in the second region by hand (PLAN_PRODUCTION.md, P5).
+
+**Out of scope: multi-region failover.** Failing over to a second region in active-passive mode would need:
 
 | Piece | Work required |
 | :--- | :--- |

@@ -141,9 +141,10 @@ To plan after P1. Jira is a new integration, so it needs a recorded decision and
 - **What reaches the model provider:** logs, alerts and memory can hold personal or secret data. Decide what to redact before a model sees it, and record the provider's data-retention terms, dated.
 - **Retention and deletion:** how long events, incidents, checkpoints, blobs, memory and user accounts are kept, and how a person's data is deleted on request.
 - **Backups and restore:** point-in-time recovery for the tables, versioning for the buckets, and a restore drill with a measured time.
+- **Data in a second region (production only, #179):** replicate the tables, the buckets and the memory index to a second region, so losing production's region doesn't lose incidents, approvals or memory. Set targets for how much recent data a region loss may lose and how long recovery may take, and check both with a drill that brings production up in the second region by hand, on the replicated data. Staging stays in one region. Failing over automatically stays out of scope (#37, #179), and replication doesn't replace the backups above: it copies bad writes and deletions too.
 - **An audit log that can't be edited:** the event log is append-only by convention; decide whether it must be enforced, for example with S3 Object Lock on an exported copy.
 - **Memory safety:** who reviews what an incident writes back into memory, since memory steers later diagnoses, and how a bad entry is found and removed.
-- **Where data lives:** the region, and which data leaves it (the model provider, Slack, Google, Jira after P2).
+- **Where data lives:** the regions, production's second one included, and which data leaves them (the model provider, Slack, Google, Jira after P2).
 
 ## Production readiness (placeholder)
 
@@ -151,6 +152,7 @@ A go/no-go review before anything runs as production. To write once P1 to P5 hav
 
 - **On call for IncidentMesh itself:** who is paged when it fails, and its own runbooks.
 - **Restore tested:** a restore drill done, with the time it took.
+- **Region loss:** production's data replicated to the second region, and a recovery drill there done, with the time it took and the data it lost.
 - **Load:** behavior at the expected alert volume and during an alert storm.
 - **Cost:** the monthly cost at production volume, models included.
 - **Provider terms:** the data terms of each provider that receives data, recorded and dated.
