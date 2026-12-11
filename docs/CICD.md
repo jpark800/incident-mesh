@@ -26,7 +26,7 @@ How a change gets from a laptop to AWS: the environments, the pipeline, rollback
 | Deploy | Called by Check after a push to `main` or a `hotfix/*` branch passes (#173) | The plan check, `make deploy` with Check's build, `make seed-memory`, staging tests, automatic rollback |
 | Rollback | By hand, with a tag or commit, or empty for the previous commit that passed | Plans that commit, waits for an approval if the plan is destructive, redeploys its stored build and checks it, and records a staging deployment (#180) |
 | Release | By hand, with `patch`, `minor` or `major` | Tags the last good staging commit, publishes the release, runs the no-op production job. From a hotfix branch: `patch` only, and it opens the pull request that brings the fix back to `main` |
-| Pause | By hand, and nightly at 02:00 Pacific | `make pause` and `make check-paused` (#159). GitHub turns off a public repository's schedules after 60 days without activity (checked 2026-12-08) |
+| Pause | By hand, and nightly at 02:17 Pacific | `make pause` and `make check-paused` (#159). GitHub turns off a public repository's schedules after 60 days without activity (checked 2026-12-08). It runs at 17 past because GitHub can delay scheduled runs at the start of every hour, and drop them under enough load (checked 2026-12-11, #182) |
 
 **Not in any workflow:** the evals. They call real models, so they run locally and only when asked.
 

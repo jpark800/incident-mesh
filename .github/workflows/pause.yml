@@ -1,13 +1,15 @@
-# Pause (#159): `make pause` on staging, by hand and every night at 02:00 Pacific, so a forgotten
-# staging doesn't bill overnight. It removes only the demo-env stack; the next deploy brings it
-# back. It queues with Deploy on the `staging` group, so it never runs during one. GitHub turns
-# off a public repository's schedules after 60 days without activity (checked 2026-12-08).
+# Pause (#159, #182): `make pause` on staging, by hand and every night at 02:17 Pacific, so a
+# forgotten staging doesn't bill overnight. It removes only the demo-env stack; the next deploy
+# brings it back. It queues with Deploy on the `staging` group, so it never runs during one. GitHub
+# turns off a public repository's schedules after 60 days without activity (checked 2026-12-08).
 name: Pause
 
 on:
   workflow_dispatch:
   schedule:
-    - cron: "0 2 * * *"
+    # 17 past, not on the hour: GitHub can delay scheduled runs at the start of every hour, and
+    # drop them under enough load (checked 2026-12-11).
+    - cron: "17 2 * * *"
       timezone: America/Los_Angeles
 
 permissions:
