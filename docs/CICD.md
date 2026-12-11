@@ -64,7 +64,7 @@ Rolling forward is the default; a hotfix branch is for when `main` can't be rele
 
 **Hotfix branch steps:**
 
-1. **Branch from the tag:** `git switch -c hotfix/v0.3.1 v0.3.0`, and push the branch.
+1. **Branch from the tag:** `git switch -c hotfix/v0.3.1 v0.3.0`, and push the branch. The branch rule lets this push through because the tag's commit passed Check; a commit that hasn't passed can't start a `hotfix/*` branch (checked 2026-12-10).
 2. **Fix through a pull request** into `hotfix/v0.3.1`, labeled `hotfix`. Check runs as on `main`; the same branch rule applies to `hotfix/*`.
 3. **Deploy:** the merge deploys the branch to staging and runs the staging tests. Staging now runs the release plus the fix, without `main`'s newer work; the run summary says so.
 4. **Review staging,** then run Release on the hotfix branch with `patch`. It tags `v0.3.1` on the deployed commit, publishes notes from `v0.3.0` (the fix's pull requests), and runs the production job.
