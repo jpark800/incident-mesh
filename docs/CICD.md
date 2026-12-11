@@ -24,7 +24,7 @@ How a change gets from a laptop to AWS: the environments, the pipeline, rollback
 | :--- | :--- | :--- |
 | Check | Pull requests to `main` and `hotfix/*`, pushes to them | Tests, Terraform checks, the package build, the compatibility check with the last release (#175); after a push that passes, Deploy |
 | Deploy | Called by Check after a push to `main` or a `hotfix/*` branch passes (#173) | The plan check, `make deploy` with Check's build, `make seed-memory`, staging tests, automatic rollback |
-| Rollback | By hand, with a tag or commit | Redeploys that commit's stored build and checks it |
+| Rollback | By hand, with a tag or commit, or empty for the previous commit that passed | Plans that commit, waits for an approval if the plan is destructive, redeploys its stored build and checks it, and records a staging deployment (#180) |
 | Release | By hand, with `patch`, `minor` or `major` | Tags the last good staging commit, publishes the release, runs the no-op production job. From a hotfix branch: `patch` only, and it opens the pull request that brings the fix back to `main` |
 | Pause | By hand, and nightly at 02:00 Pacific | `make pause` and `make check-paused` (#159). GitHub turns off a public repository's schedules after 60 days without activity (checked 2026-12-08) |
 
@@ -83,8 +83,9 @@ Rolling forward is the default; a hotfix branch is for when `main` can't be rele
 ## Rollback
 
 - **Stored builds:** each deploy's build is kept in `bootstrap`'s artifacts bucket under its commit for 90 days, so a rollback doesn't rebuild.
-- **Automatic:** a failed deploy, or failed health, dashboard or contract checks after it, redeploys the last commit that passed on staging and checks it again. A failed `check-aws` alone marks the run failed without rolling back: it runs a real model, and one failure can be chance.
-- **By hand:** the Rollback workflow, or `make rollback REF=<tag or commit>` from the Mac when GitHub is unavailable. Either uses that commit's Terraform code with its stored build.
+- **What passed:** each time a deploy's health, dashboard and contract checks pass on staging, the artifacts bucket records the commit under `staging/passed/`. A rollback records its commit again only if it had a record (#177).
+- **Automatic:** a failed deploy, or failed health, dashboard or contract checks after it, redeploys the last commit that passed on staging and checks that it runs and the dashboard loads (#178, #179). The run stays failed, and its summary says which commit staging runs. A failed `check-aws` alone marks the run failed without rolling back, since it runs a real model and one failure can be chance; the summary names its incident. A failure before the deploy step changes nothing on staging, so it doesn't roll back.
+- **By hand:** the Rollback workflow, with a tag or commit, or empty for the newest commit that passed other than the one staging runs; or `make rollback REF=<tag or commit>` from the Mac when GitHub is unavailable. Either runs that commit's own Makefile and Terraform code, in a git worktree, with its stored build, then checks that staging runs it and the dashboard loads. A rollback doesn't run the contract tests: the commit passed them when it was first deployed (#178). The workflow plans the commit first, waits for an approval in `staging-destructive` if the rollback deletes or replaces data or an address, and records a staging deployment of the commit (#180).
 - **Code, not data:** events, incidents and settings written since stay. Plans that would delete data stop for approval before they apply (see below).
 - **Keeping a rollback:** the next push to `main` deploys `main` again, so revert the change on `main` through a pull request. Pull requests merge with a merge commit (#168), so the revert undoes that commit: the Revert button on the merged pull request, or `git revert -m 1 <merge commit>`.
 
