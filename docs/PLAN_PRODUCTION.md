@@ -35,7 +35,7 @@ Every change reaches AWS through one pipeline: local development and tests, a pu
   - [x] `make seed-memory`.
   - [x] Test staging: the health endpoint reports the deployed commit, the dashboard loads from the public link, `make contract-aws` passes, and `make check-aws` runs one scenario end to end. `check-aws` calls the deployed model, a few cents per deploy (#157).
 - [x] The API's health endpoint and the dashboard's health page show the deployed commit and, once one exists, the release tag it carries.
-- [ ] A Pause workflow runs `make pause`, by hand and every night at 02:00 Pacific, so a forgotten staging doesn't bill overnight (#159). The next deploy brings it back.
+- [ ] A Pause workflow runs `make pause`, by hand and every night at 02:17 Pacific, so a forgotten staging doesn't bill overnight (#159, #182). The next deploy brings it back.
 - [x] Staging keeps its names, state keys, the public link, the API's address and the Cognito domain, so the Slack and Google settings don't change (#152, #153, #156).
 - [x] Each deploy's build is kept in the `bootstrap` stack's artifacts bucket under its commit, for 90 days, so a rollback reuses it without rebuilding (#160).
 
@@ -51,7 +51,7 @@ Every change reaches AWS through one pipeline: local development and tests, a pu
 ### P1c: Rollback (#160; see CICD.md)
 
 - [ ] **Automatic:** if the deploy fails, or the health, dashboard or contract checks fail afterward, the Deploy workflow redeploys the last commit that passed on staging, from its stored build, and checks that staging runs it and the dashboard loads (#178). The run is marked failed, and the rollback is noted in its summary. A failed `check-aws` alone marks the run failed without rolling back, since one model run can fail by chance; the summary names the incident to look at, by ID and dashboard path, since it is public.
-- [ ] **By hand:** a Rollback workflow takes a release tag or commit, by default the previous successful staging deployment, and redeploys it the same way. It uses that commit's Terraform code with its stored build, checks that staging runs it and the dashboard loads, and records a staging deployment for that commit.
+- [x] **By hand:** a Rollback workflow takes a release tag or commit, by default the previous successful staging deployment, and redeploys it the same way. It uses that commit's Terraform code with its stored build, checks that staging runs it and the dashboard loads, and records a staging deployment for that commit.
 - [x] A rollback restores code and infrastructure, not data: events, incidents and settings written since stay. Deploys that would delete data already stop for approval (#161).
 - [ ] The next push to `main` deploys `main` again. To keep a rollback, revert the change on `main` through a pull request; the Rollback workflow's summary says so.
 - [x] `make rollback REF=<tag or commit>` does the same from the Mac, for when GitHub is unavailable.
