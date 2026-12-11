@@ -53,7 +53,7 @@ Every change reaches AWS through one pipeline: local development and tests, a pu
 - [ ] **Automatic:** if the deploy fails, or the health, dashboard or contract checks fail afterward, the Deploy workflow redeploys the last commit that passed on staging, from its stored build, and checks that staging runs it and the dashboard loads (#178). The run is marked failed, and the rollback is noted in its summary. A failed `check-aws` alone marks the run failed without rolling back, since one model run can fail by chance; the summary names the incident to look at, by ID and dashboard path, since it is public.
 - [x] **By hand:** a Rollback workflow takes a release tag or commit, by default the previous successful staging deployment, and redeploys it the same way. It uses that commit's Terraform code with its stored build, checks that staging runs it and the dashboard loads, and records a staging deployment for that commit.
 - [x] A rollback restores code and infrastructure, not data: events, incidents and settings written since stay. Deploys that would delete data already stop for approval (#161).
-- [ ] The next push to `main` deploys `main` again. To keep a rollback, revert the change on `main` through a pull request; the Rollback workflow's summary says so.
+- [x] The next push to `main` deploys `main` again. To keep a rollback, revert the change on `main` through a pull request; the Rollback workflow's summary says so.
 - [x] `make rollback REF=<tag or commit>` does the same from the Mac, for when GitHub is unavailable.
 
 ### P1d: Releases (#158)
@@ -162,7 +162,7 @@ A go/no-go review before anything runs as production. To write once P1 to P5 hav
 | :--- | :--- |
 | The staging deploy role can do what Terraform does, IAM included. | Only jobs in the repository's `staging` environment can assume it, which only `main` and `hotfix/*` may use, after a push that passed Check. It can't change itself, GitHub's provider or the bootstrap buckets, or make long-lived credentials (#172). Narrowing it to the project's resource names, and a permissions boundary on the roles it makes, are left to P4. |
 | A deploy fails halfway and leaves staging mixed. | Deploys run one at a time, Terraform state is locked, a failed deploy rolls back to the last good build (#160), and a rerun converges. |
-| A bad change deletes data that a rollback can't bring back. | Plans that delete or replace stateful resources stop for approval (#161); the tables and the user pool keep deletion protection. |
+| A bad change deletes data that a rollback can't bring back. | Plans that delete or replace stateful resources stop for approval (#161, #174). The tables and the user pool have deletion protection only with `retain_data`, which staging leaves off, so on staging the approval is the guard (checked 2026-12-10). |
 
 ## Open decisions
 

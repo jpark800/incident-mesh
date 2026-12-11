@@ -159,6 +159,15 @@ jobs:
             fi
           } >> "$GITHUB_STEP_SUMMARY"
           exit "$status"
+      # A hotfix branch on staging holds the latest release and the fix, without `main`'s newer
+      # work, until the next push to `main` (#163).
+      - name: Say staging runs a hotfix branch
+        if: always() && startsWith(github.ref_name, 'hotfix/') && steps.contract.outcome == 'success'
+        run: |
+          {
+            echo "**Staging runs the hotfix branch \`$GITHUB_REF_NAME\`** at ${GITHUB_SHA:0:7}, not \`main\`."
+            echo "Release it from this branch with \`patch\`. A push to \`main\` puts staging back on \`main\`, without the fix until the hotfix's pull request is merged."
+          } >> "$GITHUB_STEP_SUMMARY"
       # check-aws runs a real model, and one failure can be chance, so it doesn't roll back (#160).
       - name: Name the incident to look at
         if: failure() && steps.e2e.outcome == 'failure'

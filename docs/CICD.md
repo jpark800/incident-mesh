@@ -43,10 +43,12 @@ How a change gets from a laptop to AWS: the environments, the pipeline, rollback
 ## Versions and releases
 
 - **Tags:** `vX.Y.Z`, starting at `v0.1.0`. The tag is the version; no workflow commits a version bump.
-- **What gets tagged:** the commit of the last successful staging deployment, not the tip of `main`. A release names what was reviewed.
-- **Notes:** GitHub generates them from the pull requests merged since the previous tag, grouped by label as `.github/release.yml` sets out.
-- **Production job:** runs in the `production` environment, records the release and deploys nothing. A real deployment goes in that job later.
-- **The bump matches the changes:** `patch` is refused if a pull request since the previous tag carries the `feature` label, and `major` is the only choice when one carries `breaking`.
+- **What gets tagged:** the commit of the last successful staging deployment, not the tip of `main`. A release names what was reviewed. GitHub records a staging deployment, with its result, for each Deploy run and each Rollback, so Release takes the newest one that succeeded, and its summary says if a newer one didn't. The commit must be on the branch Release runs on, contain the latest release, and not be released yet (#183).
+- **The version:** the latest tag with the bump applied, so it never exists yet. The first release is `v0.1.0`, whatever the bump.
+- **Notes:** GitHub generates them from the pull requests merged since the previous tag, grouped by label as `.github/release.yml` sets out: hotfixes, breaking changes, features, fixes, infrastructure, docs, then the rest. `make github-labels` adds the labels (#184).
+- **Production job:** runs in the `production` environment and deploys nothing. It records a deployment of the tag there, marked successful, so the environment lists each release (#184). A real deployment goes in that job later.
+- **The bump matches the changes:** `patch` is refused if a pull request since the previous tag carries the `feature` label, and `major` is the only choice when one carries `breaking`. The first release has no previous tag, so its bump isn't checked.
+- **Preview:** `make release-plan [BUMP=patch] [BRANCH=main]` runs Release's checks from the Mac and prints what it would tag, changing nothing (#183).
 - **Data changes wait for a release:** a field is removed (the contract step) only after a release that no longer writes it. So any released version can read what later code writes, which a hotfix or a rollback to a release relies on.
 
 ## Hotfixes
@@ -68,13 +70,14 @@ Rolling forward is the default; a hotfix branch is for when `main` can't be rele
 2. **Fix through a pull request** into `hotfix/v0.3.1`, labeled `hotfix`. Check runs as on `main`; the same branch rule applies to `hotfix/*`.
 3. **Deploy:** the merge deploys the branch to staging and runs the staging tests. Staging now runs the release plus the fix, without `main`'s newer work; the run summary says so.
 4. **Review staging,** then run Release on the hotfix branch with `patch`. It tags `v0.3.1` on the deployed commit, publishes notes from `v0.3.0` (the fix's pull requests), and runs the production job.
-5. **Bring the fix back:** the Release workflow opens a pull request from `hotfix/v0.3.1` into `main`. Merging it deploys `main` to staging again, now with the fix; until then, a push to `main` would put staging back on a version without it.
+5. **Bring the fix back:** the Release workflow opens a pull request from `hotfix/v0.3.1` into `main`, labeled `hotfix`. GitHub runs no Check for a pull request the workflow opens; the branch's last push ran Check on the same commit (#184). Merging it deploys `main` to staging again, now with the fix; until then, a push to `main` would put staging back on a version without it.
 6. **Delete the branch** once the pull request is merged. The tag keeps the commit.
 
 **Rules:**
 
-- **Latest release only.** A hotfix branch starts from the latest tag; there are no long-lived release lines to patch.
-- **One version, one commit.** Release refuses a tag that already exists, and refuses `minor` or `major` from a hotfix branch.
+- **Latest release only.** A hotfix branch starts from the latest tag; Release refuses one that starts from an older tag. There are no long-lived release lines to patch.
+- **One version, one commit.** Release takes the version after the latest tag, so it never reuses a tag. It refuses a commit that is already released, and `minor` or `major` from a hotfix branch.
+- **A release from `main` keeps the hotfix.** While a hotfix's pull request isn't merged, `main` doesn't contain the latest release, so Release on `main` refuses until it is merged and deployed (#183).
 - **Versions stay in order.** `v0.3.1` follows `v0.3.0`; the next release from `main` is `v0.4.0` or later, and its notes start from `v0.3.1`, so the fix appears in both releases' notes.
 - **Rollback during a hotfix** goes to the last good staging deployment, as always.
 
