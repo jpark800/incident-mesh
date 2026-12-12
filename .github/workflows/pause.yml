@@ -11,6 +11,13 @@ on:
     # drop them under enough load (checked 2026-12-11).
     - cron: "17 2 * * *"
       timezone: America/Los_Angeles
+    # Temporary test, 2026-12-12 only; remove it once read. Neither nightly run has started. Slots
+    # every 20 minutes, 13:00 to 15:00 Pacific: the first entry in UTC (21:03, 21:23, ...), the
+    # second in Pacific time (21:13, 21:33, ... UTC). Which of them start shows whether GitHub
+    # starts this repository's schedules at all, and whether the timezone setting is why not.
+    - cron: "3,23,43 21-22 12 12 *"
+    - cron: "13,33,53 13-14 12 12 *"
+      timezone: America/Los_Angeles
 
 permissions:
   contents: read
