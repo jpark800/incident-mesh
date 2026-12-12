@@ -4,7 +4,7 @@ Productionization: what it takes to run IncidentMesh for others, beyond its feat
 
 | Phase | Area | State |
 | :--- | :--- | :--- |
-| P1 | CI/CD | Done, except seeing the nightly Pause run (#189) |
+| P1 | CI/CD | Done (#189, #196) |
 | P2 | Jira integration | Future item (#186) |
 | P3 | Observability | Scoped; future item (#190) |
 | P4 | Security and secrets | Scoped; future item (#190) |
@@ -35,7 +35,7 @@ Every change reaches AWS through one pipeline: local development and tests, a pu
   - [x] `make seed-memory`.
   - [x] Test staging: the health endpoint reports the deployed commit, the dashboard loads from the public link, `make contract-aws` passes, and `make check-aws` runs one scenario end to end. `check-aws` calls the deployed model, a few cents per deploy (#157).
 - [x] The API's health endpoint and the dashboard's health page show the deployed commit and, once one exists, the release tag it carries.
-- [ ] A Pause workflow runs `make pause`, by hand and every night at 02:17 Pacific, so a forgotten staging doesn't bill overnight (#159, #182). The next deploy brings it back.
+- [x] A Pause workflow runs `make pause`, by hand and every night at 02:17 Pacific, so a forgotten staging doesn't bill overnight (#159, #182). The next deploy brings it back. Closed as by hand only (#196): it passed by hand on 2026-12-10, and GitHub never started its schedule.
 - [x] Staging keeps its names, state keys, the public link, the API's address and the Cognito domain, so the Slack and Google settings don't change (#152, #153, #156).
 - [x] Each deploy's build is kept in the `bootstrap` stack's artifacts bucket under its commit, for 90 days, so a rollback reuses it without rebuilding (#160).
 
