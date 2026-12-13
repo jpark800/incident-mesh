@@ -23,7 +23,7 @@ Every change reaches AWS through one pipeline: local development and tests, a pu
 - [x] It adds `terraform fmt -check` and `terraform validate` for every stack, without a backend or AWS credentials, also as `make tf-check`, with Terraform pinned to the version used locally.
 - [x] It builds the packages (`make package` and the dashboard build), so a pull request that breaks the build fails.
 - [x] Workflow actions are pinned to a commit, and each job's `permissions` allow only what it uses.
-- [x] `docs/README.md` lists the repository settings the user makes once: a branch rule on `main` that requires a pull request and a green Check, the `staging`, `staging-destructive` and `production` environments, and the staging secrets.
+- [x] `docs/CICD.md` lists the repository settings the user makes once: a branch rule on `main` that requires a pull request and a green Check, the `staging`, `staging-destructive` and `production` environments, and the staging secrets.
 
 ### P1b: Deploy to staging on push to `main` (#157)
 
@@ -71,7 +71,7 @@ Every change reaches AWS through one pipeline: local development and tests, a pu
 
 - [x] Deploy also runs on pushes to `hotfix/*` branches, in the same queue as `main`, and the run summary says staging is on a hotfix branch.
 - [x] Release run on a `hotfix/*` branch allows only `patch`, bumps the version of the tag the branch started from, writes notes from that tag, and opens a pull request from the branch into `main`.
-- [x] The README's one-time settings apply the `main` branch rule to `hotfix/*` too, and add the `hotfix` label, which `.github/release.yml` groups first.
+- [x] CICD.md's one-time settings apply the `main` branch rule to `hotfix/*` too, and add the `hotfix` label, which `.github/release.yml` groups first.
 
 **Success criteria:**
 
