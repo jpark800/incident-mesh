@@ -75,3 +75,7 @@ The dashboard's address isn't in the repository, which keeps staging's addresses
 ## CI/CD (GitHub)
 
 GitHub Actions checks each pull request, and deploys each push to `main` to staging, rolling back if the deploy or its checks fail. Rollback, Release and Pause run by hand from the Actions tab. Agents push branches and open pull requests; you merge them (#167). [CICD.md](CICD.md) has each workflow, releases and hotfixes, rollback, and the GitHub settings made once.
+
+## License
+
+IncidentMesh is source-available, not open source, under the [Business Source License 1.1](../LICENSE). Anyone may copy, change and run it for non-production use, such as trying it out, testing and development. Production use needs a license from the Licensor. Each version becomes available under the Apache License 2.0 four years after it's published (#197).
