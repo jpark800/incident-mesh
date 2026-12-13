@@ -30,7 +30,7 @@ How a change moves from the Mac through GitHub to AWS. Solid parts are built (P1
 | Deploy | Called by Check after a push to `main` or a `hotfix/*` branch passes (#173) | The plan check, `make deploy` with Check's build, `make seed-memory`, staging tests, automatic rollback |
 | Rollback | By hand, with a tag or commit, or empty for the previous commit that passed | Plans that commit, waits for an approval if the plan is destructive, redeploys its stored build and checks it, and records a staging deployment (#180) |
 | Release | By hand, with `patch`, `minor` or `major` | Tags the last good staging commit, publishes the release, runs the no-op production job. From a hotfix branch: `patch` only, and it opens the pull request that brings the fix back to `main` |
-| Pause | By hand, and nightly at 02:17 Pacific | `make pause` and `make check-paused` (#159). GitHub turns off a public repository's schedules after 60 days without activity (checked 2026-12-08). It runs at 17 past because GitHub can delay scheduled runs at the start of every hour, and drop them under enough load (checked 2026-12-11, #182) |
+| Pause | By hand | `make pause` and `make check-paused` (#159). It has no schedule: GitHub never started a scheduled run in this repository (#196) |
 
 **Not in any workflow:** the evals. They call real models, so they run locally and only when asked.
 
@@ -55,7 +55,7 @@ Every push to `main` deploys; Check has no path filter. So even a merge that cha
 | Seed memory | Every deploy: replaced in S3 Vectors from `data/`, with documents removed from `data/` deleted (#195) |
 | Dashboard | Every deploy: changed files uploaded, `index.html` last, and CloudFront's copies of the files outside `assets/` and of `config.json` invalidated (#171) |
 | What the deploy's tests leave | Every deploy: `make check-aws` adds one `checkout` incident with its pages, a Slack message when Slack is on, a launch counted against the day's limits, a rollback of the demo service, the sources' status updates and a written-back resolution in memory. It restores the roster and deletes its temporary user. `make contract-aws` deletes what it makes |
-| `demo-env` | Made again in full when the nightly pause removed it: the demo service, its alarms, the traffic generator's role and the legacy monitor with a new API key (#150) |
+| `demo-env` | Made again in full when Pause removed it: the demo service, its alarms, the traffic generator's role and the legacy monitor with a new API key (#150) |
 | Lambda and agent code | When the build changes. The zips are reproducible, so an unchanged build updates nothing. A change to the `incimesh` package, the scenarios or `config/aws/` updates the four `web` Lambdas, the tools Lambda and the agent runtime together; a change under `incimesh/demo/` also updates the demo service, its traffic generator and the legacy monitor |
 | Gateway tools | When `config/aws/sources.yaml` changes a source's tools |
 | Other infrastructure | When the commit changes a stack's Terraform: roles and policies, Cedar policies, queues, rules, schedules, alarms, API routes, functions' settings. A plan that deletes or replaces data or an address in `edge` or `data` waits for an approval (#174) |

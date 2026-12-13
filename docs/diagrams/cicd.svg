@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1240 826" width="1240" height="826" role="img" aria-labelledby="title desc">
   <title id="title">IncidentMesh CI/CD: from a branch to staging and a release</title>
-  <desc id="desc">CI/CD pipeline in three lanes: the Mac, GitHub and AWS. Agents push a branch and open a pull request; the Check workflow runs the tests, the build and Terraform checks, and the compatibility check, without AWS credentials. The user merges. After a push that passes, Check calls Deploy with its build: a plan check on the edge and data stacks, an approval in the staging-destructive environment only when a plan deletes data or an address, then the deploy to staging and its tests. Deploy assumes the deploy role through GitHub's OIDC provider and keeps the build and logs in the artifacts bucket. Pause removes demo-env nightly. Rollback runs automatically after a failed deploy or check, or by hand. Release tags what staging runs and records each tag in GitHub's production environment, deploying nothing: production on AWS isn't built yet.</desc>
+  <desc id="desc">CI/CD pipeline in three lanes: the Mac, GitHub and AWS. Agents push a branch and open a pull request; the Check workflow runs the tests, the build and Terraform checks, and the compatibility check, without AWS credentials. The user merges. After a push that passes, Check calls Deploy with its build: a plan check on the edge and data stacks, an approval in the staging-destructive environment only when a plan deletes data or an address, then the deploy to staging and its tests. Deploy assumes the deploy role through GitHub's OIDC provider and keeps the build and logs in the artifacts bucket. Pause, run by hand, removes demo-env. Rollback runs automatically after a failed deploy or check, or by hand. Release tags what staging runs and records each tag in GitHub's production environment, deploying nothing: production on AWS isn't built yet.</desc>
   <defs>
     <style>
       :root {
@@ -156,9 +156,9 @@
   <rect class="wf" x="944" y="424" width="248" height="78" rx="10"/>
   <text class="t" x="956" y="444">Pause</text>
   <text class="m" x="1180" y="444" text-anchor="end">pause.yml · P1b</text>
-  <text class="s" x="956" y="461">By hand, and nightly at 02:17 Pacific.</text>
+  <text class="s" x="956" y="461">By hand, from the Actions tab.</text>
   <text class="m" x="956" y="477">make pause · make check-paused</text>
-  <text class="s" x="956" y="492">So staging doesn't bill overnight.</text>
+  <text class="s" x="956" y="492">So staging doesn't bill by the hour.</text>
 
   <text class="s" x="40" y="512">Deploy, Rollback and Pause queue on one staging</text>
   <text class="s" x="40" y="527">group: one runs at a time, and none is cancelled.</text>
