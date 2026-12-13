@@ -12,7 +12,7 @@ for name in "${required[@]}"; do
   [ -n "${!name:-}" ] || missing+=("$name")
 done
 if [ ${#missing[@]} -gt 0 ]; then
-  echo "::error::The staging environment lacks ${missing[*]}. See 'make github-secrets' in docs/README.md."
+  echo "::error::The staging environment lacks ${missing[*]}. See 'make github-secrets' in docs/CICD.md."
   exit 1
 fi
 

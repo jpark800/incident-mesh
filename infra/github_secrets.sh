@@ -2,7 +2,7 @@
 # Copy the deploy's settings from .env into the repository's `staging` environment on GitHub
 # (#166, #172), never printing a value: the secrets the Makefile reads, the deploy role's ARN from
 # bootstrap, and the AWS region as a variable. Run `make bootstrap` first, and make the environment
-# on GitHub (docs/README.md). gh needs the repository's Environments permission.
+# on GitHub (docs/CICD.md). gh needs the repository's Environments permission.
 set -euo pipefail
 
 setting() { grep "^$1=" .env | cut -d= -f2- || true; }
@@ -16,7 +16,7 @@ fi
 # GitHub encrypts an environment's secrets with that environment's key, so the environment comes
 # first.
 if ! gh api "repos/$repo/environments/staging" --silent 2> /dev/null; then
-  echo "$repo has no staging environment that gh can see. Add it first (docs/README.md, one-time settings, step 2)."
+  echo "$repo has no staging environment that gh can see. Add it first (docs/CICD.md, "Setting up GitHub (once)", step 2)."
   exit 1
 fi
 

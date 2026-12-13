@@ -42,7 +42,16 @@ How a change moves from the Mac through GitHub to AWS. Solid parts are built (P1
 
 **One deploy at a time:** deploys queue behind each other, none is cancelled, and Terraform's state lock guards each stack. Deploy and Pause share one concurrency group with `queue: max`, so a pause waits for a running deploy (#173).
 
-**Logs:** workflow logs are public, like the repository. Deploy and Pause write each step's output to the artifacts bucket and show only whether it passed; `make ci-logs RUN=<run ID>` reads them (#169).
+**Logs:** workflow logs are public, like the repository. Deploy and Pause write each step's output to the artifacts bucket and show only whether it passed; `make ci-logs RUN=<run ID>` lists a run's step logs there, and `make ci-logs RUN=<run ID> STEP=<attempt>/<step>` prints one (#169).
+
+## Setting up GitHub (once)
+
+In the repository's Settings on GitHub, after the first push of `main`:
+
+1. **Branch rule:** under Rules, Rulesets, add a branch ruleset for `main` and `hotfix/**`, active, with no bypass list. Turn on "Require a pull request before merging" (0 approvals: GitHub doesn't let you approve your own pull request; allowed merge methods: merge commit only, #168), "Require status checks to pass" with the `Check` check, and "Block force pushes". Leave deletions allowed: GitHub never deletes the default branch, and a hotfix branch is deleted once merged.
+2. **Environments:** under Environments, add `staging`, with deployment branches and tags limited to the selected branches `main` and `hotfix/**`. Add `staging-destructive` with the same branches and yourself as a required reviewer (#174). Add `production` with the same branches and the tag pattern `v*`: Release records each release there (#184).
+3. **AWS access and secrets,** on the Mac: set `INCIMESH_GITHUB_REPOSITORY` in `.env` to the repository's `owner/name`, run `make bootstrap` to add the deploy role (#172), then `make github-secrets`. It copies the deploy's settings from `.env` into `staging`, with the role's ARN as `AWS_DEPLOY_ROLE_ARN` and the region as the `AWS_REGION` variable, and prints no value. If gh refuses, give its token the repository's Environments permission (read and write). Run it again after changing one of those settings in `.env`.
+4. **Labels and pull requests:** run `make github-labels` to add the labels that Release checks and its notes group by (#184). Under Settings, Actions, General, Workflow permissions, turn on "Allow GitHub Actions to create and approve pull requests", so Release can open a hotfix's pull request back to `main`. Pull requests need no approval (step 1), so this lets the workflow approve nothing that matters.
 
 ## What a merge's deploy changes on staging
 
