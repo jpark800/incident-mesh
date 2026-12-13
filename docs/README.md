@@ -44,6 +44,34 @@ Needs Terraform 1.11 or later, the AWS CLI signed in to the profile in `.env`, a
 
 See "Infrastructure (Terraform)" in [ARCHITECTURE.md](ARCHITECTURE.md) for every target. [notebooks/phase-5.ipynb](notebooks/phase-5.ipynb) runs the targets in order on your account, with Cognito's and Slack's setup and tests; it shuts the stacks down only with `TEAR_DOWN = True`.
 
+## Signing in to the demo (AWS)
+
+The dashboard's address isn't in the repository, which keeps staging's addresses out of public files. Whoever runs the demo shares it; `terraform -chdir=infra/terraform/web output -raw dashboard_url` prints it.
+
+**What you can do:**
+
+| Who | What they can do |
+| :--- | :--- |
+| Anyone, signed out | Read incidents, replays, eval results, the architecture and the health page |
+| Signed in | Also launch scenarios and act on incidents. Approving a change needs a place on the roster (#142). Launches are limited to 10 a person and 50 for everyone together, per UTC day (#143) |
+| The `admin` group | Also change settings, the roster included, with no launch limit of their own |
+
+**Signing in:**
+
+1. Open the dashboard and click **Sign in**, at the top right.
+2. On the sign-in page, choose **Sign in with Google**, or type your email and then the code emailed to you. A code works for 15 minutes. Look in the spam folder too: SES sends it, not your mail provider (#131).
+3. The header shows "Signed in as" your email, with **Sign out** next to it.
+
+**Who can sign in:**
+
+- **With Google:** the first sign-in makes your account.
+- **With an email code:** only with an account an admin made, since the user pool takes no sign-ups (#127). While SES is in its sandbox, codes reach only addresses verified in SES (checked 2026-12-12); `aws sesv2 create-email-identity --email-identity <address>` emails an address a link to verify it.
+- **The same address both ways:** a Google account and an email-code account with the same address are two users. The roster matches either by its email.
+
+**Becoming an admin:** admins are made in AWS, with the AWS CLI or the Cognito console. "Managing admins" in Part 10 of [notebooks/phase-6.ipynb](notebooks/phase-6.ipynb) has the steps, and the command that makes an email-code account. A change of group shows after you sign out and back in.
+
+**While the demo is paused,** launching is off until a deploy or `make up` brings `demo-env` back (#143). Reading and signing in still work.
+
 ## CI/CD (GitHub)
 
 GitHub Actions runs the pipeline in [CICD.md](CICD.md). The repository is public (#166). Agents push feature and `hotfix/*` branches and open pull requests; you merge them (#167).
