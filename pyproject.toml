@@ -3,6 +3,8 @@ name = "incimesh"
 version = "0.1.0"
 description = "AI incident-response agent that works across several monitoring systems at once."
 readme = "docs/README.md"
+license = "BUSL-1.1"
+license-files = ["LICENSE"]
 requires-python = ">=3.12,<3.13"
 dependencies = [
     "bedrock-agentcore>=1.30.0",
